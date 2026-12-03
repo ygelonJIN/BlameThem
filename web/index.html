@@ -22,61 +22,42 @@
   <div class="site-cursor" id="siteCursor" aria-hidden="true"></div>
 
   <!-- ======================================================================
-       强制进场闸门（未确认前全屏封锁）
+       强制进场闸门（红线封条 · 水平劈开）
        ====================================================================== -->
   <div class="gate" id="gate" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
-    <div class="gate__shell">
-      <div class="gate__col gate__col--left">
-        <h2 class="gate__title" id="gateTitle">
-          <span class="gate__row">先看清。</span>
-          <span class="gate__row">再掏钱。</span>
-          <span class="gate__row is-red">否则别买。</span>
-        </h2>
-        <p class="gate__lead">
-          本店为<strong>三无个人无良卖家</strong>：无营业执照、无对公账户、无客服团队。付款即视为你彻底接受以下全部条款。
-        </p>
+    <div class="gate__pane gate__pane--top" id="gateTop">
+      <div class="gate__top-stack">
+        <h2 class="gate__title" id="gateTitle">后果自负。</h2>
+        <div class="gate__tags" aria-label="免责铁律">
+          <span><strong>01</strong> 绝不退款</span>
+          <span><strong>02</strong> 绝无售后</span>
+          <span><strong>03</strong> 三无担保</span>
+        </div>
       </div>
+    </div>
 
-      <div class="gate__col gate__col--right">
-        <ol class="gate__rules">
-          <li>
-            <span class="num">01</span>
-            <p><strong>全套凭据一次性发出</strong>：账号、密码、绑定邮箱、辅助邮箱、密保全部交付，发出即完成交割。</p>
-          </li>
-          <li>
-            <span class="num">02</span>
-            <p><strong>绝无售后</strong>：不加好友、不进群、不答疑、不解封、不协助找回、不教你怎么用。</p>
-          </li>
-          <li>
-            <span class="num">03</span>
-            <p><strong>绝不退款</strong>：任何理由概不退换。买错、买重、登不上、被封、被原号主找回，均不退。</p>
-          </li>
-          <li>
-            <span class="num">04</span>
-            <p><strong>后果 100% 自负</strong>：使用账号产生的一切封禁、损失与法律纠纷，卖家不承担任何责任。</p>
-          </li>
-        </ol>
+    <div class="gate__laser" id="gateLaser" aria-hidden="true"></div>
 
+    <div class="gate__pane gate__pane--bot" id="gateBot">
+      <div class="gate__bot-row">
+        <div class="gate__prompt">手打<em>后果自负</em>切开封条</div>
         <form class="gate__form" id="gateForm" autocomplete="off">
-          <label class="gate__label" for="gateInput">
-            在下方输入 <code>后果自负</code> 解锁下单权限
-          </label>
-          <div class="gate__input-row">
-            <input
-              id="gateInput"
-              type="text"
-              placeholder="请输入：后果自负"
-              autocomplete="off"
-              spellcheck="false"
-            >
-            <button class="btn-solid" type="submit">
-              <span>我认命，进入</span>
-              <span class="arrow" aria-hidden="true">→</span>
-            </button>
-          </div>
-          <div class="gate__err" id="gateErr" role="alert"></div>
+          <input
+            id="gateInput"
+            type="text"
+            placeholder="在此输入：后果自负"
+            autocomplete="off"
+            spellcheck="false"
+            maxlength="12"
+            aria-label="输入后果自负切开封条进入"
+          >
+          <button class="gate__submit" type="submit">
+            <span>切开进入</span>
+            <span class="arrow" aria-hidden="true">→</span>
+          </button>
         </form>
       </div>
+      <div class="gate__err" id="gateErr" role="alert"></div>
     </div>
   </div>
 
@@ -98,7 +79,6 @@
 
     <div class="topbar__right">
       <button class="wallet-pill" type="button" id="walletBtn">
-        <span class="wallet-pill__dot" aria-hidden="true"></span>
         <span id="walletBtnText">钱包 / 充值</span>
       </button>
     </div>
@@ -146,7 +126,7 @@
       </div>
     </section>
 
-    <!-- ==================== 第 2 页：免责宣言（纯白实心巨碑分裂 + 左-右-左先锋反色巨字物理滚动 + 长虹百叶背景） ==================== -->
+    <!-- ==================== 第 2 页：免责宣言（错位巨碑双层撕裂 + 左-右-左-右先锋反色巨字物理滚动 + 长虹百叶背景） ==================== -->
     <section class="slide slide--scroll slide--manifesto" data-slide="1" data-group="manifesto">
       <canvas class="fx-canvas" data-bg="blinds" data-slide-idx="1" aria-hidden="true"></canvas>
 
@@ -154,14 +134,19 @@
         <div class="mfs__stage">
           <div class="mfs__sticky">
             <h2 class="mfs__giant" id="mfsGiant" aria-label="免责宣言">
-              <span class="mfs__giant-row" id="mfsRow1">免责</span>
-              <span class="mfs__giant-row" id="mfsRow2">宣言</span>
+              <span class="mfs__giant-row mfs__giant-row--top" id="mfsRow1" data-text="免责">免责</span>
+              <span class="mfs__giant-mid" id="mfsGiantMid" aria-hidden="true">
+                <span class="mfs__giant-line"></span>
+                <span class="mfs__giant-sub">02 / DISCLAIMER · NO LIABILITY</span>
+                <span class="mfs__giant-line"></span>
+              </span>
+              <span class="mfs__giant-row mfs__giant-row--bot" id="mfsRow2" data-text="宣言">宣言</span>
             </h2>
           </div>
 
           <ol class="mfs__grid">
             <!-- 01：左 -->
-            <li class="mfs__item mfs__item--left" data-drift="-38" data-bg-drift="-115">
+            <li class="mfs__item mfs__item--left" data-drift="-68" data-bg-drift="-215">
               <div class="mfs-entry">
                 <span class="mfs-entry__ghost" aria-hidden="true">0%</span>
                 <div class="mfs-entry__content">
@@ -174,7 +159,7 @@
             </li>
 
             <!-- 02：右 -->
-            <li class="mfs__item mfs__item--right" data-drift="-48" data-bg-drift="-130">
+            <li class="mfs__item mfs__item--right" data-drift="-84" data-bg-drift="-250">
               <div class="mfs-entry">
                 <span class="mfs-entry__ghost" aria-hidden="true">0</span>
                 <div class="mfs-entry__content">
@@ -187,7 +172,7 @@
             </li>
 
             <!-- 03：左 -->
-            <li class="mfs__item mfs__item--left" data-drift="-40" data-bg-drift="-120">
+            <li class="mfs__item mfs__item--left" data-drift="-72" data-bg-drift="-225">
               <div class="mfs-entry">
                 <span class="mfs-entry__ghost" aria-hidden="true">100%</span>
                 <div class="mfs-entry__content">
@@ -195,6 +180,19 @@
                   <h3 class="mfs-entry__word">后果自负</h3>
                   <span class="mfs-entry__rule" aria-hidden="true"></span>
                   <p class="mfs-entry__line">三无个人零担保，一切后果买家自行承担。</p>
+                </div>
+              </div>
+            </li>
+
+            <!-- 04：右 -->
+            <li class="mfs__item mfs__item--right" data-drift="-78" data-bg-drift="-240">
+              <div class="mfs-entry">
+                <span class="mfs-entry__ghost" aria-hidden="true">∞</span>
+                <div class="mfs-entry__content">
+                  <span class="mfs-entry__num">FREE RESALE / 04</span>
+                  <h3 class="mfs-entry__word">随意倒卖</h3>
+                  <span class="mfs-entry__rule" aria-hidden="true"></span>
+                  <p class="mfs-entry__line">买断即归你，自用、转手、加价倒卖一律不管。</p>
                 </div>
               </div>
             </li>
@@ -210,7 +208,6 @@
         <div class="terms__wrap">
           <div class="terms__layout">
             <aside class="terms__aside js-slide-fade">
-              <div class="eyebrow eyebrow--red">03 / 交易前必读</div>
               <h2 class="section-title">交易条款</h2>
               <div class="terms__big-num" aria-hidden="true">
                 <span id="termsBigNum">01</span>
@@ -237,12 +234,10 @@
     <!-- ==================== 第 4 页：现货清单 ==================== -->
     <section class="slide slide--scroll slide--stock" data-slide="3" data-group="stock">
       <canvas class="fx-canvas js-gl" data-shader="gridvault" data-slide-idx="3" aria-hidden="true"></canvas>
-      <div class="edge-hint edge-hint--top" id="edgeHintTop">已到顶部 · 停顿后再向上滑一次返回条款 ↑</div>
       <div class="slide__scroll" id="stockScroller">
         <div class="stock__wrap">
           <div class="section-head js-slide-fade">
             <div class="section-head__left">
-              <div class="eyebrow">04 / 电子卡充余额 · 余额秒买秒发</div>
               <h2 class="section-title">现货清单</h2>
             </div>
 
@@ -258,7 +253,6 @@
           <div class="stock-grid" id="grid" aria-busy="true"></div>
         </div>
       </div>
-      <div class="edge-hint edge-hint--bottom" id="edgeHintBottom">已到底部 · 停顿后再向下滑一次进入终章 ↓</div>
     </section>
 
     <!-- ==================== 第 5 页：独立终章（全居中 · 超密大号纯白 × 墙） ==================== -->
@@ -276,6 +270,30 @@
     </section>
 
   </main>
+
+  <!-- 整屏光学动效转场舞台（1↔2 长虹折射 / 2↔3 激光扫描 / 3↔4 建筑光环 / 4↔5 暗红过曝） -->
+  <div class="tx-stage" id="txStage" aria-hidden="true">
+    <!-- 1↔2：8 道半透明长虹光学折射细纹 -->
+    <div class="tx-ribs" id="txRibs">
+      <span class="tx-rib"></span>
+      <span class="tx-rib"></span>
+      <span class="tx-rib"></span>
+      <span class="tx-rib"></span>
+      <span class="tx-rib"></span>
+      <span class="tx-rib"></span>
+      <span class="tx-rib"></span>
+      <span class="tx-rib"></span>
+    </div>
+
+    <!-- 2↔3：单条水平激光扫描线 + 柔光晕 -->
+    <div class="tx-scan" id="txScan">
+      <div class="tx-scan__halo" id="txScanHalo"></div>
+      <div class="tx-scan__line" id="txScanLine"></div>
+    </div>
+
+    <!-- 3↔4：中心暗红建筑光环 -->
+    <div class="tx-ring" id="txRing"></div>
+  </div>
 
   <!-- ======================================================================
        下单 / 扫码支付 / 一次性发货弹窗

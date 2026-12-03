@@ -31,7 +31,7 @@
      1. 常量与状态
      -------------------------------------------------------------------------- */
   const STORAGE = {
-    GATE: "va_gate_cn_v2",
+    GATE: "va_gate_cn_v6",
     LAST_ORDER: "va_last_order",
     ORDER_KEY: (no) => `va_order_${no}`,
   };
@@ -419,14 +419,15 @@
   }
 
   /* --------------------------------------------------------------------------
-     3D. 第 2 页免责宣言：纯白巨碑双向分裂 + 滚动速度惯性斜切 + 3D 透视翻涌 + 双层视差
+     3D. 第 2 页免责宣言：错位巨碑双层爆裂撕开 + 强惯性斜切 + 3D 翻涌侧冲 + 双轴高速视差
      -------------------------------------------------------------------------- */
   const mfsScroller = $("#mfsScroller");
   const mfsGiant = $("#mfsGiant");
   const mfsRow1 = $("#mfsRow1");
   const mfsRow2 = $("#mfsRow2");
+  const mfsGiantMid = $("#mfsGiantMid");
   const mfsItems = mfsScroller ? $$(".mfs__item", mfsScroller) : [];
-  const mfsPhysics = { prevTop: 0, skew: 0, rafId: 0 };
+  const mfsPhysics = { prevTop: 0, skew: 0, rafId: 0, introProgress: 1, introTween: null };
 
   function getOffsetTopIn(el, ancestor) {
     let y = 0;
@@ -444,44 +445,79 @@
     const vw = window.innerWidth || 1280;
     const scrollTop = mfsScroller.scrollTop;
 
-    // 中央纯白实心巨碑：在顶部 100% 实心震撼，下滑后向左右撕开并向上完全滑出消失
-    const fadeProgress = Math.max(0, Math.min(1, scrollTop / Math.max(1, vh * 0.58)));
+    // 顶部错位巨碑：入场（镜像收合）与离场（向下滚动爆裂撕开）共用同一套物理几何
+    const fadeProgress = Math.max(0, Math.min(1, scrollTop / Math.max(1, vh * 0.62)));
+    const introResidual = Math.max(0, Math.min(1, 1 - mfsPhysics.introProgress));
+    const isIntro = introResidual > fadeProgress;
+    const activeProgress = isIntro ? introResidual : fadeProgress;
+    const burst = Math.pow(activeProgress, 1.12);
+    const dirSign = isIntro ? -1 : 1;
+
     if (mfsGiant) {
-      const giantScale = 1 + fadeProgress * 0.22;
-      const giantY = -fadeProgress * vh * 0.28;
-      const giantOpacity = Math.max(0, 1 - fadeProgress * 1.15);
-      mfsGiant.style.transform = `translate3d(0, ${giantY.toFixed(1)}px, 0) scale(${giantScale.toFixed(3)})`;
+      const giantScale = 1 + burst * 0.58;
+      const giantY = dirSign * -activeProgress * vh * 0.34;
+      const giantTiltX = dirSign * burst * 22;
+      const giantOpacity = Math.max(0, 1 - activeProgress * 1.18);
+      mfsGiant.style.transform = `translate3d(0, ${giantY.toFixed(1)}px, 0) rotateX(${giantTiltX.toFixed(2)}deg) scale(${giantScale.toFixed(3)})`;
       mfsGiant.style.opacity = giantOpacity.toFixed(3);
       mfsGiant.style.filter = "none";
     }
-    const splitPx = fadeProgress * Math.min(vw * 0.24, 360);
-    if (mfsRow1) mfsRow1.style.transform = `translate3d(${(-splitPx).toFixed(1)}px, 0, 0)`;
-    if (mfsRow2) mfsRow2.style.transform = `translate3d(${splitPx.toFixed(1)}px, 0, 0)`;
+    const splitPx = burst * Math.min(vw * 0.58, 860);
+    const rotDeg = burst * 9.5;
+    const trackEm = (vw <= 600 ? 0.12 : 0.16) + burst * 0.42;
+    const echoX = 6 + burst * 56;
+    const echoY = 4 + burst * 22;
+    const echoOp = Math.min(0.86, 0.24 + burst * 0.62);
+    if (mfsRow1) {
+      mfsRow1.style.transform = `translate3d(${(-splitPx).toFixed(1)}px, ${(dirSign * -burst * 28).toFixed(1)}px, 0) rotate(${(-rotDeg).toFixed(2)}deg)`;
+      mfsRow1.style.letterSpacing = `${trackEm.toFixed(3)}em`;
+      mfsRow1.style.setProperty("--echo-x", `${echoX.toFixed(1)}px`);
+      mfsRow1.style.setProperty("--echo-y", `${echoY.toFixed(1)}px`);
+      mfsRow1.style.setProperty("--echo-op", echoOp.toFixed(3));
+    }
+    if (mfsRow2) {
+      mfsRow2.style.transform = `translate3d(${splitPx.toFixed(1)}px, ${(dirSign * burst * 28).toFixed(1)}px, 0) rotate(${rotDeg.toFixed(2)}deg)`;
+      mfsRow2.style.letterSpacing = `${trackEm.toFixed(3)}em`;
+      mfsRow2.style.setProperty("--echo-x", `${(-echoX).toFixed(1)}px`);
+      mfsRow2.style.setProperty("--echo-y", `${(-echoY).toFixed(1)}px`);
+      mfsRow2.style.setProperty("--echo-op", echoOp.toFixed(3));
+    }
+    if (mfsGiantMid) {
+      const midScaleX = 1 + burst * 1.45;
+      const midOp = Math.max(0, 1 - activeProgress * 1.85);
+      mfsGiantMid.style.transform = `scaleX(${midScaleX.toFixed(3)})`;
+      mfsGiantMid.style.opacity = midOp.toFixed(3);
+    }
 
     const skewDeg = mfsPhysics.skew;
 
     for (const item of mfsItems) {
-      const drift = Number(item.dataset.drift || -38);
-      const bgDrift = Number(item.dataset.bgDrift || -115);
+      const drift = Number(item.dataset.drift || -72);
+      const bgDrift = Number(item.dataset.bgDrift || -220);
+      const dir = item.classList.contains("mfs__item--right") ? 1 : -1;
       // 使用相对于滚动容器内部的稳定坐标，不受整页翻页动画 yPercent 干扰
       const itemTop = getOffsetTopIn(item, mfsScroller) - scrollTop;
       const itemH = item.offsetHeight || 260;
       const centerRatio = (itemTop + itemH * 0.5) / Math.max(1, vh);
       const progress = centerRatio - 0.5;
 
-      const offset = Math.max(-85, Math.min(85, progress * drift));
-      const tiltX = Math.max(-16, Math.min(16, progress * -22));
-      const scale = 1 - Math.min(0.1, Math.abs(progress) * 0.12);
-      item.style.transform = `translate3d(0, ${offset.toFixed(1)}px, 0) skewY(${skewDeg.toFixed(2)}deg) rotateX(${tiltX.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+      const offsetY = Math.max(-150, Math.min(150, progress * drift));
+      const slideX = Math.max(-210, Math.min(210, dir * progress * Math.min(vw * 0.16, 200)));
+      const tiltX = Math.max(-28, Math.min(28, progress * -36));
+      const tiltY = Math.max(-12, Math.min(12, dir * progress * -16));
+      const scale = 1.07 - Math.min(0.29, Math.abs(progress) * 0.34);
+      item.style.transform = `translate3d(${slideX.toFixed(1)}px, ${offsetY.toFixed(1)}px, 0) skewY(${skewDeg.toFixed(2)}deg) rotateX(${tiltX.toFixed(2)}deg) rotateY(${tiltY.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
 
       const ghost = $(".mfs-entry__ghost", item);
       if (ghost) {
-        const bgOffset = Math.max(-160, Math.min(160, progress * bgDrift));
-        ghost.style.transform = `translate3d(0, ${bgOffset.toFixed(1)}px, 0)`;
+        const bgOffsetY = Math.max(-260, Math.min(260, progress * bgDrift));
+        const bgOffsetX = Math.max(-130, Math.min(130, -dir * progress * Math.min(vw * 0.1, 120)));
+        const bgScale = 1.06 - Math.min(0.22, Math.abs(progress) * 0.26);
+        ghost.style.transform = `translate3d(${bgOffsetX.toFixed(1)}px, ${bgOffsetY.toFixed(1)}px, -40px) scale(${bgScale.toFixed(3)})`;
       }
 
       const focus = Math.max(0, Math.min(1, 1 - Math.abs(progress) * 1.25));
-      const reveal = Math.max(0.08, Math.min(1, 1.22 - centerRatio * 0.96));
+      const reveal = Math.max(0.08, Math.min(1, 1.24 - centerRatio * 0.96));
       item.style.setProperty("--focus", focus.toFixed(3));
       item.style.setProperty("--reveal", reveal.toFixed(3));
     }
@@ -494,8 +530,8 @@
     const vel = top - mfsPhysics.prevTop;
     mfsPhysics.prevTop = top;
 
-    const targetSkew = Math.max(-5.5, Math.min(5.5, vel * 0.085));
-    mfsPhysics.skew += (targetSkew - mfsPhysics.skew) * 0.18;
+    const targetSkew = Math.max(-11, Math.min(11, vel * 0.15));
+    mfsPhysics.skew += (targetSkew - mfsPhysics.skew) * 0.2;
     if (Math.abs(mfsPhysics.skew) < 0.02 && Math.abs(vel) < 0.1) {
       mfsPhysics.skew = 0;
       updateManifestoParallax();
@@ -638,11 +674,31 @@
       return;
     }
 
-    // 第 2 页：免责宣言（居中吸顶巨字入场 + 刷新视差）
+    // 第 2 页：免责宣言（与离场完全镜像的爆裂收合入场）
     if (idx === MANIFESTO_IDX) {
-      updateManifestoParallax();
-      const tl = gsap.timeline({ defaults: { ease: easeName } });
-      tl.fromTo($(".mfs__sticky", slide), { y: 28, opacity: 0 }, { y: 0, opacity: 1, duration: 0.72 }, 0.06);
+      if (mfsPhysics.introTween) {
+        mfsPhysics.introTween.kill();
+        mfsPhysics.introTween = null;
+      }
+      const atTop = !mfsScroller || mfsScroller.scrollTop < 10;
+      if (atTop) {
+        mfsPhysics.introProgress = 0;
+        updateManifestoParallax();
+        mfsPhysics.introTween = gsap.to(mfsPhysics, {
+          introProgress: 1,
+          duration: 0.92,
+          ease: easeName,
+          onUpdate: updateManifestoParallax,
+          onComplete: () => {
+            mfsPhysics.introProgress = 1;
+            mfsPhysics.introTween = null;
+            updateManifestoParallax();
+          },
+        });
+      } else {
+        mfsPhysics.introProgress = 1;
+        updateManifestoParallax();
+      }
       return;
     }
 
@@ -763,8 +819,13 @@
       }
     }
     if (nextIdx === MANIFESTO_IDX) {
+      if (mfsPhysics.introTween) {
+        mfsPhysics.introTween.kill();
+        mfsPhysics.introTween = null;
+      }
       mfsPhysics.prevTop = nextScroll ? nextScroll.scrollTop : 0;
       mfsPhysics.skew = 0;
+      mfsPhysics.introProgress = !nextScroll || nextScroll.scrollTop < 10 ? 0 : 1;
       updateManifestoParallax();
     }
 
@@ -780,34 +841,144 @@
     prevSlide.classList.add("is-leaving");
     nextSlide.classList.add("is-entering");
 
-    const easeName = window.CustomEase ? "deckEase" : "power3.inOut";
-    gsap.set(prevSlide, { yPercent: 0, scale: 1 });
-    gsap.set(nextSlide, { yPercent: dir * 100, scale: 1 });
+    const easeName = window.CustomEase ? "deckEase" : "power4.inOut";
+    const brutalEase = window.CustomEase ? "brutal" : "power4.out";
+    const clearAll = "transform,opacity,clipPath,zIndex,filter";
+    const txStage = $("#txStage");
+    const txRibs = $("#txRibs");
+    const txRibItems = txRibs ? $$(".tx-rib", txRibs) : [];
+    const txScan = $("#txScan");
+    const txScanLine = $("#txScanLine");
+    const txScanHalo = $("#txScanHalo");
+    const txRing = $("#txRing");
+
+    const cleanupTx = () => {
+      if (txStage) txStage.classList.remove("is-active");
+      if (txRibs) gsap.set(txRibs, { visibility: "hidden", clearProps: "opacity" });
+      if (txRibItems.length) gsap.set(txRibItems, { clearProps: "transform,opacity" });
+      if (txScan) gsap.set(txScan, { visibility: "hidden", clearProps: "opacity" });
+      if (txScanLine) gsap.set([txScanLine, txScanHalo], { clearProps: "top,transform,opacity" });
+      if (txRing) gsap.set(txRing, { visibility: "hidden", clearProps: "transform,opacity" });
+    };
 
     const tl = gsap.timeline({
       onComplete: () => {
+        cleanupTx();
         prevSlide.classList.remove("is-leaving");
-        gsap.set(prevSlide, { clearProps: "transform" });
+        gsap.set(prevSlide, { clearProps: clearAll });
         nextSlide.classList.remove("is-entering");
         nextSlide.classList.add("is-current");
-        gsap.set(nextSlide, { clearProps: "transform" });
+        gsap.set(nextSlide, { clearProps: clearAll });
         state.isAnimating = false;
         if (nextIdx === MANIFESTO_IDX) updateManifestoParallax();
       },
     });
 
-    tl.to(prevSlide, { yPercent: dir * -14, scale: 0.94, duration: 0.76, ease: easeName }, 0);
-    tl.to(nextSlide, { yPercent: 0, duration: 0.76, ease: easeName }, 0);
-    tl.call(() => animateSlideIn(nextIdx), null, 0.24);
+    // 4 套光学动效转场（1↔2 长虹折射 / 2↔3 激光扫描 / 3↔4 建筑光环推镜 / 4↔5 信号断帧切黑）
+    let mode = "ringzoom";
+    if (nextIdx === FINALE_IDX || prevIdx === FINALE_IDX) {
+      mode = "signal";
+    } else if (
+      (prevIdx === 0 && nextIdx === MANIFESTO_IDX) ||
+      (prevIdx === MANIFESTO_IDX && nextIdx === 0)
+    ) {
+      mode = "ribs";
+    } else if (
+      (prevIdx === MANIFESTO_IDX && nextIdx === TERMS_IDX) ||
+      (prevIdx === TERMS_IDX && nextIdx === MANIFESTO_IDX)
+    ) {
+      mode = "scan";
+    } else if (
+      (prevIdx === TERMS_IDX && nextIdx === STOCK_IDX) ||
+      (prevIdx === STOCK_IDX && nextIdx === TERMS_IDX)
+    ) {
+      mode = "ringzoom";
+    }
+
+    if (mode === "ribs" && txStage && txRibs && txRibItems.length) {
+      // 01 首页 ↔ 02 免责宣言：长虹折射扫过（8 道半透明光学折射细纹错峰横掠）
+      txStage.classList.add("is-active");
+      gsap.set(txRibs, { visibility: "visible", opacity: 1 });
+      gsap.set(prevSlide, { zIndex: 2, scale: 1, opacity: 1 });
+      gsap.set(nextSlide, { zIndex: 4, scale: 1.04, opacity: 0, filter: "contrast(1.4)" });
+      gsap.set(txRibItems, { scaleY: 0, transformOrigin: dir === 1 ? "50% 100%" : "50% 0%", opacity: 0.9 });
+
+      tl.to(
+        txRibItems,
+        {
+          scaleY: 1,
+          duration: 0.34,
+          stagger: { each: 0.025, from: dir === 1 ? "start" : "end" },
+          ease: "power3.inOut",
+        },
+        0
+      );
+      tl.to(prevSlide, { scale: 0.94, opacity: 0, duration: 0.42, ease: "power2.in" }, 0.08);
+      tl.to(nextSlide, { scale: 1, opacity: 1, filter: "contrast(1)", duration: 0.52, ease: brutalEase }, 0.28);
+      tl.to(
+        txRibItems,
+        {
+          scaleY: 0,
+          transformOrigin: dir === 1 ? "50% 0%" : "50% 100%",
+          opacity: 0,
+          duration: 0.36,
+          stagger: { each: 0.022, from: dir === 1 ? "start" : "end" },
+          ease: "power3.inOut",
+        },
+        0.38
+      );
+      tl.call(() => animateSlideIn(nextIdx), null, 0.3);
+    } else if (mode === "scan" && txStage && txScan && txScanLine && txScanHalo) {
+      // 02 免责宣言 ↔ 03 交易条款：单条水平激光扫描（光过之处 1:1 实时改写画面）
+      const sTop = dir === 1 ? "100%" : "0%";
+      const eTop = dir === 1 ? "0%" : "100%";
+      const sClip = dir === 1 ? "inset(100% 0% 0% 0%)" : "inset(0% 0% 100% 0%)";
+
+      txStage.classList.add("is-active");
+      gsap.set(txScan, { visibility: "visible", opacity: 1 });
+      gsap.set([txScanLine, txScanHalo], { top: sTop, opacity: 1 });
+      gsap.set(prevSlide, { zIndex: 2, scale: 1, filter: "brightness(1)" });
+      gsap.set(nextSlide, { zIndex: 4, clipPath: sClip, scale: 1.04, opacity: 1 });
+
+      tl.to(prevSlide, { scale: 0.94, filter: "brightness(0.42)", duration: 0.78, ease: easeName }, 0);
+      tl.to(nextSlide, { clipPath: "inset(0% 0% 0% 0%)", scale: 1, duration: 0.78, ease: easeName }, 0);
+      tl.to([txScanLine, txScanHalo], { top: eTop, duration: 0.78, ease: easeName }, 0);
+      tl.to([txScanLine, txScanHalo], { opacity: 0, duration: 0.2 }, 0.62);
+      tl.call(() => animateSlideIn(nextIdx), null, 0.34);
+    } else if (mode === "signal") {
+      // 04 现货清单 ↔ 05 终章：信号断帧切黑（2 次短促高对比错位跳闪后切黑，终章直接砸出）
+      gsap.set(prevSlide, { zIndex: 3, x: 0, opacity: 1, filter: "contrast(1)" });
+      gsap.set(nextSlide, { zIndex: 4, opacity: 0, scale: 1.04 });
+
+      tl.to(prevSlide, { x: -16, filter: "contrast(2.2) brightness(1.3)", duration: 0.06 }, 0);
+      tl.to(prevSlide, { x: 12, opacity: 0.25, filter: "contrast(0.6) grayscale(1)", duration: 0.06 }, 0.06);
+      tl.to(prevSlide, { x: -8, opacity: 0.85, filter: "contrast(2.5)", duration: 0.05 }, 0.12);
+      tl.to(prevSlide, { x: 0, opacity: 0, duration: 0.06 }, 0.17);
+      tl.to(nextSlide, { opacity: 1, scale: 1, duration: 0.46, ease: brutalEase }, 0.25);
+      tl.call(() => animateSlideIn(nextIdx), null, 0.25);
+    } else {
+      // 03 交易条款 ↔ 04 现货清单（及跨页直跳）：建筑光环推镜
+      gsap.set(prevSlide, { zIndex: 2, scale: 1, opacity: 1, filter: "blur(0px)" });
+      gsap.set(nextSlide, { zIndex: 4, scale: dir === 1 ? 0.9 : 1.1, opacity: 0, filter: "blur(8px)" });
+
+      if (txStage && txRing) {
+        txStage.classList.add("is-active");
+        gsap.set(txRing, { visibility: "visible", scale: dir === 1 ? 0.25 : 2.2, opacity: 0 });
+        tl.to(txRing, { opacity: 0.9, duration: 0.22, ease: "power2.out" }, 0);
+        tl.to(txRing, { scale: dir === 1 ? 2.4 : 0.2, opacity: 0, duration: 0.72, ease: "power3.out" }, 0.04);
+      }
+
+      tl.to(prevSlide, { scale: dir === 1 ? 1.12 : 0.9, opacity: 0, filter: "blur(8px)", duration: 0.52, ease: "power2.inOut" }, 0);
+      tl.to(nextSlide, { scale: 1, opacity: 1, filter: "blur(0px)", duration: 0.66, ease: brutalEase }, 0.16);
+      tl.call(() => animateSlideIn(nextIdx), null, 0.28);
+    }
   }
 
   function isOverlayOpen() {
     return gate.classList.contains("is-open") || modal.classList.contains("is-open");
   }
 
-  // 现货页专属：惯性静默检测二次滑动保护（大力一划绝不直接翻页，必须停顿后再划一次）
-  const edgeHintTop = $("#edgeHintTop");
-  const edgeHintBottom = $("#edgeHintBottom");
+  // 现货页专属：纯静默二次滑动保护（无画面抖动、无提示条，仅静默吸收惯性，停顿后再滑一次才翻页）
   const stockScroller = $("#stockScroller");
 
   function clearStockEdgeGuard() {
@@ -816,8 +987,6 @@
     state.stockEdge.lastEventAt = 0;
     state.stockEdge.prevAbsDy = 0;
     clearTimeout(state.stockEdge.expireTimer);
-    edgeHintTop?.classList.remove("is-show");
-    edgeHintBottom?.classList.remove("is-show");
   }
 
   stockScroller?.addEventListener(
@@ -832,10 +1001,6 @@
     { passive: true }
   );
 
-  edgeHintTop?.addEventListener("click", () => goToSlide(TERMS_IDX));
-  edgeHintBottom?.addEventListener("click", () => goToSlide(FINALE_IDX));
-
-  // 治本算法：基于物理加速度尖峰 + 停顿间隔识别第二次主动滑动（永不误翻、永不卡死）
   function handleStockBoundaryPush(dir, absDy) {
     const now = performance.now();
     const edge = state.stockEdge;
@@ -845,7 +1010,6 @@
       const isCleanPause = gap >= 180 && absDy >= 6;
       const isNewSpike = absDy > edge.prevAbsDy * 1.55 && absDy >= 14 && now - edge.armedAt >= 180;
 
-      // 只要满足“停顿 >= 180ms”或“出现新的主动加速尖峰”，立即翻页
       if (isCleanPause || isNewSpike) {
         clearStockEdgeGuard();
         state.wheelLockUntil = now + 820;
@@ -853,35 +1017,21 @@
         return;
       }
 
-      // 否则判定为第一次滑动的惯性衰减尾巴，记录当前衰减值并静默吸收
       edge.prevAbsDy = absDy;
       edge.lastEventAt = now;
       return;
     }
 
-    // 首次触顶 / 触底（忽略微弱抖动）
     if (absDy < 8) return;
     clearStockEdgeGuard();
     edge.dir = dir;
     edge.armedAt = now;
     edge.lastEventAt = now;
     edge.prevAbsDy = absDy;
-
-    const hint = dir < 0 ? edgeHintTop : edgeHintBottom;
-    hint?.classList.add("is-show");
-
-    if (hasGSAP && stockScroller && !reduceMotion) {
-      gsap.fromTo(
-        stockScroller,
-        { y: dir < 0 ? 10 : -10 },
-        { y: 0, duration: 0.34, ease: "elastic.out(1, 0.55)", overwrite: "auto" }
-      );
-    }
-
     edge.expireTimer = setTimeout(clearStockEdgeGuard, 6000);
   }
 
-  // 滚轮 / 触控板翻页（监听全量原始滚轮帧以精准识别 macOS 惯性衰减尾巴）
+  // 滚轮 / 触控板翻页
   window.addEventListener(
     "wheel",
     (e) => {
@@ -918,8 +1068,14 @@
     { passive: false }
   );
 
-  // 键盘上下翻页
+  // 键盘上下翻页（Shift+G 可随时重新拉下进场闸门调试）
   window.addEventListener("keydown", (e) => {
+    if (e.shiftKey && e.key.toLowerCase() === "g" && !/^(INPUT|TEXTAREA)$/.test(e.target?.tagName || "")) {
+      e.preventDefault();
+      if (gateInput) gateInput.value = "";
+      openGate();
+      return;
+    }
     if (isOverlayOpen()) return;
     if (["ArrowDown", "PageDown", " "].includes(e.key)) {
       e.preventDefault();
@@ -994,24 +1150,47 @@
   }
 
   /* --------------------------------------------------------------------------
-     7. 强制进场闸门
+     7. 强制进场闸门（红线封条 · 水平劈开）
      -------------------------------------------------------------------------- */
   const gate = $("#gate");
+  const gateTop = $("#gateTop");
+  const gateBot = $("#gateBot");
+  const gateLaser = $("#gateLaser");
+  const gateForm = $("#gateForm");
   const gateInput = $("#gateInput");
   const gateErr = $("#gateErr");
-  const gateInputRow = $(".gate__input-row");
+
+  function syncGateReady() {
+    if (!gateForm || !gateInput) return;
+    const val = (gateInput.value || "").trim().replace(/\s+/g, "");
+    const phraseChars = [...GATE_PHRASE];
+    let matched = 0;
+    for (let i = 0; i < phraseChars.length; i++) {
+      if (val[i] === phraseChars[i]) matched += 1;
+    }
+    const ready = val === GATE_PHRASE;
+    gateForm.classList.toggle("is-ready", ready);
+    if (gateLaser) {
+      gateLaser.style.transform = `translateY(-50%) scaleX(${(matched / phraseChars.length).toFixed(3)})`;
+    }
+  }
+
+  gateInput?.addEventListener("input", () => {
+    syncGateReady();
+    if (gateErr.textContent) gateErr.textContent = "";
+  });
 
   function openGate() {
     document.body.classList.add("is-gate-open");
     gate.classList.add("is-open");
     gateErr.textContent = "";
-    syncStockCursorVisibility();
-
-    if (hasGSAP && !reduceMotion) {
-      gsap.set(gate, { clipPath: "inset(0% 0% 0% 0%)", opacity: 1 });
-      gsap.from(".gate__row", { y: 40, opacity: 0, duration: 0.65, stagger: 0.08, ease: "power4.out", clearProps: "transform" });
-      gsap.from(".gate__rules li", { x: 20, opacity: 0, duration: 0.48, stagger: 0.06, delay: 0.12, ease: "power3.out", clearProps: "transform" });
+    if (hasGSAP) {
+      gsap.set([gateTop, gateBot], { yPercent: 0, opacity: 1 });
+      if (gateLaser) gsap.set(gateLaser, { opacity: 1, clearProps: "scaleY" });
+      gsap.fromTo(gate, { opacity: 0 }, { opacity: 1, duration: 0.36, ease: "power2.out" });
     }
+    syncGateReady();
+    syncStockCursorVisibility();
     setTimeout(() => gateInput?.focus(), 220);
   }
 
@@ -1024,23 +1203,39 @@
       return;
     }
 
-    gsap.to(gate, {
-      clipPath: "inset(0% 0% 100% 0%)",
-      duration: 0.75,
-      ease: "power4.inOut",
-      onStart: () => {
-        document.body.classList.remove("is-gate-open");
-        setTimeout(() => animateSlideIn(state.current), 200);
-      },
+    const easeName = window.CustomEase ? "deckEase" : "power4.inOut";
+    const tl = gsap.timeline({
       onComplete: () => {
         gate.classList.remove("is-open");
-        gsap.set(gate, { clearProps: "clipPath" });
+        gsap.set(gate, { clearProps: "opacity" });
+        gsap.set([gateTop, gateBot], { clearProps: "transform,opacity" });
+        if (gateLaser) gsap.set(gateLaser, { clearProps: "transform,opacity" });
         syncStockCursorVisibility();
       },
     });
+
+    // 解锁瞬间：中轴红线拉满闪切，上下两半沿封条干脆拉开
+    if (gateLaser) {
+      tl.to(gateLaser, { scaleX: 1, scaleY: 2.2, opacity: 1, duration: 0.14, ease: "power2.out" }, 0);
+      tl.to(gateLaser, { opacity: 0, duration: 0.22, ease: "power2.in" }, 0.18);
+    }
+    tl.to(
+      gateTop,
+      {
+        yPercent: -102,
+        duration: 0.72,
+        ease: easeName,
+        onStart: () => {
+          document.body.classList.remove("is-gate-open");
+          setTimeout(() => animateSlideIn(state.current), 140);
+        },
+      },
+      0.14
+    );
+    tl.to(gateBot, { yPercent: 102, duration: 0.72, ease: easeName }, 0.14);
   }
 
-  $("#gateForm")?.addEventListener("submit", (e) => {
+  gateForm?.addEventListener("submit", (e) => {
     e.preventDefault();
     const val = (gateInput.value || "").trim().replace(/\s+/g, "");
     if (val === GATE_PHRASE) {
@@ -1058,9 +1253,9 @@
       return;
     }
 
-    gateErr.textContent = `输入不匹配，请原样输入「${GATE_PHRASE}」四个字。`;
-    if (hasGSAP && gateInputRow) {
-      gsap.fromTo(gateInputRow, { x: -10 }, { x: 0, duration: 0.42, ease: "elastic.out(1.2, 0.25)" });
+    gateErr.textContent = `请原样输入「${GATE_PHRASE}」`;
+    if (hasGSAP && gateForm) {
+      gsap.fromTo(gateForm, { x: -10 }, { x: 0, duration: 0.42, ease: "elastic.out(1.2, 0.25)", clearProps: "transform" });
     }
     gateInput.select();
   });
@@ -1071,12 +1266,18 @@
   const grid = $("#grid");
   const stockCountEl = $("#stockCount");
 
-  function renderBadge(sku, soldOut) {
+  function renderBadge(sku, soldOut, stock) {
     if (soldOut) return '<span class="card__badge card__badge--out">已售罄</span>';
-    if (!sku.badge) return "";
-    const mapped = BADGE_MAP[String(sku.badge).toUpperCase()];
-    if (mapped) return `<span class="card__badge ${mapped.cls}">${mapped.label}</span>`;
-    return `<span class="card__badge card__badge--bulk">${escapeHTML(sku.badge)}</span>`;
+    const tags = [`<span class="card__badge card__badge--in">有货 · 余 ${stock} 件</span>`];
+    if (sku.badge) {
+      const mapped = BADGE_MAP[String(sku.badge).toUpperCase()];
+      if (mapped) {
+        tags.push(`<span class="card__badge ${mapped.cls}">${mapped.label}</span>`);
+      } else {
+        tags.push(`<span class="card__badge card__badge--bulk">${escapeHTML(sku.badge)}</span>`);
+      }
+    }
+    return `<div class="card__badges">${tags.join("")}</div>`;
   }
 
   function cardHTML(sku, idx) {
@@ -1088,7 +1289,7 @@
       <button class="card" type="button" data-sku="${escapeHTML(sku.id)}" data-stock="${stock}" ${soldOut ? "disabled" : ""}>
         <div class="card__top">
           <span>#${seq} · ${escapeHTML(String(sku.id).toUpperCase())}</span>
-          ${renderBadge(sku, soldOut)}
+          ${renderBadge(sku, soldOut, stock)}
         </div>
         <h3 class="card__title">${escapeHTML(sku.title)}</h3>
         <p class="card__desc">${escapeHTML(sku.desc || "现货直发，全套凭据一次性交付")}</p>
@@ -1098,8 +1299,7 @@
             <span>元</span>
           </div>
           <div class="card__meta-right">
-            <span class="card__stock">${soldOut ? "库存 0 件" : `余 ${stock} 件`}</span>
-            <span class="card__go">${soldOut ? "暂无库存" : "立即下单 →"}</span>
+            ${soldOut ? '<span class="card__stock">暂无库存</span>' : '<span class="card__go">立即下单 →</span>'}
           </div>
         </div>
       </button>
@@ -1301,7 +1501,7 @@
   }
 
   async function renderAuthView(mode = "login") {
-    panelHead.textContent = "极简钱包账号 · 无需手机与邮箱";
+    panelHead.textContent = "站内钱包";
     panelTitle.textContent = mode === "login" ? "登录站内钱包" : "注册站内钱包";
 
     let chg = null;
@@ -1339,9 +1539,6 @@
         <div class="w-err" id="authErr"></div>
         <button class="btn-solid" type="submit">${mode === "login" ? "登录钱包 →" : "创建钱包并登录 →"}</button>
       </form>
-      <p class="deliver-note" style="margin-top:14px">
-        本站不收集手机号与邮箱，密码单向哈希存储。余额与已购订单绑定在当前账号下，请妥善记住用户名与密码。
-      </p>
     `;
 
     $("#tabAuthLogin")?.addEventListener("click", () => renderAuthView("login"));
@@ -1741,7 +1938,8 @@
     refreshWallet();
     syncDeckUI(0);
 
-    if (state.accepted) {
+    const forceGate = new URLSearchParams(window.location.search).get("gate") === "1";
+    if (state.accepted && !forceGate) {
       closeGate(true);
     } else {
       openGate();
