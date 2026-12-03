@@ -28,7 +28,7 @@ fi
 # 所以这里不判断"文件在不在"，而是真跑一次 import，坏了就重建。
 venv_ok() {
   [[ -x "$VENV/bin/python" ]] || return 1
-  "$VENV/bin/python" -c 'import fastapi, uvicorn, cryptography, qrcode' >/dev/null 2>&1
+  "$VENV/bin/python" -c 'import fastapi, uvicorn, cryptography' >/dev/null 2>&1
 }
 
 if ! venv_ok; then
@@ -50,9 +50,7 @@ if [[ -f .env ]]; then
   log "已加载 .env"
 fi
 
-if [[ -z "${WALLET_ADDRESSES:-}" ]]; then
-  warn "WALLET_ADDRESSES 未设置：下单会分不到收款地址（联调无妨，上线必填）"
-fi
+log "收款模式：电子卡充余额 + 余额秒买（核验模式在 /admin 设置页热切换）"
 
 if [[ -n "${MASTER_KEY:-}" ]]; then
   warn "检测到环境变量 MASTER_KEY，它会覆盖 .master.key —— 换过值就等于换库，旧库存全解不开"
@@ -86,4 +84,8 @@ fi
 # ---------------------------------------------------------------- 5. 启动
 export PORT
 log "启动：http://127.0.0.1:$PORT"
-exec "$VENV/bin/python" app.py
+if [[ "${DEV:-1}" == "1" ]]; then
+  exec "$VENV/bin/uvicorn" app:app --host 0.0.0.0 --port "$PORT" --reload --reload-include "*.py"
+else
+  exec "$VENV/bin/python" app.py
+fi

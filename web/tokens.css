@@ -1,0 +1,285 @@
+@charset "utf-8";
+
+/* ============================================================================
+   BlameThem.shop — 全局 Design Tokens & 基础控件规范（前台 web/ 与后台 admin/ 共享）
+   ============================================================================ */
+
+:root {
+  /* 色彩 */
+  --ink: #080807;
+  --ink-2: #11100f;
+  --ink-3: #181715;
+  --paper: #f3efe7;
+  --dim: #8c877d;
+  --muted: #6e6a62;
+  --line: rgba(243, 239, 231, 0.12);
+  --line-strong: rgba(243, 239, 231, 0.28);
+  --red: #ff3300;
+  --red-deep: #d11f00;
+  --orange: #ff5500;
+  --ok: #3ddc84;
+  --warn: #ffc247;
+
+  /* 字体 */
+  --f-sans: "Inter", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --f-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  /* 尺寸与间距 */
+  --radius: 0px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* 层级 */
+  --z-topbar: 200;
+  --z-drawer-mask: 500;
+  --z-drawer: 510;
+  --z-modal-mask: 700;
+  --z-modal: 710;
+  --z-gate: 900;
+  --z-toast: 999;
+  --z-progress: 9999;
+
+  /* 动效 */
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-fast: 0.16s;
+  --dur-base: 0.24s;
+
+  /* 布局 */
+  --pad: clamp(1.5rem, 5.2vw, 5.2rem);
+  --pad-r: clamp(1.5rem, 6.8vw, 6.4rem);
+  --nav-h: 72px;
+}
+
+/* ---------- 全局统一自定义表单控件（输入框 / 下拉框 / 勾选框 / 单选框） ---------- */
+input[type="text"],
+input[type="password"],
+input[type="number"],
+input[type="search"],
+input[type="email"],
+input[type="url"],
+textarea,
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  border-radius: var(--radius);
+  background-color: var(--ink);
+  color: var(--paper);
+  border: 1px solid var(--line-strong);
+  font-family: inherit;
+  transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  outline: none;
+  border-color: var(--red);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted);
+}
+
+/* 自定义下拉框箭头 */
+select {
+  padding-right: 34px;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2.5 4.5L6 8L9.5 4.5' stroke='%23f3efe7' stroke-width='1.5' stroke-linecap='square'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+  background-size: 12px 12px;
+}
+
+select option {
+  background-color: var(--ink-2);
+  color: var(--paper);
+}
+
+/* 自定义勾选框（16×16 锐利直角 + 朱红选中） */
+input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--radius);
+  border: 1px solid var(--line-strong);
+  background: var(--ink);
+  display: inline-grid;
+  place-content: center;
+  cursor: pointer;
+  vertical-align: middle;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+input[type="checkbox"]:hover {
+  border-color: var(--paper);
+}
+
+input[type="checkbox"]:checked {
+  background: var(--red);
+  border-color: var(--red);
+}
+
+input[type="checkbox"]:checked::after {
+  content: "";
+  width: 8px;
+  height: 5px;
+  border-left: 1.8px solid #fff;
+  border-bottom: 1.8px solid #fff;
+  transform: rotate(-45deg) translate(1px, -1px);
+}
+
+/* 自定义单选框 */
+input[type="radio"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  margin: 0;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  background: var(--ink);
+  display: inline-grid;
+  place-content: center;
+  cursor: pointer;
+  vertical-align: middle;
+}
+
+input[type="radio"]:checked {
+  border-color: var(--red);
+}
+
+input[type="radio"]:checked::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--red);
+}
+
+/* ---------- 全局统一自定义下拉组件（彻底替代系统原生 select 菜单） ---------- */
+.ui-select {
+  position: relative;
+  display: inline-block;
+  width: 100%;
+  min-width: 120px;
+}
+
+.ui-select__trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: var(--ink);
+  color: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  padding: 9px 12px;
+  font-size: 13px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.ui-select__trigger:hover {
+  border-color: var(--paper);
+}
+
+.ui-select.is-open .ui-select__trigger {
+  border-color: var(--red);
+}
+
+.ui-select__arrow {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-right: 1.5px solid var(--dim);
+  border-bottom: 1.5px solid var(--dim);
+  transform: rotate(45deg) translate(-2px, -2px);
+  transition: transform var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+.ui-select.is-open .ui-select__arrow {
+  border-color: var(--red);
+  transform: rotate(-135deg) translate(-1px, -1px);
+}
+
+.ui-select__menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  min-width: 100%;
+  background: var(--ink-2);
+  border: 1px solid var(--line-strong);
+  z-index: 650;
+  max-height: 240px;
+  overflow-y: auto;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+  display: none;
+}
+
+.ui-select.is-open .ui-select__menu {
+  display: block;
+}
+
+.ui-select__opt {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: transparent;
+  color: var(--paper);
+  border: none;
+  border-bottom: 1px solid var(--line);
+  padding: 9px 12px;
+  font-size: 13px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+
+.ui-select__opt:last-child {
+  border-bottom: none;
+}
+
+.ui-select__opt:hover {
+  background: rgba(243, 239, 231, 0.07);
+}
+
+.ui-select__opt.is-selected {
+  color: var(--red);
+  background: rgba(255, 51, 0, 0.08);
+  font-weight: 600;
+}
+
+.ui-select__opt.is-selected::after {
+  content: "✓";
+  font-family: var(--f-mono);
+  font-size: 11px;
+  color: var(--red);
+}
+
+.ui-select--sm .ui-select__trigger {
+  padding: 6px 10px;
+  font-size: 12.5px;
+}
+
+.ui-select--sm .ui-select__opt {
+  padding: 7px 10px;
+  font-size: 12.5px;
+}

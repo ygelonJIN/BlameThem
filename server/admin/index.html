@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#080807">
+  <meta name="robots" content="noindex,nofollow">
+  <title>BlameThem.shop — 卖家后台</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&family=JetBrains+Mono:wght@400;500;700;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/tokens.css">
+  <link rel="stylesheet" href="/admin/assets/admin.css">
+</head>
+<body>
+
+  <div class="progress" aria-hidden="true"></div>
+
+  <!-- 单密码登录 / 首次设密码闸门 -->
+  <div class="gate is-hidden" id="gate" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
+    <div class="gate__shell">
+      <div class="gate__col gate__col--left">
+        <div class="eyebrow eyebrow--red">
+          <span class="pulse-dot"></span>
+          <span>ADMIN CONSOLE</span>
+        </div>
+        <h1 class="gate__title" id="gateTitle">
+          <span class="gate__row">BlameThem</span>
+          <span class="gate__row is-red">卖家后台。</span>
+        </h1>
+        <p class="gate__lead" id="gateLead">
+          输入你设置的后台密码进入管理台。登录状态保持 30 天，无需重复输入。
+        </p>
+      </div>
+
+      <div class="gate__col gate__col--right">
+        <form class="gate__form is-hidden" id="setupForm" autocomplete="off">
+          <div class="eyebrow">01 / 首次使用 · 设置密码</div>
+          <p class="gate__hint">给自己设一个好记的后台密码（至少 4 位），以后直接用它登录。</p>
+          <div class="field">
+            <label for="setupPw1">设置密码</label>
+            <input id="setupPw1" type="password" placeholder="输入密码（至少 4 位）" required>
+          </div>
+          <div class="field">
+            <label for="setupPw2">确认密码</label>
+            <input id="setupPw2" type="password" placeholder="再输入一次确认" required>
+          </div>
+          <div class="gate__err" id="setupErr" role="alert"></div>
+          <button class="btn-solid btn-solid--full" type="submit">
+            <span>保存密码并进入</span>
+            <span class="arrow" aria-hidden="true">→</span>
+          </button>
+        </form>
+
+        <form class="gate__form is-hidden" id="loginForm" autocomplete="off">
+          <div class="eyebrow">01 / 身份验证</div>
+          <p class="gate__hint">请输入后台密码解锁管理权限。</p>
+          <div class="field">
+            <label for="loginPw">后台密码</label>
+            <input id="loginPw" type="password" placeholder="输入后台密码" required>
+          </div>
+          <div class="gate__err" id="loginErr" role="alert"></div>
+          <button class="btn-solid btn-solid--full" type="submit">
+            <span>进入后台</span>
+            <span class="arrow" aria-hidden="true">→</span>
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- 后台主界面（01 概览 / 02 核卡 / 03 仓库 / 04 设置） -->
+  <div class="shell is-hidden" id="app">
+
+    <header class="topbar">
+      <div class="brand" id="brandHome">
+        <span class="brand__name">BlameThem<em>.shop</em></span>
+        <span class="brand__tag">ADMIN</span>
+      </div>
+
+      <nav class="nav-dock" aria-label="后台导航">
+        <button type="button" class="is-active" data-tab="overview"><em>01</em>概览</button>
+        <button type="button" data-tab="cards"><em>02</em>核卡<span class="nav-badge is-hidden" id="navPendingBadge">0</span></button>
+        <button type="button" data-tab="warehouse"><em>03</em>仓库</button>
+        <button type="button" data-tab="settings"><em>04</em>设置</button>
+      </nav>
+
+      <div class="topbar__acts">
+        <a class="btn-ghost btn-sm" href="/" target="_blank" rel="noopener">前台 ↗</a>
+        <button type="button" class="btn-ghost btn-sm" id="btnRefresh">刷新</button>
+        <button type="button" class="btn-ghost btn-sm" id="btnLogout">退出</button>
+      </div>
+    </header>
+
+    <main class="main">
+
+      <!-- ==================== 01 概览 ==================== -->
+      <section class="page" id="page-overview">
+        <div class="page-head">
+          <div>
+            <div class="eyebrow eyebrow--red"><span class="pulse-dot"></span>OVERVIEW</div>
+            <h2 class="section-title">营收与充值概览</h2>
+          </div>
+          <div class="meta-pills" id="ovMeta"></div>
+        </div>
+
+        <div class="hero-rev" id="ovHero"></div>
+        <div class="metrics" id="ovCards"></div>
+      </section>
+
+      <!-- ==================== 02 核卡 ==================== -->
+      <section class="page is-hidden" id="page-cards">
+        <div class="page-head">
+          <div>
+            <div class="eyebrow eyebrow--red">02 / E-CARD VERIFICATION</div>
+            <h2 class="section-title">电子卡核验队列</h2>
+          </div>
+          <div class="toolbar">
+            <select id="cardStatusFilter" aria-label="按状态筛选">
+              <option value="">全部记录</option>
+              <option value="pending">待人工核验</option>
+              <option value="verifying">回收商核验中</option>
+              <option value="verified">已入账</option>
+              <option value="rejected">已驳回</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="block block--flush">
+          <div id="cardList"></div>
+        </div>
+      </section>
+
+      <!-- ==================== 03 仓库 ==================== -->
+      <section class="page is-hidden" id="page-warehouse">
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">03 / WAREHOUSE</div>
+            <h2 class="section-title">商品仓库</h2>
+          </div>
+          <div class="page-head__acts">
+            <button type="button" class="btn-solid" id="btnNewSku">+ 上架新商品</button>
+          </div>
+        </div>
+
+        <div class="block block--flush">
+          <div id="skuList"></div>
+        </div>
+      </section>
+
+      <!-- ==================== 04 设置 ==================== -->
+      <section class="page is-hidden" id="page-settings">
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">04 / SETTINGS</div>
+            <h2 class="section-title">电子卡核验与链接管理</h2>
+          </div>
+        </div>
+
+        <!-- 购卡链接管理（独占通栏，方便随时维护换链接） -->
+        <div class="block" style="margin-bottom:20px">
+          <div class="block__head">
+            <div>
+              <div class="eyebrow eyebrow--red">OFFICIAL BUY LINKS</div>
+              <h3>官方购卡链接管理（京东E卡等各面额）</h3>
+            </div>
+            <button type="button" class="btn-solid btn-sm" id="btnNewCardLink">+ 新增面额链接</button>
+          </div>
+          <p class="mono-dim" style="margin:0 0 14px">前台充值弹窗会动态展示启用中的购卡链接。如某面额官方下架或换链，在此修改或停用即可立即生效。</p>
+          <div id="cardLinkList"></div>
+        </div>
+
+        <div class="settings-grid">
+          <!-- 核验模式与回收商 API 配置 -->
+          <div class="block">
+            <div class="block__head">
+              <div>
+                <div class="eyebrow">VERIFICATION</div>
+                <h3>核验模式与回收商 API（热生效）</h3>
+              </div>
+            </div>
+            <form id="settingsForm" autocomplete="off">
+              <div class="field">
+                <label for="cfgVerifyMode">核验方式</label>
+                <select id="cfgVerifyMode">
+                  <option value="manual">人工自用绑卡核验（manual）</option>
+                  <option value="recycler_api">回收商 API 自动核销（recycler_api）</option>
+                </select>
+              </div>
+              <div class="field">
+                <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;letter-spacing:0">
+                  <input id="cfgRequireFace" type="checkbox">
+                  <span>要求买家提交卡密时顺带勾选面额（默认关闭，纯按核验结果入账）</span>
+                </label>
+              </div>
+              <div class="field">
+                <label for="cfgContact">客服 / 联系方式（选填）</label>
+                <input id="cfgContact" type="text" placeholder="例如 https://t.me/yourname，留空不显示">
+              </div>
+
+              <div class="recycler-fields">
+                <div class="eyebrow" style="margin:18px 0 10px">RECYCLER API（仅回收商模式需要，异常自动转人工）</div>
+                <div class="field">
+                  <label for="cfgRcBase">回收商 API 网关地址</label>
+                  <input id="cfgRcBase" type="text" placeholder="https://api.recycler.example/v1">
+                </div>
+                <div class="field">
+                  <label for="cfgRcMch">商户号（mch_id）</label>
+                  <input id="cfgRcMch" type="text" placeholder="回收商分配的商户号">
+                </div>
+                <div class="field">
+                  <label for="cfgRcKey">API 密钥（留空则保持原密钥不变）</label>
+                  <input id="cfgRcKey" type="password" placeholder="输入新密钥以更新">
+                </div>
+                <div class="field">
+                  <label for="cfgRcNotify">异步回调地址（notify_url）</label>
+                  <input id="cfgRcNotify" type="text" placeholder="https://你的域名/api/cards/recycler/callback">
+                </div>
+                <div class="field">
+                  <label for="cfgRcType">卡种编码（card_type）</label>
+                  <input id="cfgRcType" type="text" placeholder="默认 JDE">
+                </div>
+              </div>
+
+              <button type="submit" class="btn-solid">保存核验设置</button>
+            </form>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:20px">
+            <!-- 修改密码 -->
+            <div class="block">
+              <div class="block__head">
+                <div>
+                  <div class="eyebrow">SECURITY</div>
+                  <h3>修改后台密码</h3>
+                </div>
+              </div>
+              <form id="pwForm" autocomplete="off">
+                <div class="field">
+                  <label for="pwOld">原密码</label>
+                  <input id="pwOld" type="password" required>
+                </div>
+                <div class="field">
+                  <label for="pwNew">新密码（至少 4 位）</label>
+                  <input id="pwNew" type="password" required>
+                </div>
+                <button type="submit" class="btn-solid">更新密码</button>
+              </form>
+              <p class="mono-dim is-hidden" id="pwEnvNote">当前由环境变量 ADMIN_PASSWORD 接管，如需修改请改环境变量。</p>
+            </div>
+
+            <!-- 危险区 -->
+            <div class="block block--danger">
+              <div class="block__head">
+                <div>
+                  <div class="eyebrow eyebrow--red">DANGER ZONE</div>
+                  <h3>清空店铺数据</h3>
+                </div>
+              </div>
+              <p class="mono-dim">删除全部商品、库存、订单、卡密记录与用户钱包。购卡链接与后台密码保留。此操作不可恢复。</p>
+              <div class="toolbar" style="margin-top:14px">
+                <input id="resetConfirm" type="text" placeholder="输入 RESET 确认">
+                <button type="button" class="btn-danger" id="btnReset">执行清空</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- 右侧统一抽屉 -->
+  <div class="drawer-mask is-hidden" id="drawerMask"></div>
+  <aside class="drawer is-hidden" id="drawer" role="dialog" aria-modal="true">
+    <div class="drawer__head">
+      <div class="drawer__titles">
+        <div class="eyebrow" id="drawerEyebrow">DETAIL</div>
+        <h3 id="drawerTitle">详情</h3>
+      </div>
+      <button type="button" class="btn-ghost btn-sm" id="drawerClose">关闭 ✕</button>
+    </div>
+    <div class="drawer__body" id="drawerBody"></div>
+  </aside>
+
+  <!-- 全局统一确认弹窗 -->
+  <div class="modal-mask is-hidden" id="modalMask"></div>
+  <div class="modal is-hidden" id="modal" role="alertdialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal__head">
+      <div class="eyebrow eyebrow--red" id="modalEyebrow">CONFIRM</div>
+      <h3 id="modalTitle">确认操作</h3>
+    </div>
+    <p class="modal__desc" id="modalDesc"></p>
+    <div class="modal__acts">
+      <button type="button" class="btn-ghost" id="modalCancel">取消</button>
+      <button type="button" class="btn-danger" id="modalOk">确认</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="/admin/assets/admin.js"></script>
+</body>
+</html>

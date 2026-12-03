@@ -1349,10 +1349,10 @@ body.is-gate-open .progress {
    14. 响应式适配
    ============================================================================ */
 @media (max-width: 1024px) {
-  .topbar { grid-template-columns: auto 1fr; gap: 0.75rem; }
-  .topbar__right { display: none; }
-  .nav-dock { justify-self: end; gap: clamp(0.85rem, 2.2vw, 1.5rem); }
-  .nav-dock button { font-size: 14px; }
+  .topbar { grid-template-columns: auto 1fr auto; gap: 0.75rem; }
+  .nav-dock { justify-self: center; gap: clamp(0.75rem, 2vw, 1.35rem); }
+  .nav-dock button { font-size: 13.5px; }
+  .wallet-pill { font-size: 13.5px; }
   .gate { padding: clamp(0.6rem, 2vh, 1.2rem) clamp(0.75rem, 3vw, 1.5rem); }
   .gate__shell { width: min(640px, 100%); grid-template-columns: 1fr; }
   .gate__col { padding: clamp(0.85rem, 2vh, 1.45rem) clamp(1rem, 3.2vw, 1.6rem); }
@@ -1440,4 +1440,240 @@ body.is-gate-open .progress {
 
   .terms__list li { grid-template-columns: 2.6rem minmax(0, 1fr); padding: 1rem 0.6rem; }
   .terms__list li:hover { transform: none; }
+}
+
+
+/* ============================================================================
+   钱包入口 + 电子卡充值弹窗样式
+   ============================================================================ */
+.topbar__right {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.wallet-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0.45rem 0;
+  border: 0;
+  background: transparent;
+  color: var(--paper);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.25s var(--ease);
+}
+.wallet-pill::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1.5px;
+  background: var(--red);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform 0.32s var(--ease);
+}
+.wallet-pill:hover {
+  color: #fff;
+}
+.wallet-pill:hover::after {
+  transform: scaleX(1);
+}
+.wallet-pill__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--red);
+  flex: none;
+}
+.wallet-pill.is-authed .wallet-pill__dot {
+  background: #3ddc84;
+}
+
+.w-tabs {
+  display: flex;
+  gap: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  margin: 0 0 18px;
+}
+.w-tab {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--dim);
+  font-family: var(--f-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  padding: 9px 14px;
+  cursor: pointer;
+}
+.w-tab.is-active {
+  color: var(--paper);
+  border-bottom-color: var(--red);
+}
+
+.w-head-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.w-balance {
+  font-family: var(--f-mono);
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--paper);
+}
+.w-balance small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--dim);
+  margin-right: 8px;
+}
+
+.w-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.w-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.w-field label {
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--dim);
+}
+.w-field input,
+.w-field select {
+  width: 100%;
+  padding: 11px 13px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--paper);
+  font-family: var(--f-mono);
+  font-size: 14px;
+  outline: none;
+}
+.w-field input:focus,
+.w-field select:focus {
+  border-color: var(--red);
+}
+.w-challenge-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.w-challenge-q {
+  padding: 10px 14px;
+  background: rgba(255, 42, 42, 0.12);
+  border: 1px solid rgba(255, 42, 42, 0.35);
+  font-family: var(--f-mono);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--paper);
+  white-space: nowrap;
+}
+
+.card-link-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(155px, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.card-link-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 13px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--paper);
+  text-decoration: none;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+.card-link-item:hover {
+  border-color: var(--red);
+  background: rgba(255, 42, 42, 0.1);
+}
+.card-link-item__face {
+  font-family: var(--f-mono);
+  font-size: 18px;
+  font-weight: 800;
+}
+.card-link-item__title {
+  font-size: 12.5px;
+  color: var(--dim);
+}
+.card-link-item__go {
+  margin-top: 4px;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  color: var(--red);
+}
+
+.w-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+.w-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.02);
+  font-family: var(--f-mono);
+  font-size: 12px;
+}
+.w-row__sub {
+  color: var(--dim);
+  font-size: 11px;
+  margin-top: 2px;
+}
+.w-tag {
+  padding: 2px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.w-tag.pending { color: #ffc247; border-color: rgba(255, 194, 71, 0.45); }
+.w-tag.verifying { color: #6ec3ff; border-color: rgba(110, 195, 255, 0.45); }
+.w-tag.verified { color: #3ddc84; border-color: rgba(61, 220, 132, 0.45); }
+.w-tag.rejected { color: var(--red); border-color: rgba(255, 42, 42, 0.45); }
+
+.w-err {
+  color: var(--red);
+  font-family: var(--f-mono);
+  font-size: 12px;
+  min-height: 16px;
+}
+.stock-empty {
+  grid-column: 1 / -1;
+  padding: 48px 20px;
+  text-align: center;
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  color: var(--dim);
+  font-family: var(--f-mono);
+  font-size: 13px;
 }

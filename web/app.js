@@ -43,23 +43,14 @@
     BULK: { label: "批发", cls: "card__badge--bulk" },
   };
 
-  const FALLBACK_SKUS = [
-    { id: "gmail-aged", title: "Gmail 老号 2021", desc: "注册满 3 年 / 双绑定 / 辅助邮箱全给", price: 38, badge: "HOT", stock: 7 },
-    { id: "steam-zero", title: "Steam 零级号", desc: "无游戏 / 可换绑 / 地区 CN", price: 25, badge: "", stock: 12 },
-    { id: "ig-10k", title: "Instagram 1万粉", desc: "真人粉 / 已绑手机 / 可直接发帖", price: 180, badge: "HOT", stock: 2 },
-    { id: "tg-age", title: "Telegram 老号 +1", desc: "美区号段 / 未实名 / 秒登", price: 45, badge: "", stock: 9 },
-    { id: "x-2019", title: "X 2019 年老号", desc: "蓝标历史 / 无违规记录", price: 120, badge: "", stock: 3 },
-    { id: "outlook-10", title: "Outlook 批量 10 个", desc: "独立 IP 注册 / 可注册第三方", price: 12, badge: "BULK", stock: 40 },
-    { id: "gpt-plus", title: "ChatGPT Plus 成品", desc: "已订阅 / 含邮箱 / 剩余 28 天", price: 95, badge: "", stock: 5 },
-    { id: "disney-share", title: "Disney+ 共享位", desc: "年付 / 独立子账号", price: 15, badge: "", stock: 0 },
-  ];
-
   const slides = $$(".slide");
   const totalSlides = slides.length;
 
   const state = {
     accepted: localStorage.getItem(STORAGE.GATE) === "1",
     skus: [],
+    wallet: null,
+    cardLinksMeta: null,
     filter: "all",
     pendingSku: null,
     current: 0,
@@ -1104,7 +1095,7 @@
         <div class="card__foot">
           <div class="card__price">
             <strong>${formatPriceShort(sku.price)}</strong>
-            <span>USDT</span>
+            <span>元</span>
           </div>
           <div class="card__meta-right">
             <span class="card__stock">${soldOut ? "库存 0 件" : `余 ${stock} 件`}</span>
@@ -1119,6 +1110,11 @@
     state.skus = skus;
     const totalStock = skus.reduce((sum, s) => sum + Math.max(0, Number(s.stock || 0)), 0);
     grid.setAttribute("aria-busy", "false");
+    if (!skus.length) {
+      grid.innerHTML = '<div class="stock-empty">仓库暂未上架商品，请稍后再来。</div>';
+      if (stockCountEl) stockCountEl.textContent = "共 0 类 / 0 件在库";
+      return;
+    }
     grid.innerHTML = skus.map(cardHTML).join("");
 
     if (stockCountEl) stockCountEl.textContent = `共 ${skus.length} 类 / ${totalStock} 件在库`;
@@ -1156,16 +1152,16 @@
       const res = await fetch("/api/skus", { cache: "no-store" });
       if (!res.ok) throw new Error("load failed");
       const data = await res.json();
-      mountCards(Array.isArray(data.items) && data.items.length ? data.items : FALLBACK_SKUS);
+      mountCards(Array.isArray(data.items) ? data.items : []);
     } catch {
-      mountCards(FALLBACK_SKUS);
+      mountCards([]);
     }
   }
 
-  $$(".filter-btn").forEach((btn) => {
+  $$(".filter-btn[data-filter]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const mode = btn.dataset.filter || "all";
-      $$(".filter-btn").forEach((b) => {
+      $$(".filter-btn[data-filter]").forEach((b) => {
         const active = b === btn;
         b.classList.toggle("is-active", active);
         b.setAttribute("aria-selected", String(active));
@@ -1188,13 +1184,28 @@
   });
 
   /* --------------------------------------------------------------------------
-     9. 下单、链上轮询、历史订单恢复与一次性发货
+     9. 钱包账号 / 电子卡充值 / 余额秒买 / 一次性交付
      -------------------------------------------------------------------------- */
   const modal = $("#modal");
   const panelHead = $("#panelHead");
   const panelTitle = $("#panelTitle");
   const panelBody = $("#panelBody");
-  const resumeBtn = $("#resumeBtn");
+  const walletBtn = $("#walletBtn");
+  const walletBtnText = $("#walletBtnText");
+
+  const CARD_STATUS_CN = {
+    pending: "待人工核验",
+    verifying: "自动核验中",
+    verified: "已入账",
+    rejected: "已驳回",
+  };
+
+  function fmtTimeShort(ts) {
+    if (!ts) return "—";
+    const d = new Date(ts * 1000);
+    const p = (n) => String(n).padStart(2, "0");
+    return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
 
   function openModal() {
     modal.classList.add("is-open");
@@ -1218,167 +1229,441 @@
     copyText(btn.dataset.copy, btn.dataset.copyMsg || "已复制到剪贴板");
   });
 
-  function rememberOrder(orderNo, secret) {
-    localStorage.setItem(STORAGE.ORDER_KEY(orderNo), secret);
-    localStorage.setItem(STORAGE.LAST_ORDER, orderNo);
-    if (resumeBtn) resumeBtn.hidden = false;
+  async function reqJSON(url, opts = {}) {
+    const headers = Object.assign({}, opts.headers || {});
+    let body = opts.body;
+    if (body && typeof body !== "string") {
+      headers["Content-Type"] = "application/json";
+      body = JSON.stringify(body);
+    }
+    const r = await fetch(url, {
+      method: opts.method || "GET",
+      headers,
+      body,
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    const text = await r.text();
+    let data = {};
+    try { data = text ? JSON.parse(text) : {}; } catch { data = { detail: text }; }
+    if (!r.ok) {
+      const err = new Error(data.detail || `请求失败 (${r.status})`);
+      err.status = r.status;
+      throw err;
+    }
+    return data;
   }
 
-  async function createOrder(skuId) {
-    const sku = state.skus.find((s) => s.id === skuId);
-    panelHead.textContent = "正在锁定库存并分配链上地址";
-    panelTitle.textContent = sku ? sku.title : skuId;
-    panelBody.innerHTML = `
-      <div class="status-bar">
-        <span class="status-bar__left"><span class="pulse-dot"></span><span>正在创建订单…</span></span>
-      </div>`;
-    openModal();
-
-    try {
-      const res = await fetch("/api/orders", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ sku: skuId }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "下单失败，请稍后重试");
-
-      rememberOrder(data.order_no, data.secret);
-      renderPayView(data);
-      startPolling(data.order_no, data.secret);
-    } catch (err) {
-      panelHead.textContent = "下单异常";
-      panelBody.innerHTML = `
-        <div class="warn-box"><strong>无法创建订单：</strong>${escapeHTML(err.message || err)}</div>
-        <div class="btn-row">
-          <button class="btn-solid" type="button" id="retryBtn">刷新页面重试</button>
-        </div>`;
-      $("#retryBtn")?.addEventListener("click", () => location.reload());
+  function syncWalletPill() {
+    if (!walletBtn || !walletBtnText) return;
+    if (state.wallet && state.wallet.authenticated) {
+      walletBtn.classList.add("is-authed");
+      walletBtnText.textContent = `${state.wallet.username} · ¥${formatMoney(state.wallet.balance)}`;
+    } else {
+      walletBtn.classList.remove("is-authed");
+      walletBtnText.textContent = "钱包 / 充值";
     }
   }
 
-  function renderPayView(d) {
-    const exactAmount = formatMoney(d.amount);
-    const network = d.network || "TRC20";
-    const asset = d.asset || "USDT";
+  async function refreshWallet() {
+    try {
+      const w = await reqJSON("/api/wallet/me");
+      state.wallet = w.authenticated ? w : null;
+    } catch {
+      state.wallet = null;
+    }
+    syncWalletPill();
+    return state.wallet;
+  }
 
-    panelHead.textContent = `订单号 ${d.order_no} · 等待链上付款`;
-    panelTitle.textContent = "精确转账后自动发货";
+  async function refreshCardLinks() {
+    try {
+      state.cardLinksMeta = await reqJSON("/api/cards/links");
+    } catch {
+      state.cardLinksMeta = { items: [], verify_mode: "manual", require_claimed_face: false, contact: "" };
+    }
+    return state.cardLinksMeta;
+  }
 
-    const qrBlock = d.qr
-      ? `<div class="qr-box"><img src="${d.qr}" alt="收款二维码"></div>`
-      : `<div class="qr-box"><div class="qr-box__fallback">二维码不可用<br>请复制右侧地址转账</div></div>`;
+  async function openWalletModal(defaultTab = "topup") {
+    openModal();
+    panelHead.textContent = "站内钱包";
+    panelTitle.textContent = "加载中…";
+    panelBody.innerHTML = '<div class="status-bar"><span class="status-bar__left"><span class="pulse-dot"></span><span>正在读取钱包状态…</span></span></div>';
+
+    await refreshWallet();
+    if (!state.wallet) {
+      renderAuthView("login");
+      return;
+    }
+    await refreshCardLinks();
+    renderWalletView(defaultTab);
+  }
+
+  async function renderAuthView(mode = "login") {
+    panelHead.textContent = "极简钱包账号 · 无需手机与邮箱";
+    panelTitle.textContent = mode === "login" ? "登录站内钱包" : "注册站内钱包";
+
+    let chg = null;
+    if (mode === "register") {
+      try { chg = await reqJSON("/api/auth/challenge"); } catch {}
+    }
 
     panelBody.innerHTML = `
-      <div class="pay-grid">
-        ${qrBlock}
-        <div>
-          <div class="amount-box">
-            <div class="amount-box__label">本次应付精确金额（含防撞随机尾数）</div>
-            <div class="amount-box__val">
-              <span class="amount-box__num">${exactAmount}</span>
-              <div>
-                <span class="amount-box__unit">${escapeHTML(asset)} · ${escapeHTML(network)}</span>
-                <button class="copy-btn" type="button" data-copy="${exactAmount}" data-copy-msg="已复制精确金额">复制金额</button>
-              </div>
-            </div>
-          </div>
+      <div class="w-tabs">
+        <button type="button" class="w-tab ${mode === "login" ? "is-active" : ""}" id="tabAuthLogin">登录</button>
+        <button type="button" class="w-tab ${mode === "register" ? "is-active" : ""}" id="tabAuthReg">注册新钱包</button>
+      </div>
 
-          <div class="warn-box">
-            <strong>必须精确转账 ${exactAmount} ${escapeHTML(asset)}</strong>，多转、少转或漏掉小数尾数均无法自动匹配。<br>
-            请在 <strong>15 分钟内</strong>完成转账，超时自动释放库存并关闭订单。
-          </div>
-
-          <dl class="kv">
-            <dt>收款地址</dt>
-            <dd>
-              <span>${escapeHTML(d.address)}</span>
-              <button class="copy-btn" type="button" data-copy="${escapeHTML(d.address)}" data-copy-msg="已复制收款地址">复制地址</button>
-            </dd>
-            <dt>转账网络</dt>
-            <dd>${escapeHTML(network)}（务必选对网络，错链不到账不补发）</dd>
-            <dt>订单编号</dt>
-            <dd>${escapeHTML(d.order_no)}</dd>
-          </dl>
+      <form class="w-form" id="authForm" autocomplete="off">
+        <div class="w-field">
+          <label for="authUser">用户名（3~24 位字母、数字、下划线或横杠）</label>
+          <input id="authUser" type="text" placeholder="例如 buyer_001" required>
         </div>
-      </div>
-
-      <div class="status-bar" id="statusBar">
-        <span class="status-bar__left">
-          <span class="pulse-dot"></span>
-          <span id="statusText">正在监听链上入账与区块确认…</span>
-        </span>
-        <span class="countdown" id="cd">--:--</span>
-      </div>
-
-      <p class="deliver-note">
-        到账并达到区块确认数后，系统将在本窗口直接展示全套账号凭据。<strong>全站仅展示一次</strong>，关闭后永久封存，不补发、不查询。
+        <div class="w-field">
+          <label for="authPass">密码（${mode === "register" ? "6~64 位，请牢记，本站无找回功能" : "输入你的密码"}）</label>
+          <input id="authPass" type="password" placeholder="输入密码" required>
+        </div>
+        ${
+          mode === "register" && chg
+            ? `
+          <div class="w-field">
+            <label for="authChg">防刷验证</label>
+            <div class="w-challenge-row">
+              <span class="w-challenge-q">${escapeHTML(chg.question)}</span>
+              <input id="authChg" type="number" placeholder="输入得数" required>
+            </div>
+          </div>`
+            : ""
+        }
+        <div class="w-err" id="authErr"></div>
+        <button class="btn-solid" type="submit">${mode === "login" ? "登录钱包 →" : "创建钱包并登录 →"}</button>
+      </form>
+      <p class="deliver-note" style="margin-top:14px">
+        本站不收集手机号与邮箱，密码单向哈希存储。余额与已购订单绑定在当前账号下，请妥善记住用户名与密码。
       </p>
     `;
 
-    startCountdown(d.expires_at ? d.expires_at * 1000 : Date.now() + 15 * 60 * 1000);
-  }
+    $("#tabAuthLogin")?.addEventListener("click", () => renderAuthView("login"));
+    $("#tabAuthReg")?.addEventListener("click", () => renderAuthView("register"));
+    $("#authUser")?.focus();
 
-  function startCountdown(expiresAtMs) {
-    clearInterval(state.countdownTimer);
-    const tick = () => {
-      const el = $("#cd");
-      if (!el) {
-        clearInterval(state.countdownTimer);
-        return;
-      }
-      const left = Math.max(0, expiresAtMs - Date.now());
-      const mm = String(Math.floor(left / 60000)).padStart(2, "0");
-      const ss = String(Math.floor((left % 60000) / 1000)).padStart(2, "0");
-      el.textContent = `剩余 ${mm}:${ss}`;
-      if (left <= 0) clearInterval(state.countdownTimer);
-    };
-    tick();
-    state.countdownTimer = setInterval(tick, 500);
-  }
-
-  function startPolling(orderNo, secret) {
-    clearInterval(state.pollTimer);
-    let failCount = 0;
-
-    state.pollTimer = setInterval(async () => {
+    $("#authForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errEl = $("#authErr");
+      errEl.textContent = "";
       try {
-        const res = await fetch(
-          `/api/orders/${encodeURIComponent(orderNo)}?k=${encodeURIComponent(secret)}`,
-          { cache: "no-store" }
-        );
-        if (!res.ok) throw new Error("poll failed");
-        const data = await res.json();
-        failCount = 0;
-
-        if (data.status === "delivered") {
-          clearInterval(state.pollTimer);
-          clearInterval(state.countdownTimer);
-          renderDeliveredView(data);
-          loadSkus();
-        } else if (data.status === "expired" || data.status === "cancelled") {
-          clearInterval(state.pollTimer);
-          clearInterval(state.countdownTimer);
-          const bar = $("#statusBar");
-          const txt = $("#statusText");
-          if (bar) bar.className = "status-bar is-dead";
-          if (txt) txt.textContent = "订单已超时关闭 · 未检测到有效付款";
-          const cd = $("#cd");
-          if (cd) cd.textContent = "00:00";
+        if (mode === "login") {
+          await reqJSON("/api/auth/login", {
+            method: "POST",
+            body: { username: $("#authUser").value.trim(), password: $("#authPass").value },
+          });
+        } else {
+          await reqJSON("/api/auth/register", {
+            method: "POST",
+            body: {
+              username: $("#authUser").value.trim(),
+              password: $("#authPass").value,
+              challenge_token: chg ? chg.token : "",
+              challenge_answer: $("#authChg") ? $("#authChg").value.trim() : "",
+            },
+          });
         }
-      } catch {
-        failCount += 1;
-        if (failCount > 6) {
-          clearInterval(state.pollTimer);
-          const txt = $("#statusText");
-          if (txt) txt.textContent = "轮询连接中断 · 可刷新后点击顶部「最近订单」";
+        await Promise.all([refreshWallet(), refreshCardLinks()]);
+        toast("已登录钱包");
+        if (state.pendingSku) {
+          const sku = state.pendingSku;
+          state.pendingSku = null;
+          createOrder(sku);
+        } else {
+          renderWalletView("topup");
         }
+      } catch (err) {
+        errEl.textContent = err.message;
       }
-    }, 4000);
+    });
   }
 
-  function renderDeliveredView(d) {
-    panelHead.textContent = `订单 ${d.order_no} · 已自动发货`;
+  function renderWalletView(activeTab = "topup") {
+    const w = state.wallet;
+    if (!w) return renderAuthView("login");
+    const meta = state.cardLinksMeta || { items: [], verify_mode: "manual", require_claimed_face: false, contact: "" };
+
+    panelHead.textContent = `钱包账号 · ${w.username}`;
+    panelTitle.textContent = "电子卡充值与余额管理";
+
+    let bodyHtml = "";
+    if (activeTab === "topup") {
+      const linksHtml = (meta.items || []).length
+        ? `<div class="card-link-grid">
+            ${meta.items
+              .map(
+                (lk) => `
+              <a class="card-link-item" href="${escapeHTML(lk.url)}" target="_blank" rel="noopener">
+                <span class="card-link-item__face">¥${formatPriceShort(lk.face_value)}</span>
+                <span class="card-link-item__title">${escapeHTML(lk.title)}</span>
+                <span class="card-link-item__go">去官方购买 ↗</span>
+              </a>`
+              )
+              .join("")}
+          </div>`
+        : '<div class="warn-box">店主暂未配置购卡链接，请稍后再试。</div>';
+
+      const recentCards = (w.cards || []).length
+        ? `<div class="w-list">
+            ${w.cards
+              .map(
+                (c) => `
+              <div class="w-row">
+                <div>
+                  <div>${escapeHTML(c.card_mask)}</div>
+                  <div class="w-row__sub">${escapeHTML(c.sub_no)} · ${fmtTimeShort(c.created_at)}${c.reject_reason ? ` · ${escapeHTML(c.reject_reason)}` : ""}</div>
+                </div>
+                <div style="text-align:right">
+                  <span class="w-tag ${escapeHTML(c.status)}">${escapeHTML(CARD_STATUS_CN[c.status] || c.status)}</span>
+                  ${c.real_face > 0 ? `<div class="w-row__sub" style="color:#3ddc84">+¥${formatMoney(c.real_face)}</div>` : ""}
+                </div>
+              </div>`
+              )
+              .join("")}
+          </div>`
+        : '<div class="deliver-note" style="margin-top:12px">暂无卡密提交记录。</div>';
+
+      bodyHtml = `
+        <div style="font-family:var(--f-mono);font-size:11px;color:var(--dim);margin-bottom:8px">STEP 1 · 用微信 / 支付宝在官方渠道购买电子卡</div>
+        ${linksHtml}
+
+        <div style="font-family:var(--f-mono);font-size:11px;color:var(--dim);margin-bottom:8px">STEP 2 · 复制 16 位卡密粘贴到下方，核验后按实际面额自动入账</div>
+        <form class="w-form" id="cardSubmitForm" autocomplete="off">
+          <div class="w-field">
+            <label for="cardCodeInput">电子卡卡密（16 位字母数字，支持带横杠或空格）</label>
+            <input id="cardCodeInput" type="text" placeholder="XXXX-XXXX-XXXX-XXXX" spellcheck="false" required>
+          </div>
+          ${
+            meta.require_claimed_face
+              ? `<div class="w-field">
+                  <label for="cardFaceSelect">卡面金额（仅供参考，最终以实测面额为准）</label>
+                  <select id="cardFaceSelect" required>
+                    <option value="">请选择面额</option>
+                    ${(meta.items || []).map((lk) => `<option value="${lk.face_value}">¥${formatPriceShort(lk.face_value)} — ${escapeHTML(lk.title)}</option>`).join("")}
+                  </select>
+                </div>`
+              : ""
+          }
+          <div class="w-err" id="cardSubmitErr"></div>
+          <button class="btn-solid" type="submit">提交卡密充余额 →</button>
+        </form>
+
+        <div style="font-family:var(--f-mono);font-size:11px;color:var(--dim);margin-top:18px">最近充值记录（点上方「刷新」查看最新入账状态）</div>
+        ${recentCards}
+      `;
+    } else if (activeTab === "orders") {
+      bodyHtml = (w.orders || []).length
+        ? `<div class="w-list" style="max-height:360px">
+            ${w.orders
+              .map(
+                (o) => `
+              <div class="w-row">
+                <div>
+                  <div>${escapeHTML(o.title)} <span style="color:var(--dim)">· ¥${formatMoney(o.amount)}</span></div>
+                  <div class="w-row__sub">${escapeHTML(o.order_no)} · ${fmtTimeShort(o.created_at)}</div>
+                </div>
+                <div>
+                  ${
+                    o.viewed
+                      ? '<span class="w-tag">已封存</span>'
+                      : `<button type="button" class="copy-btn" data-open-order="${escapeHTML(o.order_no)}">查看账号（仅1次）</button>`
+                  }
+                </div>
+              </div>`
+              )
+              .join("")}
+          </div>`
+        : '<div class="deliver-note">还没有购买记录。充值余额后可在「现货清单」秒买秒发。</div>';
+    } else {
+      bodyHtml = (w.logs || []).length
+        ? `<div class="w-list" style="max-height:360px">
+            ${w.logs
+              .map(
+                (l) => `
+              <div class="w-row">
+                <div>
+                  <div>${escapeHTML(l.note || l.kind)}</div>
+                  <div class="w-row__sub">${escapeHTML(l.ref_id || "")} · ${fmtTimeShort(l.created_at)}</div>
+                </div>
+                <div style="text-align:right">
+                  <div style="color:${l.delta >= 0 ? "#3ddc84" : "var(--red)"};font-weight:700">${l.delta >= 0 ? "+" : ""}¥${formatMoney(l.delta)}</div>
+                  <div class="w-row__sub">余 ¥${formatMoney(l.balance_after)}</div>
+                </div>
+              </div>`
+              )
+              .join("")}
+          </div>`
+        : '<div class="deliver-note">暂无余额变动记录。</div>';
+    }
+
+    panelBody.innerHTML = `
+      <div class="w-head-bar">
+        <div class="w-balance"><small>当前余额</small>¥${formatMoney(w.balance)}</div>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="copy-btn" id="wRefreshBtn">刷新状态</button>
+          <button type="button" class="copy-btn" id="wLogoutBtn">退出账号</button>
+        </div>
+      </div>
+
+      <div class="w-tabs">
+        <button type="button" class="w-tab ${activeTab === "topup" ? "is-active" : ""}" data-wtab="topup">电子卡充值</button>
+        <button type="button" class="w-tab ${activeTab === "orders" ? "is-active" : ""}" data-wtab="orders">我的订单 (${(w.orders || []).length})</button>
+        <button type="button" class="w-tab ${activeTab === "logs" ? "is-active" : ""}" data-wtab="logs">余额明细</button>
+      </div>
+
+      ${bodyHtml}
+    `;
+
+    $$("[data-wtab]", panelBody).forEach((b) => {
+      b.addEventListener("click", () => renderWalletView(b.dataset.wtab));
+    });
+
+    $("#wRefreshBtn")?.addEventListener("click", async () => {
+      await Promise.all([refreshWallet(), refreshCardLinks()]);
+      renderWalletView(activeTab);
+      toast("钱包状态已刷新");
+    });
+
+    $("#wLogoutBtn")?.addEventListener("click", async () => {
+      try { await reqJSON("/api/auth/logout", { method: "POST" }); } catch {}
+      state.wallet = null;
+      syncWalletPill();
+      toast("已退出钱包账号");
+      renderAuthView("login");
+    });
+
+    $("#cardSubmitForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errEl = $("#cardSubmitErr");
+      errEl.textContent = "";
+      const code = $("#cardCodeInput").value.trim();
+      const faceSel = $("#cardFaceSelect");
+      const claimed = faceSel && faceSel.value ? parseFloat(faceSel.value) : null;
+      try {
+        const res = await reqJSON("/api/cards/submit", {
+          method: "POST",
+          body: { card_code: code, claimed_face: claimed },
+        });
+        toast(res.note || "卡密已提交");
+        await refreshWallet();
+        renderWalletView("topup");
+      } catch (err) {
+        errEl.textContent = err.message;
+      }
+    });
+
+    $$("[data-open-order]", panelBody).forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const no = btn.dataset.openOrder;
+        try {
+          const d = await reqJSON(`/api/orders/${encodeURIComponent(no)}`);
+          renderDeliveredView(d, "");
+        } catch (err) {
+          toast(err.message);
+        }
+      });
+    });
+  }
+
+  walletBtn?.addEventListener("click", () => openWalletModal("topup"));
+
+  async function createOrder(skuId) {
+    if (!state.accepted) {
+      state.pendingSku = skuId;
+      openGate();
+      return;
+    }
+
+    const sku = state.skus.find((s) => s.id === skuId);
+    if (!sku) return toast("商品信息异常，请刷新重试");
+
+    await refreshWallet();
+    if (!state.wallet) {
+      state.pendingSku = skuId;
+      openModal();
+      renderAuthView("login");
+      toast("请先登录或注册站内钱包");
+      return;
+    }
+
+    const bal = Number(state.wallet.balance || 0);
+    const price = Number(sku.price || 0);
+    openModal();
+
+    if (bal < price) {
+      const diff = Math.max(0.01, price - bal);
+      panelHead.textContent = "余额不足";
+      panelTitle.textContent = sku.title;
+      panelBody.innerHTML = `
+        <div class="warn-box">
+          <strong>当前余额 ¥${formatMoney(bal)}，购买此商品需要 ¥${formatMoney(price)}（还差 ¥${formatMoney(diff)}）。</strong><br>
+          请先购买官方电子卡（京东E卡等）并提交卡密充值到站内钱包，入账后即可秒买秒发。
+        </div>
+        <div class="btn-row">
+          <button class="btn-solid" type="button" id="goTopupBtn">去电子卡充值 →</button>
+          <button class="btn-ghost" type="button" id="cancelBuyBtn">返回</button>
+        </div>
+      `;
+      $("#goTopupBtn")?.addEventListener("click", async () => {
+        await refreshCardLinks();
+        renderWalletView("topup");
+      });
+      $("#cancelBuyBtn")?.addEventListener("click", closeModal);
+      return;
+    }
+
+    const after = bal - price;
+    panelHead.textContent = `确认余额购买 · 账号 ${state.wallet.username}`;
+    panelTitle.textContent = sku.title;
+    panelBody.innerHTML = `
+      <dl class="kv">
+        <dt>商品售价</dt>
+        <dd><strong>¥${formatMoney(price)}</strong></dd>
+        <dt>当前钱包余额</dt>
+        <dd>¥${formatMoney(bal)}</dd>
+        <dt>扣款后剩余</dt>
+        <dd>¥${formatMoney(after)}</dd>
+        <dt>交付方式</dt>
+        <dd>扣款即秒发全套账号凭据（全站仅展示一次）</dd>
+      </dl>
+      <div class="warn-box" style="margin-top:12px">
+        <strong>点击确认即刻扣款并发货。</strong>虚拟账号无售后、不退款，凭据关闭窗口即永久封存，请确保当前方便立刻保存。
+      </div>
+      <div class="btn-row">
+        <button class="btn-solid" type="button" id="confirmBuyBtn">确认扣款 ¥${formatMoney(price)} 并秒发 →</button>
+        <button class="btn-ghost" type="button" id="cancelBuyBtn">取消</button>
+      </div>
+    `;
+
+    $("#cancelBuyBtn")?.addEventListener("click", closeModal);
+    $("#confirmBuyBtn")?.addEventListener("click", async () => {
+      const btn = $("#confirmBuyBtn");
+      btn.disabled = true;
+      btn.textContent = "正在扣款并出货…";
+      try {
+        const order = await reqJSON("/api/orders", {
+          method: "POST",
+          body: { sku: skuId, agree: true },
+        });
+        const detail = await reqJSON(`/api/orders/${encodeURIComponent(order.order_no)}?k=${encodeURIComponent(order.secret)}`);
+        renderDeliveredView(detail, order.secret);
+        await Promise.all([refreshWallet(), loadSkus()]);
+      } catch (err) {
+        toast(err.message);
+        btn.disabled = false;
+        btn.textContent = `确认扣款 ¥${formatMoney(price)} 并秒发 →`;
+      }
+    });
+  }
+
+  function renderDeliveredView(d, secret = "") {
+    panelHead.textContent = `订单 ${d.order_no} · 已秒发完成`;
     panelTitle.textContent = d.payload ? "账号已交付，请立刻保存" : "该订单内容已封存";
 
     if (!d.payload) {
@@ -1398,7 +1683,7 @@
 
     panelBody.innerHTML = `
       <div class="status-bar is-done">
-        <span>已到账 · 自动发货完成</span>
+        <span>余额已扣款 · 账号已秒发</span>
         <span>${escapeHTML(d.sku || "")}</span>
       </div>
 
@@ -1433,54 +1718,14 @@
       toast("已导出 .txt 文件");
     });
 
-    $("#closeDoneBtn")?.addEventListener("click", closeModal);
+    $("#closeDoneBtn")?.addEventListener("click", async () => {
+      try {
+        const qs = secret ? `?k=${encodeURIComponent(secret)}` : "";
+        await reqJSON(`/api/orders/${encodeURIComponent(d.order_no)}/confirm${qs}`, { method: "POST" });
+      } catch {}
+      closeModal();
+    });
   }
-
-  async function reopenLastOrder() {
-    const no = new URLSearchParams(location.search).get("order") || localStorage.getItem(STORAGE.LAST_ORDER);
-    if (!no) return;
-    const secret = localStorage.getItem(STORAGE.ORDER_KEY(no));
-    if (!secret) {
-      toast("本地未找到该订单密钥");
-      return;
-    }
-
-    panelHead.textContent = `正在查询订单 ${no}`;
-    panelTitle.textContent = "加载订单状态…";
-    panelBody.innerHTML = `
-      <div class="status-bar">
-        <span class="status-bar__left"><span class="pulse-dot"></span><span>正在拉取最新状态…</span></span>
-      </div>`;
-    openModal();
-
-    try {
-      const res = await fetch(`/api/orders/${encodeURIComponent(no)}?k=${encodeURIComponent(secret)}`, {
-        cache: "no-store",
-      });
-      if (!res.ok) throw new Error("订单不存在或已失效");
-      const data = await res.json();
-
-      if (data.status === "delivered") {
-        renderDeliveredView(data);
-      } else if (data.status === "awaiting") {
-        renderPayView(data);
-        startPolling(no, secret);
-      } else {
-        panelHead.textContent = `订单 ${no}`;
-        panelTitle.textContent = "订单已关闭";
-        panelBody.innerHTML = `
-          <div class="status-bar is-dead"><span>当前状态：已超时关闭（未付款）</span></div>
-          <div class="btn-row"><button class="btn-ghost" type="button" id="closeDeadBtn">关闭</button></div>`;
-        $("#closeDeadBtn")?.addEventListener("click", closeModal);
-      }
-    } catch (err) {
-      panelHead.textContent = "查询失败";
-      panelTitle.textContent = "无法恢复订单";
-      panelBody.innerHTML = `<div class="warn-box">${escapeHTML(err.message || err)}</div>`;
-    }
-  }
-
-  resumeBtn?.addEventListener("click", reopenLastOrder);
 
   /* --------------------------------------------------------------------------
      10. 启动入口
@@ -1493,12 +1738,8 @@
     prepareSplits();
     initMagneticCTA();
     loadSkus();
+    refreshWallet();
     syncDeckUI(0);
-
-    const no = new URLSearchParams(location.search).get("order") || localStorage.getItem(STORAGE.LAST_ORDER);
-    if (no && localStorage.getItem(STORAGE.ORDER_KEY(no))) {
-      if (resumeBtn) resumeBtn.hidden = false;
-    }
 
     if (state.accepted) {
       closeGate(true);

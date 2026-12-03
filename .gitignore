@@ -5,6 +5,7 @@ __pycache__/
 shop.db
 shop.db-*
 .master.key
+.admin.token
 run.log
 .DS_Store
 不推送/

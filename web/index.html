@@ -4,12 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#080807">
-  <title>BlameThem.shop — 买了 · 发了 · 概不负责</title>
+  <title>BlameThem.shop</title>
   <meta name="description" content="BlameThem.shop。虚拟账号自动发货。三无个人卖家。无售后、无退款、不承担任何法律责任。">
   <meta name="robots" content="index,follow">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&family=JetBrains+Mono:wght@400;500;700;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./tokens.css">
   <link rel="stylesheet" href="./style.css">
 </head>
 <body class="is-locked">
@@ -95,7 +96,12 @@
       <button type="button" data-goto="4" data-nav="finale">终章</button>
     </nav>
 
-    <div class="topbar__right" aria-hidden="true"></div>
+    <div class="topbar__right">
+      <button class="wallet-pill" type="button" id="walletBtn">
+        <span class="wallet-pill__dot" aria-hidden="true"></span>
+        <span id="walletBtnText">钱包 / 充值</span>
+      </button>
+    </div>
   </header>
 
   <!-- 右侧极简页码指示器（5 页） -->
@@ -221,7 +227,7 @@
               <li class="js-term-row" data-term="05"><span class="terms__num">05</span><p>购买后如何使用账号、是否违反任何平台服务条款或法律法规，一切后果<em>全部由买家自行承担</em>。</p></li>
               <li class="js-term-row" data-term="06"><span class="terms__num">06</span><p>本店为<em>个人三无卖家</em>，无营业执照、无发票、无任何担保，不提供任何形式的售后服务。</p></li>
               <li class="js-term-row" data-term="07"><span class="terms__num">07</span><p>付款即表明你<em>已完整阅读并认可</em>本页全部声明，自愿承担一切风险，放弃一切追索。</p></li>
-              <li class="js-term-row" data-term="08"><span class="terms__num">08</span><p>链上转账金额<em>必须精确到小数点后两位</em>，多转、少转或选错网络均视为未支付。</p></li>
+              <li class="js-term-row" data-term="08"><span class="terms__num">08</span><p>本站仅支持<em>电子卡（京东E卡等）充值站内余额</em>，核验后按卡内实际面额入账；余额买货秒发账号，余额不提现、不退换。</p></li>
             </ol>
           </div>
         </div>
@@ -236,7 +242,7 @@
         <div class="stock__wrap">
           <div class="section-head js-slide-fade">
             <div class="section-head__left">
-              <div class="eyebrow">04 / USDT-TRC20 链上自动发货</div>
+              <div class="eyebrow">04 / 电子卡充余额 · 余额秒买秒发</div>
               <h2 class="section-title">现货清单</h2>
             </div>
 
@@ -272,7 +278,7 @@
   </main>
 
   <!-- ======================================================================
-       下单 / 链上支付 / 一次性发货弹窗
+       下单 / 扫码支付 / 一次性发货弹窗
        ====================================================================== -->
   <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="panelTitle">
     <div class="panel">

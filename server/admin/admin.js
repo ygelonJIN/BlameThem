@@ -1,0 +1,1255 @@
+(function () {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) =>
+    String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    })[c]);
+
+  const STATUS_TEXT = {
+    available: "可用",
+    locked: "锁定",
+    sold: "已售",
+  };
+
+  const CARD_STATUS_TEXT = {
+    pending: "待人工核验",
+    verifying: "回收商核验中",
+    verified: "已入账",
+    rejected: "已驳回",
+  };
+
+  const VERIFY_MODE_TEXT = {
+    manual: "人工自用绑卡",
+    recycler_api: "回收商 API 自动",
+  };
+
+  const state = {
+    tab: "overview",
+    skus: [],
+    cards: [],
+    cardLinks: [],
+    cardStatusFilter: "",
+    activeStockSku: null,
+    stockStatusFilter: "",
+    selectedStockIds: new Set(),
+  };
+
+  /* =========================================================================
+     提示条 / 工具
+     ========================================================================= */
+  let toastTimer = null;
+  function toast(msg, isErr) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.className = "toast is-on" + (isErr ? " is-err" : "");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      el.className = "toast";
+    }, 2400);
+  }
+
+  function fmtTime(ts) {
+    if (!ts) return "—";
+    const d = new Date(ts * 1000);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function fmtMoney(n) {
+    return "¥" + Number(n || 0).toFixed(2);
+  }
+
+  async function api(path, opts = {}) {
+    const headers = Object.assign({}, opts.headers || {});
+    let body = opts.body;
+    if (body && typeof body !== "string") {
+      headers["Content-Type"] = "application/json";
+      body = JSON.stringify(body);
+    }
+    const r = await fetch(path, {
+      method: opts.method || "GET",
+      headers,
+      body,
+      credentials: "same-origin",
+    });
+    if (r.status === 401 && !path.startsWith("/api/admin/auth/")) {
+      showGate(false);
+      throw new Error("登录已失效，请重新输入密码");
+    }
+    const text = await r.text();
+    let data = {};
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch (_) {
+      data = { detail: text };
+    }
+    if (!r.ok) {
+      throw new Error(data.detail || `请求失败 (${r.status})`);
+    }
+    return data;
+  }
+
+  async function copyText(str) {
+    try {
+      await navigator.clipboard.writeText(str);
+      toast("已复制到剪贴板");
+    } catch (_) {
+      const ta = document.createElement("textarea");
+      ta.value = str;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+      toast("已复制到剪贴板");
+    }
+  }
+
+  /* =========================================================================
+     自定义下拉框
+     ========================================================================= */
+  function closeAllSelects(except) {
+    document.querySelectorAll(".ui-select.is-open").forEach((el) => {
+      if (el !== except) el.classList.remove("is-open");
+    });
+  }
+
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest(".ui-select")) closeAllSelects(null);
+  });
+
+  function enhanceSelect(sel, small = false) {
+    if (!sel) return null;
+    if (sel._uiSync) {
+      sel._uiSync();
+      return sel._uiWrap;
+    }
+    sel.classList.add("is-hidden");
+
+    const wrap = document.createElement("div");
+    wrap.className = "ui-select" + (small ? " ui-select--sm" : "");
+
+    const trigger = document.createElement("button");
+    trigger.type = "button";
+    trigger.className = "ui-select__trigger";
+    const labelSpan = document.createElement("span");
+    const arrowSpan = document.createElement("span");
+    arrowSpan.className = "ui-select__arrow";
+    trigger.append(labelSpan, arrowSpan);
+
+    const menu = document.createElement("div");
+    menu.className = "ui-select__menu";
+
+    wrap.append(trigger, menu);
+    sel.parentNode.insertBefore(wrap, sel.nextSibling);
+
+    function sync() {
+      const opts = Array.from(sel.options);
+      const cur = opts.find((o) => o.value === sel.value) || opts[0];
+      labelSpan.textContent = cur ? cur.textContent : "";
+      menu.innerHTML = "";
+      opts.forEach((o) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "ui-select__opt" + (o.value === sel.value ? " is-selected" : "");
+        btn.textContent = o.textContent;
+        btn.addEventListener("click", () => {
+          const changed = sel.value !== o.value;
+          sel.value = o.value;
+          sync();
+          wrap.classList.remove("is-open");
+          if (changed) sel.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+        menu.appendChild(btn);
+      });
+    }
+
+    trigger.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = !wrap.classList.contains("is-open");
+      closeAllSelects(wrap);
+      wrap.classList.toggle("is-open", willOpen);
+    });
+
+    sel._uiSync = sync;
+    sel._uiWrap = wrap;
+    sync();
+    return wrap;
+  }
+
+  /* =========================================================================
+     确认弹窗
+     ========================================================================= */
+  let modalResolver = null;
+  function confirmModal({ eyebrow = "CONFIRM", title = "确认操作", desc = "", okText = "确认", danger = true }) {
+    return new Promise((resolve) => {
+      modalResolver = resolve;
+      $("modalEyebrow").textContent = eyebrow;
+      $("modalTitle").textContent = title;
+      $("modalDesc").textContent = desc;
+      const okBtn = $("modalOk");
+      okBtn.textContent = okText;
+      okBtn.className = danger ? "btn-danger" : "btn-solid";
+      $("modalMask").classList.remove("is-hidden");
+      $("modal").classList.remove("is-hidden");
+      okBtn.focus();
+    });
+  }
+
+  function closeModal(result) {
+    $("modalMask").classList.add("is-hidden");
+    $("modal").classList.add("is-hidden");
+    if (modalResolver) {
+      const r = modalResolver;
+      modalResolver = null;
+      r(result);
+    }
+  }
+
+  $("modalCancel").addEventListener("click", () => closeModal(false));
+  $("modalMask").addEventListener("click", () => closeModal(false));
+  $("modalOk").addEventListener("click", () => closeModal(true));
+
+  /* =========================================================================
+     统一抽屉
+     ========================================================================= */
+  function openDrawer(eyebrow, title, html) {
+    $("drawerEyebrow").textContent = eyebrow;
+    $("drawerTitle").textContent = title;
+    $("drawerBody").innerHTML = html;
+    $("drawerMask").classList.remove("is-hidden");
+    $("drawer").classList.remove("is-hidden");
+  }
+
+  function closeDrawer() {
+    state.activeStockSku = null;
+    $("drawerMask").classList.add("is-hidden");
+    $("drawer").classList.add("is-hidden");
+    $("drawerBody").innerHTML = "";
+  }
+
+  $("drawerClose").addEventListener("click", closeDrawer);
+  $("drawerMask").addEventListener("click", closeDrawer);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeAllSelects(null);
+      if (!$("modal").classList.contains("is-hidden")) closeModal(false);
+      else closeDrawer();
+    }
+  });
+
+  /* =========================================================================
+     登录 / 首次设密码
+     ========================================================================= */
+  function showGate(needsSetup) {
+    $("app").classList.add("is-hidden");
+    $("gate").classList.remove("is-hidden");
+    if (needsSetup) {
+      $("gateLead").textContent = "首次进入后台，给自己设一个好记的登录密码即可。";
+      $("setupForm").classList.remove("is-hidden");
+      $("loginForm").classList.add("is-hidden");
+      $("setupPw1").focus();
+    } else {
+      $("gateLead").textContent = "输入你设置的后台密码进入管理台。登录状态保持 30 天。";
+      $("setupForm").classList.add("is-hidden");
+      $("loginForm").classList.remove("is-hidden");
+      $("loginPw").value = "";
+      $("loginPw").focus();
+    }
+  }
+
+  function enterApp() {
+    $("gate").classList.add("is-hidden");
+    $("app").classList.remove("is-hidden");
+    loadTab(state.tab);
+  }
+
+  $("setupForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const p1 = $("setupPw1").value;
+    const p2 = $("setupPw2").value;
+    $("setupErr").textContent = "";
+    if (p1.length < 4) return ($("setupErr").textContent = "密码至少 4 位");
+    if (p1 !== p2) return ($("setupErr").textContent = "两次输入的密码不一致");
+    try {
+      await api("/api/admin/auth/setup", { method: "POST", body: { password: p1 } });
+      toast("密码已设置");
+      enterApp();
+    } catch (err) {
+      $("setupErr").textContent = err.message;
+    }
+  });
+
+  $("loginForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("loginErr").textContent = "";
+    try {
+      await api("/api/admin/auth/login", { method: "POST", body: { password: $("loginPw").value } });
+      enterApp();
+    } catch (err) {
+      $("loginErr").textContent = err.message;
+    }
+  });
+
+  $("btnLogout").addEventListener("click", async () => {
+    try {
+      await api("/api/admin/auth/logout", { method: "POST" });
+    } catch (_) {}
+    showGate(false);
+    toast("已退出登录");
+  });
+
+  /* =========================================================================
+     导航切换（01 概览 / 02 核卡 / 03 仓库 / 04 设置）
+     ========================================================================= */
+  function switchTab(tab) {
+    state.tab = tab;
+    document.querySelectorAll(".nav-dock button").forEach((b) => {
+      b.classList.toggle("is-active", b.dataset.tab === tab);
+    });
+    document.querySelectorAll(".page").forEach((p) => {
+      p.classList.toggle("is-hidden", p.id !== "page-" + tab);
+    });
+    loadTab(tab);
+  }
+
+  document.querySelectorAll(".nav-dock button").forEach((b) => {
+    b.addEventListener("click", () => switchTab(b.dataset.tab));
+  });
+  $("brandHome").addEventListener("click", () => switchTab("overview"));
+  $("btnRefresh").addEventListener("click", () => {
+    loadTab(state.tab);
+    toast("已刷新");
+  });
+
+  function updatePendingBadge(n) {
+    const b = $("navPendingBadge");
+    if (!b) return;
+    b.textContent = String(n || 0);
+    b.classList.toggle("is-hidden", !n);
+  }
+
+  async function loadTab(tab) {
+    try {
+      if (tab === "overview") await loadOverview();
+      else if (tab === "cards") await loadCards();
+      else if (tab === "warehouse") await loadWarehouse();
+      else if (tab === "settings") await loadSettings();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+
+  /* =========================================================================
+     01 概览
+     ========================================================================= */
+  async function loadOverview() {
+    const ov = await api("/api/admin/overview");
+    updatePendingBadge(ov.cards.pending);
+
+    $("ovMeta").innerHTML = `
+      <span class="meta-pill">核验：<strong>${esc(VERIFY_MODE_TEXT[ov.verify_mode] || ov.verify_mode)}</strong></span>
+      <span class="meta-pill ${ov.cards.pending > 0 ? "is-red" : ""}">待核卡：<strong>${ov.cards.pending}</strong></span>
+      <span class="meta-pill ${ov.dev ? "is-red" : ""}">DEV：<strong>${ov.dev ? "开启" : "关闭"}</strong></span>
+    `;
+
+    $("ovHero").innerHTML = `
+      <div class="hero-rev__cell">
+        <div class="hero-rev__k">今日电子卡入账 / TODAY TOPUP</div>
+        <div class="hero-rev__v is-red">${fmtMoney(ov.topup.today)}</div>
+        <div class="hero-rev__sub">今日核验通过 ${ov.topup.today_count} 张 · 累计 ${fmtMoney(ov.topup.total)}</div>
+      </div>
+      <div class="hero-rev__cell">
+        <div class="hero-rev__k">累计余额成交 / TOTAL SALES</div>
+        <div class="hero-rev__v">${fmtMoney(ov.revenue.total)}</div>
+        <div class="hero-rev__sub">今日 ${fmtMoney(ov.revenue.today)}（${ov.revenue.today_count} 笔）· 累计 ${ov.revenue.total_count} 笔</div>
+      </div>
+    `;
+
+    $("ovCards").innerHTML = `
+      <div class="metric">
+        <div class="metric__k">待人工核验卡密</div>
+        <div class="metric__v" style="${ov.cards.pending > 0 ? "color:var(--red)" : ""}">${ov.cards.pending}</div>
+        <div class="metric__sub">回收商处理中 ${ov.cards.verifying} · 已驳回 ${ov.cards.rejected}</div>
+      </div>
+      <div class="metric">
+        <div class="metric__k">当前可用库存</div>
+        <div class="metric__v">${ov.stock.available}</div>
+        <div class="metric__sub">累计已售 ${ov.stock.sold} 件</div>
+      </div>
+      <div class="metric">
+        <div class="metric__k">钱包账号 / 站内余款</div>
+        <div class="metric__v">${ov.users.count}</div>
+        <div class="metric__sub">买家钱包总余额 ${fmtMoney(ov.users.total_balance)}</div>
+      </div>
+    `;
+  }
+
+  /* =========================================================================
+     02 核卡（电子卡核验队列）
+     ========================================================================= */
+  $("cardStatusFilter").addEventListener("change", () => {
+    state.cardStatusFilter = $("cardStatusFilter").value;
+    loadCards();
+  });
+  enhanceSelect($("cardStatusFilter"), true);
+
+  async function loadCards() {
+    const qs = new URLSearchParams({ limit: "200" });
+    if (state.cardStatusFilter) qs.set("status", state.cardStatusFilter);
+    const data = await api("/api/admin/cards?" + qs.toString());
+    state.cards = data.items || [];
+    const pendingCount = state.cards.filter((c) => c.status === "pending").length;
+    if (!state.cardStatusFilter) updatePendingBadge(pendingCount);
+
+    const el = $("cardList");
+    if (!state.cards.length) {
+      el.innerHTML = '<div class="empty">暂无电子卡充值记录。</div>';
+      return;
+    }
+
+    el.innerHTML = `
+      <div class="card-row card-row--head">
+        <div>单号 / 时间</div>
+        <div>买家账号</div>
+        <div>卡密（脱敏）</div>
+        <div>状态</div>
+        <div>实测面额</div>
+        <div>备注</div>
+        <div style="text-align:right">操作</div>
+      </div>
+      ${state.cards
+        .map(
+          (c) => `
+        <div class="card-row">
+          <div>
+            <div class="num">${esc(c.sub_no)}</div>
+            <div class="mono-dim" style="font-size:11px">${fmtTime(c.created_at)}</div>
+          </div>
+          <div class="num">${esc(c.username)}</div>
+          <div class="num">${esc(c.card_mask)}</div>
+          <div><span class="tag ${esc(c.status)}">${esc(CARD_STATUS_TEXT[c.status] || c.status)}</span></div>
+          <div class="num">${c.real_face > 0 ? fmtMoney(c.real_face) : (c.claimed_face > 0 ? `<span class="mono-dim">申报 ${fmtMoney(c.claimed_face)}</span>` : "—")}</div>
+          <div class="mono-dim" style="font-size:12px">${esc(c.reject_reason || (c.verify_mode === "recycler_api" ? "回收商通道" : "人工绑卡"))}</div>
+          <div style="text-align:right">
+            ${
+              c.status === "pending" || c.status === "verifying"
+                ? `<button type="button" class="btn-solid btn-sm" data-card-inspect="${esc(c.sub_no)}">核验 / 入账</button>`
+                : `<button type="button" class="btn-ghost btn-sm" data-card-inspect="${esc(c.sub_no)}">查看卡密</button>`
+            }
+          </div>
+        </div>
+      `
+        )
+        .join("")}
+    `;
+
+    el.querySelectorAll("[data-card-inspect]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const card = state.cards.find((x) => x.sub_no === btn.dataset.cardInspect);
+        if (card) openCardInspectDrawer(card);
+      });
+    });
+  }
+
+  async function openCardInspectDrawer(card) {
+    try {
+      const secret = await api(`/api/admin/cards/${encodeURIComponent(card.sub_no)}/code`);
+      const canAct = card.status === "pending" || card.status === "verifying";
+
+      openDrawer(
+        `E-CARD · ${card.sub_no}`,
+        `买家：${card.username}`,
+        `
+        <div class="eyebrow" style="margin-bottom:8px">明文卡密（复制到京东 App 绑定查看真实面额）</div>
+        <div class="code-reveal">${esc(secret.code_formatted)}</div>
+        <div class="toolbar" style="margin-bottom:20px">
+          <button type="button" class="btn-ghost btn-sm" id="btnCopyCardRaw">复制 16 位纯字符</button>
+          <button type="button" class="btn-ghost btn-sm" id="btnCopyCardFmt">复制带横杠格式</button>
+        </div>
+
+        <div class="mono-dim" style="margin-bottom:18px;line-height:1.7">
+          提交时间：${fmtTime(card.created_at)}<br>
+          当前状态：<strong>${esc(CARD_STATUS_TEXT[card.status] || card.status)}</strong>
+          ${card.claimed_face > 0 ? `<br>买家勾选面额：${fmtMoney(card.claimed_face)}（仅供参考，以你实际绑卡为准）` : ""}
+          ${card.real_face > 0 ? `<br>已入账真实面额：${fmtMoney(card.real_face)}` : ""}
+          ${card.reject_reason ? `<br>说明：${esc(card.reject_reason)}` : ""}
+        </div>
+
+        ${
+          canAct
+            ? `
+          <form id="approveCardForm" style="padding-top:16px;border-top:1px solid var(--line-strong)">
+            <div class="field">
+              <label for="fRealFace">实测真实面额（元，必填 > 0）</label>
+              <input id="fRealFace" type="number" step="0.01" min="0.01" value="${card.claimed_face > 0 ? card.claimed_face : ""}" placeholder="例如 50 / 100 / 200" required>
+            </div>
+            <button type="submit" class="btn-solid btn-solid--full">确认入账到买家钱包</button>
+          </form>
+
+          <form id="rejectCardForm" style="margin-top:22px;padding-top:18px;border-top:1px solid var(--line)">
+            <div class="field">
+              <label for="fRejectReason">驳回原因（卡无效/已被绑时使用）</label>
+              <input id="fRejectReason" type="text" value="卡密无效或已被使用" required>
+            </div>
+            <button type="submit" class="btn-danger">驳回此卡（不入账）</button>
+          </form>
+        `
+            : ""
+        }
+        `
+      );
+
+      $("btnCopyCardRaw").addEventListener("click", () => copyText(secret.code_raw));
+      $("btnCopyCardFmt").addEventListener("click", () => copyText(secret.code_formatted));
+
+      if (canAct) {
+        $("fRealFace").focus();
+        $("approveCardForm").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const val = parseFloat($("fRealFace").value);
+          if (!val || val <= 0) return toast("请输入大于 0 的实测面额", true);
+          const ok = await confirmModal({
+            eyebrow: "APPROVE TOPUP",
+            title: `给「${card.username}」入账 ¥${val.toFixed(2)}？`,
+            desc: "确认你已在京东 App 绑定此卡并核实真实面额。入账后不可撤回。",
+            okText: "确认入账",
+            danger: false,
+          });
+          if (!ok) return;
+          try {
+            await api(`/api/admin/cards/${encodeURIComponent(card.sub_no)}/approve`, {
+              method: "POST",
+              body: { real_face: val },
+            });
+            toast(`已入账 ¥${val.toFixed(2)}`);
+            closeDrawer();
+            loadCards();
+          } catch (err) {
+            toast(err.message, true);
+          }
+        });
+
+        $("rejectCardForm").addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const reason = $("fRejectReason").value.trim() || "卡密无效或已被使用";
+          const ok = await confirmModal({
+            eyebrow: "REJECT CARD",
+            title: `驳回卡密 ${card.sub_no}？`,
+            desc: `原因：${reason}`,
+            okText: "确认驳回",
+            danger: true,
+          });
+          if (!ok) return;
+          try {
+            await api(`/api/admin/cards/${encodeURIComponent(card.sub_no)}/reject`, {
+              method: "POST",
+              body: { reason },
+            });
+            toast("已驳回");
+            closeDrawer();
+            loadCards();
+          } catch (err) {
+            toast(err.message, true);
+          }
+        });
+      }
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+
+  /* =========================================================================
+     03 仓库（商品 + 库存合一）
+     ========================================================================= */
+  async function loadWarehouse() {
+    const data = await api("/api/admin/skus");
+    state.skus = data.items || [];
+    const el = $("skuList");
+
+    if (!state.skus.length) {
+      el.innerHTML = '<div class="empty">仓库是空的，点右上角「+ 上架新商品」开始。</div>';
+      return;
+    }
+
+    el.innerHTML = `
+      <div class="sku-row sku-row--head">
+        <div>顺序</div>
+        <div>商品</div>
+        <div>售价</div>
+        <div>库存（可用 / 已售）</div>
+        <div>状态</div>
+        <div style="text-align:right">操作</div>
+      </div>
+      ${state.skus
+        .map(
+          (s, idx) => `
+        <div class="sku-row" draggable="true" data-sku-row="${esc(s.id)}">
+          <div class="sku-sort">
+            <span class="drag-handle" title="拖拽调整顺序">⋮⋮</span>
+            <button type="button" class="sort-btn" data-move-up="${esc(s.id)}" ${idx === 0 ? "disabled" : ""} title="上移">↑</button>
+            <button type="button" class="sort-btn" data-move-down="${esc(s.id)}" ${idx === state.skus.length - 1 ? "disabled" : ""} title="下移">↓</button>
+          </div>
+          <div class="sku-info">
+            <div class="sku-info__title">${esc(s.title)}</div>
+            ${s.subtitle ? `<div class="sku-info__meta">${esc(s.subtitle)}</div>` : ""}
+          </div>
+          <div class="sku-price">${fmtMoney(s.price)}</div>
+          <div class="sku-stock">${s.available} <em>/ 已售 ${s.sold}</em></div>
+          <div class="sku-toggle">
+            <div class="switch ${s.active ? "is-on" : ""}" data-sku-toggle="${esc(s.id)}" data-active="${s.active ? "1" : "0"}">
+              <span class="switch__track"><span class="switch__thumb"></span></span>
+              <span class="switch__txt">${s.active ? "上架" : "下架"}</span>
+            </div>
+          </div>
+          <div class="sku-acts">
+            <button type="button" class="btn-solid btn-sm" data-sku-stock="${esc(s.id)}">补货</button>
+            <button type="button" class="btn-ghost btn-sm" data-sku-edit="${esc(s.id)}">编辑</button>
+            <button type="button" class="btn-danger btn-sm" data-sku-del="${esc(s.id)}">删除</button>
+          </div>
+        </div>
+      `
+        )
+        .join("")}
+    `;
+
+    async function saveOrder(ids) {
+      try {
+        await api("/api/admin/skus/reorder", { method: "POST", body: { ids } });
+        toast("顺序已更新");
+        await loadWarehouse();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    }
+
+    el.querySelectorAll("[data-move-up]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const ids = state.skus.map((x) => x.id);
+        const i = ids.indexOf(btn.dataset.moveUp);
+        if (i <= 0) return;
+        [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]];
+        saveOrder(ids);
+      });
+    });
+
+    el.querySelectorAll("[data-move-down]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const ids = state.skus.map((x) => x.id);
+        const i = ids.indexOf(btn.dataset.moveDown);
+        if (i < 0 || i >= ids.length - 1) return;
+        [ids[i], ids[i + 1]] = [ids[i + 1], ids[i]];
+        saveOrder(ids);
+      });
+    });
+
+    let dragId = null;
+    el.querySelectorAll("[data-sku-row]").forEach((row) => {
+      row.addEventListener("dragstart", (e) => {
+        dragId = row.dataset.skuRow;
+        row.classList.add("is-dragging");
+        e.dataTransfer.effectAllowed = "move";
+      });
+      row.addEventListener("dragend", () => {
+        row.classList.remove("is-dragging");
+        el.querySelectorAll(".is-drag-over").forEach((r) => r.classList.remove("is-drag-over"));
+        dragId = null;
+      });
+      row.addEventListener("dragover", (e) => {
+        if (!dragId || dragId === row.dataset.skuRow) return;
+        e.preventDefault();
+        el.querySelectorAll(".is-drag-over").forEach((r) => r.classList.remove("is-drag-over"));
+        row.classList.add("is-drag-over");
+      });
+      row.addEventListener("drop", (e) => {
+        e.preventDefault();
+        const targetId = row.dataset.skuRow;
+        if (!dragId || dragId === targetId) return;
+        const ids = state.skus.map((x) => x.id).filter((id) => id !== dragId);
+        const targetIdx = ids.indexOf(targetId);
+        ids.splice(targetIdx, 0, dragId);
+        saveOrder(ids);
+      });
+    });
+
+    el.querySelectorAll("[data-sku-toggle]").forEach((sw) => {
+      sw.addEventListener("click", async () => {
+        const sid = sw.dataset.skuToggle;
+        const next = sw.dataset.active !== "1";
+        try {
+          await api(`/api/admin/skus/${encodeURIComponent(sid)}/active`, {
+            method: "PATCH",
+            body: { active: next },
+          });
+          toast(next ? "已上架" : "已下架");
+          loadWarehouse();
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+    });
+
+    el.querySelectorAll("[data-sku-stock]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sku = state.skus.find((x) => x.id === btn.dataset.skuStock);
+        if (sku) openStockDrawer(sku);
+      });
+    });
+
+    el.querySelectorAll("[data-sku-edit]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sku = state.skus.find((x) => x.id === btn.dataset.skuEdit);
+        if (sku) openSkuDrawer(sku);
+      });
+    });
+
+    el.querySelectorAll("[data-sku-del]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const sku = state.skus.find((x) => x.id === btn.dataset.skuDel);
+        if (!sku) return;
+        const ok = await confirmModal({
+          eyebrow: "DELETE PRODUCT",
+          title: `删除「${sku.title}」？`,
+          desc: "将彻底删除该商品及其名下全部库存，操作不可恢复。",
+          okText: "确认删除",
+          danger: true,
+        });
+        if (!ok) return;
+        try {
+          await api(`/api/admin/skus/${encodeURIComponent(sku.id)}/hard`, { method: "DELETE" });
+          toast("商品已删除");
+          loadWarehouse();
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+    });
+  }
+
+  function openSkuDrawer(sku) {
+    const isEdit = Boolean(sku);
+    openDrawer(
+      isEdit ? "EDIT PRODUCT" : "NEW PRODUCT",
+      isEdit ? `编辑 · ${sku.title}` : "上架新商品",
+      `
+      <form id="skuForm" autocomplete="off">
+        <div class="field">
+          <label for="fSkuTitle">商品标题</label>
+          <input id="fSkuTitle" type="text" value="${esc(sku ? sku.title : "")}" placeholder="例如 Gmail 老号 2021" required>
+        </div>
+        <div class="field">
+          <label for="fSkuSub">说明（选填）</label>
+          <input id="fSkuSub" type="text" value="${esc(sku ? sku.subtitle : "")}" placeholder="例如 注册满 3 年 / 含辅助邮箱">
+        </div>
+        <div class="field">
+          <label for="fSkuPrice">售价（元）</label>
+          <input id="fSkuPrice" type="number" step="0.01" min="0.01" value="${sku ? sku.price : ""}" placeholder="38" required>
+        </div>
+        <div class="toolbar" style="margin-top:20px">
+          <button type="submit" class="btn-solid">保存商品</button>
+          <button type="button" class="btn-ghost" id="btnCancelSku">取消</button>
+        </div>
+      </form>
+      `
+    );
+
+    $("fSkuTitle").focus();
+    $("btnCancelSku").addEventListener("click", closeDrawer);
+    $("skuForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await api("/api/admin/skus", {
+          method: "POST",
+          body: {
+            id: sku ? sku.id : "",
+            title: $("fSkuTitle").value.trim(),
+            subtitle: $("fSkuSub").value.trim(),
+            price: parseFloat($("fSkuPrice").value),
+            badge: "",
+          },
+        });
+        toast(isEdit ? "商品已更新" : "商品已上架");
+        closeDrawer();
+        loadWarehouse();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+  }
+
+  $("btnNewSku").addEventListener("click", () => openSkuDrawer(null));
+
+  async function openStockDrawer(sku) {
+    state.activeStockSku = sku;
+    state.stockStatusFilter = "";
+    state.selectedStockIds.clear();
+
+    openDrawer(
+      "WAREHOUSE · STOCK",
+      `${sku.title}`,
+      `
+      <div class="stock-compose">
+        <div class="field" style="margin-bottom:0">
+          <label for="quickPayload">粘贴一条账号原文（按 Enter 直接入库，Shift + Enter 换行）</label>
+          <textarea id="quickPayload" rows="4" spellcheck="false" placeholder="账号 密码 辅助邮箱 2FA …… 原样保存，不清洗、不切分"></textarea>
+        </div>
+        <div class="stock-compose__bar">
+          <span class="mono-dim" id="quickHint">可用 ${sku.available} · 已售 ${sku.sold}</span>
+          <button type="button" class="btn-solid btn-sm" id="btnQuickAdd">入库 →</button>
+        </div>
+      </div>
+
+      <div class="stock-list-head">
+        <div class="toolbar">
+          <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;color:var(--dim)">
+            <input type="checkbox" id="chkAllInDrawer">
+            <span>全选</span>
+          </label>
+          <select id="drawerStatusFilter" aria-label="按状态筛选">
+            <option value="">全部状态</option>
+            <option value="available">可用</option>
+            <option value="sold">已售</option>
+          </select>
+        </div>
+        <button type="button" class="btn-danger btn-sm is-hidden" id="btnDrawerBatchDel">删除已选 (<span id="drawerBatchNum">0</span>)</button>
+      </div>
+
+      <div id="drawerStockList"></div>
+      `
+    );
+
+    const ta = $("quickPayload");
+    ta.focus();
+
+    async function submitQuick() {
+      const payload = ta.value;
+      if (!payload || !payload.trim()) return toast("请输入要入库的内容", true);
+      try {
+        const res = await api("/api/admin/stock", { method: "POST", body: { sku: sku.id, payload } });
+        ta.value = "";
+        ta.focus();
+        toast(`已入库 #${res.id}`);
+        await Promise.all([refreshDrawerStockList(), loadWarehouse()]);
+        const latest = state.skus.find((x) => x.id === sku.id);
+        if (latest) {
+          state.activeStockSku = latest;
+          $("quickHint").textContent = `可用 ${latest.available} · 已售 ${latest.sold}`;
+        }
+      } catch (err) {
+        toast(err.message, true);
+      }
+    }
+
+    $("btnQuickAdd").addEventListener("click", submitQuick);
+    ta.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        submitQuick();
+      }
+    });
+
+    $("drawerStatusFilter").addEventListener("change", () => {
+      state.stockStatusFilter = $("drawerStatusFilter").value;
+      refreshDrawerStockList();
+    });
+    enhanceSelect($("drawerStatusFilter"), true);
+
+    $("btnDrawerBatchDel").addEventListener("click", async () => {
+      const ids = Array.from(state.selectedStockIds);
+      if (!ids.length) return;
+      const ok = await confirmModal({
+        eyebrow: "BATCH DELETE",
+        title: `删除已选的 ${ids.length} 条库存？`,
+        desc: "删除后不可恢复。",
+        okText: "确认删除",
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        const res = await api("/api/admin/stock/batch-delete", { method: "POST", body: { ids } });
+        toast(`已删除 ${res.deleted} 条`);
+        await Promise.all([refreshDrawerStockList(), loadWarehouse()]);
+        const latest = state.skus.find((x) => x.id === sku.id);
+        if (latest && $("quickHint")) $("quickHint").textContent = `可用 ${latest.available} · 已售 ${latest.sold}`;
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+
+    await refreshDrawerStockList();
+  }
+
+  function updateDrawerBatchBtn() {
+    const n = state.selectedStockIds.size;
+    const btn = $("btnDrawerBatchDel");
+    if (!btn) return;
+    $("drawerBatchNum").textContent = n;
+    btn.classList.toggle("is-hidden", n === 0);
+  }
+
+  async function refreshDrawerStockList() {
+    const sku = state.activeStockSku;
+    if (!sku || !$("drawerStockList")) return;
+    state.selectedStockIds.clear();
+    updateDrawerBatchBtn();
+    if ($("chkAllInDrawer")) $("chkAllInDrawer").checked = false;
+
+    const qs = new URLSearchParams({ sku: sku.id, limit: "200" });
+    if (state.stockStatusFilter) qs.set("status", state.stockStatusFilter);
+
+    const data = await api("/api/admin/stock?" + qs.toString());
+    const items = data.items || [];
+    const box = $("drawerStockList");
+
+    if (!items.length) {
+      box.innerHTML = '<div class="empty">暂无库存，在上方粘贴内容按回车即可入库。</div>';
+      return;
+    }
+
+    box.innerHTML = items
+      .map(
+        (it) => `
+      <div class="stock-item">
+        <div><input type="checkbox" class="chk-d-stock" value="${it.id}"></div>
+        <div class="num">#${it.id}</div>
+        <div><span class="tag ${esc(it.status)}">${esc(STATUS_TEXT[it.status] || it.status)}</span></div>
+        <div class="mono-dim stock-item__time">${it.sold_at ? fmtTime(it.sold_at) : "未售"}</div>
+        <div class="stock-item__acts">
+          <button type="button" class="btn-ghost btn-sm" data-raw-id="${it.id}">原文</button>
+          <button type="button" class="btn-danger btn-sm" data-del-id="${it.id}">删除</button>
+        </div>
+      </div>
+    `
+      )
+      .join("");
+
+    const chkAll = $("chkAllInDrawer");
+    if (chkAll) {
+      chkAll.onchange = () => {
+        box.querySelectorAll(".chk-d-stock").forEach((c) => {
+          c.checked = chkAll.checked;
+          const id = parseInt(c.value, 10);
+          if (chkAll.checked) state.selectedStockIds.add(id);
+          else state.selectedStockIds.delete(id);
+        });
+        updateDrawerBatchBtn();
+      };
+    }
+
+    box.querySelectorAll(".chk-d-stock").forEach((c) => {
+      c.addEventListener("change", () => {
+        const id = parseInt(c.value, 10);
+        if (c.checked) state.selectedStockIds.add(id);
+        else state.selectedStockIds.delete(id);
+        updateDrawerBatchBtn();
+      });
+    });
+
+    box.querySelectorAll("[data-raw-id]").forEach((btn) => {
+      btn.addEventListener("click", () => openRawStockDrawer(parseInt(btn.dataset.rawId, 10)));
+    });
+
+    box.querySelectorAll("[data-del-id]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = parseInt(btn.dataset.delId, 10);
+        const ok = await confirmModal({
+          eyebrow: "DELETE STOCK",
+          title: `删除库存 #${id}？`,
+          desc: "删除后不可恢复。",
+          okText: "确认删除",
+          danger: true,
+        });
+        if (!ok) return;
+        try {
+          await api(`/api/admin/stock/${id}`, { method: "DELETE" });
+          toast("已删除");
+          await Promise.all([refreshDrawerStockList(), loadWarehouse()]);
+          const latest = state.skus.find((x) => x.id === sku.id);
+          if (latest && $("quickHint")) $("quickHint").textContent = `可用 ${latest.available} · 已售 ${latest.sold}`;
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+    });
+  }
+
+  async function openRawStockDrawer(itemId) {
+    const parentSku = state.activeStockSku;
+    try {
+      const it = await api(`/api/admin/stock/${itemId}`);
+      const editable = it.status === "available";
+      openDrawer(
+        `STOCK #${it.id}`,
+        `${parentSku ? parentSku.title : it.sku} · ${STATUS_TEXT[it.status] || it.status}`,
+        `
+        <div class="field">
+          <label for="editRawPayload">原始文本（解密后，原样保留）</label>
+          <textarea id="editRawPayload" rows="10" spellcheck="false" ${editable ? "" : "readonly"}>${esc(it.payload)}</textarea>
+        </div>
+        <div class="toolbar">
+          ${parentSku ? '<button type="button" class="btn-ghost" id="btnBackStock">← 返回列表</button>' : ""}
+          <button type="button" class="btn-ghost" id="btnCopyRaw">复制原文</button>
+          ${editable ? '<button type="button" class="btn-solid" id="btnSaveRaw">保存修改</button>' : ""}
+        </div>
+        `
+      );
+      if (parentSku && $("btnBackStock")) $("btnBackStock").addEventListener("click", () => openStockDrawer(parentSku));
+      $("btnCopyRaw").addEventListener("click", () => copyText($("editRawPayload").value));
+      if (editable) {
+        $("btnSaveRaw").addEventListener("click", async () => {
+          try {
+            await api(`/api/admin/stock/${it.id}`, { method: "PUT", body: { payload: $("editRawPayload").value } });
+            toast("原文已更新");
+            if (parentSku) openStockDrawer(parentSku);
+            else closeDrawer();
+          } catch (err) {
+            toast(err.message, true);
+          }
+        });
+      }
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+
+  /* =========================================================================
+     04 设置（购卡链接管理 + 核验模式 + 回收商 API + 密码 + 危险区）
+     ========================================================================= */
+  async function loadSettings() {
+    const [s, linkData] = await Promise.all([api("/api/admin/settings"), api("/api/admin/card-links")]);
+
+    $("cfgVerifyMode").value = s.verify_mode || "manual";
+    enhanceSelect($("cfgVerifyMode"), false);
+    $("cfgRequireFace").checked = Boolean(s.require_claimed_face);
+    $("cfgContact").value = s.pay_contact || "";
+    $("cfgRcBase").value = s.recycler_api_base || "";
+    $("cfgRcMch").value = s.recycler_mch_id || "";
+    $("cfgRcKey").value = "";
+    $("cfgRcKey").placeholder = s.recycler_api_key_set ? "已配置密钥（留空保持不变）" : "输入回收商 API 密钥";
+    $("cfgRcNotify").value = s.recycler_notify_url || "";
+    $("cfgRcType").value = s.recycler_card_type || "JDE";
+
+    $("pwForm").classList.toggle("is-hidden", Boolean(s.env_password));
+    $("pwEnvNote").classList.toggle("is-hidden", !s.env_password);
+
+    state.cardLinks = linkData.items || [];
+    renderCardLinks();
+  }
+
+  function renderCardLinks() {
+    const box = $("cardLinkList");
+    if (!state.cardLinks.length) {
+      box.innerHTML = '<div class="empty">还没有配置购卡链接，点右上角「+ 新增面额链接」添加。</div>';
+      return;
+    }
+
+    box.innerHTML = state.cardLinks
+      .map(
+        (lk) => `
+      <div class="link-row">
+        <div class="num" style="font-weight:700">${fmtMoney(lk.face_value)}</div>
+        <div>
+          <div style="font-weight:600">${esc(lk.title)}</div>
+          ${lk.note ? `<div class="mono-dim" style="font-size:11px">${esc(lk.note)}</div>` : ""}
+        </div>
+        <div class="link-row__url"><a href="${esc(lk.url)}" target="_blank" rel="noopener">${esc(lk.url)}</a></div>
+        <div>
+          <div class="switch ${lk.active ? "is-on" : ""}" data-lk-toggle="${lk.id}" data-active="${lk.active ? "1" : "0"}">
+            <span class="switch__track"><span class="switch__thumb"></span></span>
+            <span class="switch__txt">${lk.active ? "启用" : "停用"}</span>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;justify-content:flex-end">
+          <button type="button" class="btn-ghost btn-sm" data-lk-edit="${lk.id}">编辑</button>
+          <button type="button" class="btn-danger btn-sm" data-lk-del="${lk.id}">删除</button>
+        </div>
+      </div>
+    `
+      )
+      .join("");
+
+    box.querySelectorAll("[data-lk-toggle]").forEach((sw) => {
+      sw.addEventListener("click", async () => {
+        const id = parseInt(sw.dataset.lkToggle, 10);
+        const next = sw.dataset.active !== "1";
+        try {
+          await api(`/api/admin/card-links/${id}/active`, { method: "PATCH", body: { active: next } });
+          toast(next ? "链接已启用" : "链接已停用");
+          loadSettings();
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+    });
+
+    box.querySelectorAll("[data-lk-edit]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const lk = state.cardLinks.find((x) => x.id === parseInt(btn.dataset.lkEdit, 10));
+        if (lk) openCardLinkDrawer(lk);
+      });
+    });
+
+    box.querySelectorAll("[data-lk-del]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = parseInt(btn.dataset.lkDel, 10);
+        const lk = state.cardLinks.find((x) => x.id === id);
+        const ok = await confirmModal({
+          eyebrow: "DELETE LINK",
+          title: `删除「${lk ? lk.title : id}」？`,
+          desc: "删除后前台充值页不再展示此面额入口。",
+          okText: "确认删除",
+          danger: true,
+        });
+        if (!ok) return;
+        try {
+          await api(`/api/admin/card-links/${id}`, { method: "DELETE" });
+          toast("已删除");
+          loadSettings();
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+    });
+  }
+
+  function openCardLinkDrawer(lk) {
+    const isEdit = Boolean(lk);
+    openDrawer(
+      isEdit ? "EDIT BUY LINK" : "NEW BUY LINK",
+      isEdit ? `编辑 · ${lk.title}` : "新增官方购卡链接",
+      `
+      <form id="cardLinkForm" autocomplete="off">
+        <div class="field">
+          <label for="fLkTitle">显示名称</label>
+          <input id="fLkTitle" type="text" value="${esc(lk ? lk.title : "")}" placeholder="例如 京东E卡 200元 电子卡" required>
+        </div>
+        <div class="field">
+          <label for="fLkFace">面额（元）</label>
+          <input id="fLkFace" type="number" step="1" min="1" value="${lk ? lk.face_value : ""}" placeholder="例如 50 / 100 / 200 / 500" required>
+        </div>
+        <div class="field">
+          <label for="fLkUrl">官方购买链接（完整 URL）</label>
+          <input id="fLkUrl" type="url" value="${esc(lk ? lk.url : "")}" placeholder="https://item.m.jd.com/product/1107851.html" required>
+        </div>
+        <div class="field">
+          <label for="fLkNote">备注提示（选填）</label>
+          <input id="fLkNote" type="text" value="${esc(lk ? lk.note : "")}" placeholder="例如 京东自营官方电子卡">
+        </div>
+        <div class="field">
+          <label for="fLkSort">排序（数字越小越靠前）</label>
+          <input id="fLkSort" type="number" value="${lk ? lk.sort : 100}">
+        </div>
+        <div class="toolbar" style="margin-top:20px">
+          <button type="submit" class="btn-solid">保存链接</button>
+          <button type="button" class="btn-ghost" id="btnCancelLk">取消</button>
+        </div>
+      </form>
+      `
+    );
+
+    $("fLkTitle").focus();
+    $("btnCancelLk").addEventListener("click", closeDrawer);
+    $("cardLinkForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await api("/api/admin/card-links", {
+          method: "POST",
+          body: {
+            id: lk ? lk.id : null,
+            title: $("fLkTitle").value.trim(),
+            face_value: parseFloat($("fLkFace").value),
+            url: $("fLkUrl").value.trim(),
+            note: $("fLkNote").value.trim(),
+            sort: parseInt($("fLkSort").value || "100", 10),
+            active: lk ? lk.active : true,
+          },
+        });
+        toast(isEdit ? "链接已更新" : "链接已添加");
+        closeDrawer();
+        loadSettings();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+  }
+
+  $("btnNewCardLink").addEventListener("click", () => openCardLinkDrawer(null));
+
+  $("settingsForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await api("/api/admin/settings", {
+        method: "POST",
+        body: {
+          verify_mode: $("cfgVerifyMode").value,
+          require_claimed_face: $("cfgRequireFace").checked,
+          pay_contact: $("cfgContact").value.trim(),
+          recycler_api_base: $("cfgRcBase").value.trim(),
+          recycler_mch_id: $("cfgRcMch").value.trim(),
+          recycler_api_key: $("cfgRcKey").value.trim(),
+          recycler_notify_url: $("cfgRcNotify").value.trim(),
+          recycler_card_type: $("cfgRcType").value.trim() || "JDE",
+        },
+      });
+      toast("核验设置已保存并热生效");
+      loadSettings();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  $("pwForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await api("/api/admin/auth/password", {
+        method: "POST",
+        body: { old_password: $("pwOld").value, new_password: $("pwNew").value },
+      });
+      $("pwOld").value = "";
+      $("pwNew").value = "";
+      toast("密码已更新");
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  $("btnReset").addEventListener("click", async () => {
+    const confirmStr = $("resetConfirm").value.trim();
+    if (confirmStr.toUpperCase() !== "RESET") return toast("请先输入 RESET 确认", true);
+    const ok = await confirmModal({
+      eyebrow: "DANGER ZONE",
+      title: "确认清空全部店铺数据？",
+      desc: "将删除所有商品、库存、订单、卡密与用户钱包（保留购卡链接与后台密码），不可恢复。",
+      okText: "彻底清空",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const res = await api("/api/admin/reset", { method: "POST", body: { confirm: confirmStr } });
+      $("resetConfirm").value = "";
+      toast(res.note || "已清空");
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  /* =========================================================================
+     启动
+     ========================================================================= */
+  async function boot() {
+    try {
+      const st = await api("/api/admin/auth/status");
+      if (st.authenticated) enterApp();
+      else showGate(Boolean(st.needs_setup));
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+
+  boot();
+})();
