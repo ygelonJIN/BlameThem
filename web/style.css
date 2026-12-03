@@ -1338,26 +1338,86 @@ button, input { font-family: inherit; color: inherit; }
    14. 响应式适配
    ============================================================================ */
 @media (max-width: 1024px) {
-  .topbar { grid-template-columns: auto 1fr; }
-  .nav-dock { display: none; }
+  .topbar { grid-template-columns: auto 1fr; gap: 0.75rem; }
+  .topbar__right { display: none; }
+  .nav-dock { justify-self: end; gap: clamp(0.85rem, 2.2vw, 1.5rem); }
+  .nav-dock button { font-size: 14px; }
   .gate__shell { grid-template-columns: 1fr; }
   .gate__col--left { border-right: 0; border-bottom: 1px solid var(--line); }
-  .mfs__item--left,
-  .mfs__item--right { grid-column: 1 / -1; text-align: left; }
-  .mfs__item--right .mfs-entry,
-  .mfs__item--right .mfs-entry__content { align-items: flex-start; }
-  .mfs__item--right .mfs-entry__ghost { right: auto; left: -0.05em; }
-  .mfs__item--right .mfs-entry__rule { background: linear-gradient(90deg, var(--red) 0%, rgba(255, 51, 0, 0.15) 100%); transform-origin: 0 50%; }
+
+  /* 首页：窄屏下标题放大并垂直居中，不再贴顶 */
+  .hero__editorial {
+    padding-top: clamp(3.5rem, 8vh, 5.5rem);
+    padding-bottom: clamp(2.2rem, 5vh, 3.6rem);
+  }
+  .hero__stage { margin: auto 0; }
+  .hero__lead-line { font-size: clamp(2.1rem, 6.2vw, 3.8rem); }
+  .hero__giant-line { font-size: clamp(4.2rem, 18.2vw, 11.5rem); }
+
+  /* 第 2 页：保留左 → 右 → 左交错排版，仅微调跨度与字号防溢出 */
+  .mfs__item--left { grid-column: 1 / span 10; }
+  .mfs__item--right { grid-column: 3 / span 10; }
+  .mfs-entry__word { font-size: clamp(3.4rem, 12.8vw, 7.6rem); }
+  .mfs-entry__ghost { font-size: clamp(6.5rem, 23vw, 14rem); }
+  .mfs-entry__rule { width: min(420px, 86%); }
+
   .terms__layout { grid-template-columns: 1fr; }
   .pay-grid { grid-template-columns: 1fr; }
   .qr-box { max-width: 220px; }
 }
 
+@media (max-width: 900px) {
+  /* 第 4 页：窄屏收紧网格最小列宽与卡片尺寸 */
+  .stock-grid {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 12px;
+  }
+  .card {
+    min-height: 0;
+    padding: 1.15rem 1.2rem;
+  }
+  .card__top { margin-bottom: 0.75rem; }
+  .card__title { font-size: clamp(1.05rem, 2.2vw, 1.28rem); margin-bottom: 0.4rem; }
+  .card__desc { font-size: 0.82rem; line-height: 1.5; margin-bottom: 0.95rem; }
+  .card__foot { padding-top: 0.8rem; }
+  .card__price strong { font-size: clamp(1.25rem, 2.8vw, 1.55rem); }
+}
+
 @media (max-width: 600px) {
+  .topbar { gap: 0.5rem; }
+  .brand__name { font-size: 15px; }
+  .nav-dock { gap: clamp(0.5rem, 2.4vw, 0.85rem); }
+  .nav-dock button { font-size: 12.5px; letter-spacing: 0.04em; }
   .pager { display: none; }
   .slide__body, .stock__wrap, .terms__wrap, .mfs__stage { padding-right: var(--pad); }
   .gate__input-row { flex-direction: column; }
   .section-head__right { align-items: flex-start; }
+
+  /* 首页：小屏进一步放大标题占比 */
+  .hero__lead-line { font-size: clamp(1.65rem, 7.2vw, 2.6rem); }
+  .hero__giant-line { font-size: clamp(3.4rem, 19.2vw, 5.8rem); }
+  .hero__warn { font-size: 0.96rem; }
+
+  /* 第 2 页：小屏保持左 → 右 → 左，避免大字溢出 */
+  .mfs__grid { row-gap: clamp(8rem, 20vh, 13rem); padding: 20vh 0 18vh; }
+  .mfs__item--left { grid-column: 1 / span 11; }
+  .mfs__item--right { grid-column: 2 / span 11; }
+  .mfs-entry__word { font-size: clamp(2.6rem, 14.5vw, 4.4rem); }
+  .mfs-entry__ghost { font-size: clamp(5rem, 26vw, 8.8rem); }
+  .mfs-entry__line { font-size: 0.95rem; }
+
+  /* 第 4 页：小屏紧凑商品卡片 */
+  .stock-grid {
+    grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+    gap: 10px;
+  }
+  .card { padding: 0.95rem 1.05rem; }
+  .card__top { margin-bottom: 0.6rem; font-size: 0.66rem; }
+  .card__title { font-size: 1.02rem; margin-bottom: 0.35rem; }
+  .card__desc { font-size: 0.8rem; margin-bottom: 0.8rem; }
+  .card__foot { padding-top: 0.7rem; }
+  .card__price strong { font-size: 1.25rem; }
+
   .terms__list li { grid-template-columns: 2.6rem minmax(0, 1fr); padding: 1rem 0.6rem; }
   .terms__list li:hover { transform: none; }
 }
