@@ -367,17 +367,29 @@ button, input { font-family: inherit; color: inherit; }
 .pager__dots button.is-active { height: 28px; }
 
 /* ============================================================================
-   05. 强制进场闸门
+   05. 强制进场闸门（整屏锁死不可滚动，进门期间隐藏顶栏与页码）
    ============================================================================ */
+body.is-gate-open .topbar,
+body.is-gate-open .pager,
+body.is-gate-open .progress {
+  display: none;
+}
+
 .gate {
   position: fixed;
   inset: 0;
+  height: 100vh;
+  height: 100dvh;
   z-index: 9000;
   background: var(--ink);
   display: flex;
   flex-direction: column;
-  padding: clamp(1rem, 3vw, 2.5rem);
-  overflow-y: auto;
+  justify-content: center;
+  align-items: center;
+  padding: clamp(0.85rem, 2.8vh, 2.4rem) clamp(0.85rem, 3vw, 2.5rem);
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
   visibility: hidden;
   opacity: 0;
 }
@@ -385,60 +397,62 @@ button, input { font-family: inherit; color: inherit; }
 .gate.is-open { visibility: visible; opacity: 1; }
 
 .gate__shell {
-  width: min(1120px, 100%);
+  width: min(1140px, 100%);
+  max-height: 100%;
   margin: auto;
   display: grid;
-  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
+  grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.04fr);
   border: 1px solid var(--line-strong);
   background: var(--ink-2);
+  overflow: hidden;
 }
 
-.gate__col { padding: clamp(1.6rem, 3.4vw, 3rem); min-width: 0; }
+.gate__col { padding: clamp(1.5rem, 3.2vw, 3rem); min-width: 0; }
 .gate__col--left {
   border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 2rem;
+  gap: clamp(1.2rem, 3vh, 2.4rem);
 }
 
 .gate__title {
-  margin: 1.25rem 0 0;
-  font-size: clamp(2.1rem, 4.1vw, 4.1rem);
+  margin: 0;
+  font-size: clamp(3.2rem, min(5.4vw, 9.2vh), 5.4rem);
   font-weight: 900;
-  line-height: 1.1;
-  letter-spacing: -0.04em;
+  line-height: 1.04;
+  letter-spacing: -0.045em;
 }
 
 .gate__row { display: block; white-space: nowrap; }
 .gate__row.is-red { color: var(--red); }
-.gate__lead { margin: 0; font-size: 0.92rem; color: var(--dim); max-width: 36ch; }
+.gate__lead { margin: 0; font-size: clamp(0.84rem, 1.2vw, 0.94rem); line-height: 1.6; color: var(--dim); max-width: 36ch; }
 .gate__lead strong { color: var(--paper); }
 
-.gate__rules { list-style: none; margin: 0 0 1.6rem; padding: 0; border-top: 1px solid var(--line); }
+.gate__rules { list-style: none; margin: 0 0 clamp(1.1rem, 2.4vh, 1.6rem); padding: 0; border-top: 1px solid var(--line); }
 .gate__rules li {
   display: grid;
   grid-template-columns: 2.4rem minmax(0, 1fr);
   gap: 0.75rem;
-  padding: 0.85rem 0;
+  padding: clamp(0.6rem, 1.3vh, 0.85rem) 0;
   border-bottom: 1px solid var(--line);
-  font-size: 0.9rem;
+  font-size: clamp(0.84rem, 1.1vw, 0.92rem);
 }
 .gate__rules .num { font-family: var(--f-mono); font-size: 0.74rem; font-weight: 700; color: var(--red); padding-top: 0.22rem; }
 .gate__rules p { margin: 0; color: rgba(243, 239, 231, 0.86); }
 .gate__rules strong { color: var(--paper); }
 
-.gate__label { display: block; font-size: 0.82rem; color: var(--dim); margin-bottom: 0.6rem; }
+.gate__label { display: block; font-size: 0.82rem; color: var(--dim); margin-bottom: 0.55rem; }
 .gate__label code { display: inline-block; padding: 0.08rem 0.45rem; margin: 0 0.2rem; background: var(--red); color: #fff; font-family: var(--f-sans); font-weight: 900; }
 
 .gate__input-row { display: flex; gap: 0.6rem; }
 .gate__input-row input {
   flex: 1 1 auto;
   min-width: 0;
-  padding: 0.9rem 1.05rem;
+  padding: 0.88rem 1.05rem;
   background: var(--ink);
   border: 1px solid var(--paper);
-  font-size: 0.98rem;
+  font-size: 0.96rem;
   font-weight: 700;
   letter-spacing: 0.12em;
   outline: none;
@@ -446,10 +460,7 @@ button, input { font-family: inherit; color: inherit; }
 .gate__input-row input::placeholder { color: var(--dim); font-weight: 400; letter-spacing: 0.04em; }
 .gate__input-row input:focus { border-color: var(--red); }
 
-.gate__err { margin-top: 0.55rem; min-height: 1.3em; font-size: 0.82rem; font-weight: 600; color: var(--red); }
-.gate__foot { margin-top: 1rem; padding-top: 0.9rem; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
-.gate__skip { background: none; border: 0; padding: 0; color: var(--dim); font-size: 0.82rem; cursor: pointer; text-decoration: underline; text-underline-offset: 4px; }
-.gate__skip:hover { color: var(--paper); }
+.gate__err { margin-top: 0.45rem; min-height: 1.2em; font-size: 0.82rem; font-weight: 600; color: var(--red); }
 
 /* ============================================================================
    06. 7 页整屏舞台架构 + 极简柔和环境光
@@ -1342,8 +1353,18 @@ button, input { font-family: inherit; color: inherit; }
   .topbar__right { display: none; }
   .nav-dock { justify-self: end; gap: clamp(0.85rem, 2.2vw, 1.5rem); }
   .nav-dock button { font-size: 14px; }
-  .gate__shell { grid-template-columns: 1fr; }
-  .gate__col--left { border-right: 0; border-bottom: 1px solid var(--line); }
+  .gate { padding: clamp(0.6rem, 2vh, 1.2rem) clamp(0.75rem, 3vw, 1.5rem); }
+  .gate__shell { width: min(640px, 100%); grid-template-columns: 1fr; }
+  .gate__col { padding: clamp(0.85rem, 2vh, 1.45rem) clamp(1rem, 3.2vw, 1.6rem); }
+  .gate__col--left { border-right: 0; border-bottom: 1px solid var(--line); gap: clamp(0.45rem, 1.2vh, 0.9rem); }
+  .gate__title { font-size: clamp(2.1rem, min(8.2vw, 6.2vh), 3.6rem); line-height: 1.02; }
+  .gate__lead { font-size: clamp(0.74rem, 1.7vh, 0.86rem); line-height: 1.45; max-width: none; }
+  .gate__rules { margin-bottom: clamp(0.7rem, 1.7vh, 1.15rem); }
+  .gate__rules li { grid-template-columns: 1.9rem minmax(0, 1fr); gap: 0.45rem; padding: clamp(0.36rem, 0.95vh, 0.62rem) 0; font-size: clamp(0.74rem, 1.7vh, 0.85rem); line-height: 1.4; }
+  .gate__label { font-size: clamp(0.74rem, 1.65vh, 0.82rem); margin-bottom: 0.4rem; }
+  .gate__input-row input { padding: 0.65rem 0.85rem; font-size: 0.88rem; }
+  .gate__input-row .btn-solid { padding: 0.65rem 1rem; font-size: 0.84rem; }
+  .gate__err { margin-top: 0.3rem; min-height: 1.1em; font-size: 0.76rem; }
 
   /* 首页：窄屏下标题放大并垂直居中，不再贴顶 */
   .hero__editorial {
@@ -1390,7 +1411,6 @@ button, input { font-family: inherit; color: inherit; }
   .nav-dock button { font-size: 12.5px; letter-spacing: 0.04em; }
   .pager { display: none; }
   .slide__body, .stock__wrap, .terms__wrap, .mfs__stage { padding-right: var(--pad); }
-  .gate__input-row { flex-direction: column; }
   .section-head__right { align-items: flex-start; }
 
   /* 首页：小屏进一步放大标题占比 */

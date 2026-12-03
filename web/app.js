@@ -1011,6 +1011,7 @@
   const gateInputRow = $(".gate__input-row");
 
   function openGate() {
+    document.body.classList.add("is-gate-open");
     gate.classList.add("is-open");
     gateErr.textContent = "";
     syncStockCursorVisibility();
@@ -1026,6 +1027,7 @@
   function closeGate(immediate = false) {
     if (immediate || !hasGSAP || reduceMotion) {
       gate.classList.remove("is-open");
+      document.body.classList.remove("is-gate-open");
       syncStockCursorVisibility();
       animateSlideIn(state.current);
       return;
@@ -1036,6 +1038,7 @@
       duration: 0.75,
       ease: "power4.inOut",
       onStart: () => {
+        document.body.classList.remove("is-gate-open");
         setTimeout(() => animateSlideIn(state.current), 200);
       },
       onComplete: () => {
@@ -1069,12 +1072,6 @@
       gsap.fromTo(gateInputRow, { x: -10 }, { x: 0, duration: 0.42, ease: "elastic.out(1.2, 0.25)" });
     }
     gateInput.select();
-  });
-
-  $("#gateSkip")?.addEventListener("click", () => {
-    state.pendingSku = null;
-    closeGate(false);
-    toast("仅浏览模式 · 下单前仍需确认条款");
   });
 
   /* --------------------------------------------------------------------------
