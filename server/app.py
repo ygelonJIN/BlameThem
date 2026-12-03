@@ -211,6 +211,8 @@ CREATE TABLE IF NOT EXISTS sku (
   id        TEXT PRIMARY KEY,
   title     TEXT NOT NULL,
   subtitle  TEXT DEFAULT '',
+  detail    TEXT DEFAULT '',
+  notice    TEXT DEFAULT '',
   price     INTEGER NOT NULL,          -- 单位：分
   badge     TEXT DEFAULT '',
   active    INTEGER DEFAULT 1,
@@ -320,6 +322,15 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
   created_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS restock_requests (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  sku_id       TEXT NOT NULL,
+  visitor_hash TEXT NOT NULL,
+  created_at   INTEGER NOT NULL,
+  UNIQUE(sku_id, visitor_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_restock_sku ON restock_requests(sku_id);
 """
 
 
@@ -400,6 +411,10 @@ def migrate() -> None:
         for col, ty in ORDER_EXTRA_COLS.items():
             if col not in have:
                 c.execute(f"ALTER TABLE orders ADD COLUMN {col} {ty}")
+        sku_cols = {r["name"] for r in c.execute("PRAGMA table_info(sku)")}
+        for col, ty in (("detail", "TEXT DEFAULT ''"), ("notice", "TEXT DEFAULT ''")):
+            if col not in sku_cols:
+                c.execute(f"ALTER TABLE sku ADD COLUMN {col} {ty}")
         c.execute("CREATE INDEX IF NOT EXISTS idx_orders_uid ON orders(user_id, created_at DESC)")
         c.execute("DROP TABLE IF EXISTS addresses")
         c.commit()
@@ -1009,7 +1024,7 @@ async def api_recycler_callback(req: Request):
 @app.get("/api/skus")
 def api_skus():
     rows = q(
-        """SELECT s.id, s.title, s.subtitle, s.price, s.badge,
+        """SELECT s.id, s.title, s.subtitle, s.detail, s.notice, s.price, s.badge,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku = s.id AND k.status='available') AS stock
            FROM sku s WHERE s.active=1 ORDER BY s.sort, s.id"""
     )
@@ -1019,6 +1034,8 @@ def api_skus():
                 "id": r["id"],
                 "title": r["title"],
                 "desc": r["subtitle"],
+                "detail": r["detail"] or "",
+                "notice": r["notice"] or "",
                 "price": r["price"] / 100,
                 "badge": r["badge"],
                 "stock": r["stock"],
@@ -1026,6 +1043,27 @@ def api_skus():
             for r in rows
         ]
     }
+
+
+@app.post("/api/skus/{sku_id}/restock")
+def api_restock_request(sku_id: str, req: Request):
+    tag = ip_tag(req)
+    rate_limit(f"restock:{tag}", limit=10, window_sec=60, msg="操作过于频繁，请稍后再试")
+
+    sid = sku_id.strip()
+    row = q1("SELECT id FROM sku WHERE id=? AND active=1", (sid,))
+    if not row:
+        raise HTTPException(404, "商品不存在")
+
+    avail = q1("SELECT COUNT(*) n FROM stock WHERE sku=? AND status='available'", (sid,))["n"]
+    if avail > 0:
+        return {"ok": True, "already_in_stock": True}
+
+    added = x(
+        "INSERT OR IGNORE INTO restock_requests(sku_id, visitor_hash, created_at) VALUES(?,?,?)",
+        (sid, tag, int(time.time())),
+    )
+    return {"ok": True, "already_requested": added == 0}
 
 
 @app.post("/api/orders")
@@ -1228,6 +1266,8 @@ class SkuIn(BaseModel):
     id: str = ""
     title: str
     subtitle: str = ""
+    detail: str = ""
+    notice: str = ""
     price: float
     badge: str = ""
     sort: int | None = None
@@ -1388,6 +1428,7 @@ def admin_overview(_: None = Depends(admin_guard)):
     )
 
     users_row = q1("SELECT COUNT(*) n, COALESCE(SUM(balance),0) b FROM users")
+    restock_row = q1("SELECT COUNT(*) n, COUNT(DISTINCT sku_id) s FROM restock_requests")
 
     return {
         "stock": {
@@ -1419,6 +1460,10 @@ def admin_overview(_: None = Depends(admin_guard)):
         "users": {
             "count": users_row["n"],
             "total_balance": users_row["b"] / 100,
+        },
+        "restock": {
+            "total": restock_row["n"],
+            "skus": restock_row["s"],
         },
         "verify_mode": cfg_verify_mode(),
         "recycler_ready": recycler_ready(),
@@ -1577,10 +1622,11 @@ def admin_card_link_delete(link_id: int, _: None = Depends(admin_guard)):
 @app.get("/api/admin/skus")
 def admin_skus(_: None = Depends(admin_guard)):
     rows = q(
-        """SELECT s.id, s.title, s.subtitle, s.price, s.badge, s.active, s.sort,
+        """SELECT s.id, s.title, s.subtitle, s.detail, s.notice, s.price, s.badge, s.active, s.sort,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='available') AS avail,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='locked') AS locked,
-                  (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='sold') AS sold
+                  (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='sold') AS sold,
+                  (SELECT COUNT(*) FROM restock_requests r WHERE r.sku_id=s.id) AS restock_count
            FROM sku s ORDER BY s.sort ASC, s.id ASC"""
     )
     return {
@@ -1589,6 +1635,8 @@ def admin_skus(_: None = Depends(admin_guard)):
                 "id": r["id"],
                 "title": r["title"],
                 "subtitle": r["subtitle"],
+                "detail": r["detail"] or "",
+                "notice": r["notice"] or "",
                 "price": r["price"] / 100,
                 "badge": r["badge"],
                 "active": bool(r["active"]),
@@ -1596,6 +1644,7 @@ def admin_skus(_: None = Depends(admin_guard)):
                 "available": r["avail"],
                 "locked": r["locked"],
                 "sold": r["sold"],
+                "restock_count": r["restock_count"],
             }
             for r in rows
         ]
@@ -1630,12 +1679,14 @@ def admin_sku_upsert(body: SkuIn, _: None = Depends(admin_guard)):
         mx = q1("SELECT COALESCE(MAX(sort), 0) m FROM sku")["m"]
         sort_val = int(mx) + 10
     x(
-        """INSERT INTO sku(id,title,subtitle,price,badge,active,sort)
-           VALUES(?,?,?,?,?,?,?)
+        """INSERT INTO sku(id,title,subtitle,detail,notice,price,badge,active,sort)
+           VALUES(?,?,?,?,?,?,?,?,?)
            ON CONFLICT(id) DO UPDATE SET
-             title=excluded.title, subtitle=excluded.subtitle, price=excluded.price,
-             badge=excluded.badge, active=excluded.active, sort=excluded.sort""",
-        (sid, title, body.subtitle.strip(), cents, body.badge.strip(), act, sort_val),
+             title=excluded.title, subtitle=excluded.subtitle,
+             detail=excluded.detail, notice=excluded.notice,
+             price=excluded.price, badge=excluded.badge,
+             active=excluded.active, sort=excluded.sort""",
+        (sid, title, body.subtitle.strip(), body.detail.strip(), body.notice.strip(), cents, body.badge.strip(), act, sort_val),
     )
     return {"ok": True, "id": sid}
 
@@ -1666,6 +1717,7 @@ def admin_sku_purge(sid: str, _: None = Depends(admin_guard)):
     with DB_LOCK, closing(conn()) as c:
         c.execute("BEGIN IMMEDIATE")
         c.execute("DELETE FROM stock WHERE sku=?", (sid,))
+        c.execute("DELETE FROM restock_requests WHERE sku_id=?", (sid,))
         c.execute("DELETE FROM sku WHERE id=?", (sid,))
         c.execute("COMMIT")
     return {"ok": True, "id": sid}
@@ -1680,6 +1732,7 @@ def admin_stock_add_one(body: StockOneIn, _: None = Depends(admin_guard)):
         raise HTTPException(400, "内容不能为空")
     with DB_LOCK, closing(conn()) as c:
         cur = c.execute("INSERT INTO stock(sku,payload) VALUES(?,?)", (sku, enc(body.payload, b"stock")))
+        c.execute("DELETE FROM restock_requests WHERE sku_id=?", (sku,))
         c.commit()
         new_id = cur.lastrowid
     return {"ok": True, "id": new_id, "sku": sku}
@@ -1878,7 +1931,7 @@ def admin_reset(body: ResetIn, _: None = Depends(admin_guard)):
         raise HTTPException(400, "确认词不对，需要输入 RESET")
     with DB_LOCK, closing(conn()) as c:
         c.execute("BEGIN IMMEDIATE")
-        for t in ("stock", "orders", "sku", "card_submissions", "wallet_logs", "user_sessions", "users"):
+        for t in ("stock", "orders", "sku", "restock_requests", "card_submissions", "wallet_logs", "user_sessions", "users"):
             c.execute(f"DELETE FROM {t}")
         c.execute("COMMIT")
     return {"ok": True, "note": "商品、库存、订单、卡密与用户钱包已清空；购卡链接与后台密码保留"}

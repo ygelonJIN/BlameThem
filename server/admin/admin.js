@@ -352,9 +352,12 @@
     const ov = await api("/api/admin/overview");
     updatePendingBadge(ov.cards.pending);
 
+    const restock = ov.restock || { total: 0, skus: 0 };
+
     $("ovMeta").innerHTML = `
       <span class="meta-pill">核验：<strong>${esc(VERIFY_MODE_TEXT[ov.verify_mode] || ov.verify_mode)}</strong></span>
       <span class="meta-pill ${ov.cards.pending > 0 ? "is-red" : ""}">待核卡：<strong>${ov.cards.pending}</strong></span>
+      ${restock.total > 0 ? `<span class="meta-pill is-red">催补货：<strong>${restock.total}</strong></span>` : ""}
       <span class="meta-pill ${ov.dev ? "is-red" : ""}">DEV：<strong>${ov.dev ? "开启" : "关闭"}</strong></span>
     `;
 
@@ -386,6 +389,11 @@
         <div class="metric__k">钱包账号 / 站内余款</div>
         <div class="metric__v">${ov.users.count}</div>
         <div class="metric__sub">买家钱包总余额 ${fmtMoney(ov.users.total_balance)}</div>
+      </div>
+      <div class="metric">
+        <div class="metric__k">待补货提醒</div>
+        <div class="metric__v" style="${restock.total > 0 ? "color:var(--red)" : ""}">${restock.total}</div>
+        <div class="metric__sub">${restock.skus > 0 ? `涉及 ${restock.skus} 款商品 · 补货自动清零` : "暂无缺货催补记录"}</div>
       </div>
     `;
   }
@@ -600,7 +608,10 @@
             ${s.subtitle ? `<div class="sku-info__meta">${esc(s.subtitle)}</div>` : ""}
           </div>
           <div class="sku-price">${fmtMoney(s.price)}</div>
-          <div class="sku-stock">${s.available} <em>/ 已售 ${s.sold}</em></div>
+          <div class="sku-stock">
+            ${s.available} <em>/ 已售 ${s.sold}</em>
+            ${s.restock_count > 0 ? `<span class="restock-pill">催补货 ${s.restock_count}</span>` : ""}
+          </div>
           <div class="sku-toggle">
             <div class="switch ${s.active ? "is-on" : ""}" data-sku-toggle="${esc(s.id)}" data-active="${s.active ? "1" : "0"}">
               <span class="switch__track"><span class="switch__thumb"></span></span>
@@ -743,8 +754,16 @@
           <input id="fSkuTitle" type="text" value="${esc(sku ? sku.title : "")}" placeholder="例如 Gmail 老号 2021" required>
         </div>
         <div class="field">
-          <label for="fSkuSub">说明（选填）</label>
+          <label for="fSkuSub">简短描述（卡片摘要，选填）</label>
           <input id="fSkuSub" type="text" value="${esc(sku ? sku.subtitle : "")}" placeholder="例如 注册满 3 年 / 含辅助邮箱">
+        </div>
+        <div class="field">
+          <label for="fSkuDetail">详细说明（仅点开详情展示，支持换行，选填）</label>
+          <textarea id="fSkuDetail" rows="4" placeholder="例如 发货格式：账号----密码----辅邮&#10;包含完整登录凭据，自动发货">${esc(sku ? sku.detail || "" : "")}</textarea>
+        </div>
+        <div class="field">
+          <label for="fSkuNotice">注意事项（详情弹窗警示框，选填）</label>
+          <textarea id="fSkuNotice" rows="3" placeholder="例如 建议使用对应地区干净节点登录，登录后请尽快自行接管">${esc(sku ? sku.notice || "" : "")}</textarea>
         </div>
         <div class="field">
           <label for="fSkuPrice">售价（元）</label>
@@ -769,6 +788,8 @@
             id: sku ? sku.id : "",
             title: $("fSkuTitle").value.trim(),
             subtitle: $("fSkuSub").value.trim(),
+            detail: $("fSkuDetail").value.trim(),
+            notice: $("fSkuNotice").value.trim(),
             price: parseFloat($("fSkuPrice").value),
             badge: "",
           },

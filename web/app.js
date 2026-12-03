@@ -32,6 +32,7 @@
      -------------------------------------------------------------------------- */
   const STORAGE = {
     GATE: "va_gate_cn_v6",
+    RESTOCK: "va_restock_v1",
     LAST_ORDER: "va_last_order",
     ORDER_KEY: (no) => `va_order_${no}`,
   };
@@ -135,7 +136,7 @@
         if (state.current !== STOCK_IDX || isOverlayOpen()) return;
         qx(e.clientX);
         qy(e.clientY);
-        const hot = e.target.closest(".card:not([disabled]), .filter-btn, .topbar button");
+        const hot = e.target.closest(".card, .filter-btn, .topbar button");
         siteCursor.classList.toggle("is-hot", !!hot);
       },
       { passive: true }
@@ -1268,7 +1269,7 @@
 
   function renderBadge(sku, soldOut, stock) {
     if (soldOut) return '<span class="card__badge card__badge--out">已售罄</span>';
-    const tags = [`<span class="card__badge card__badge--in">有货 · 余 ${stock} 件</span>`];
+    const tags = [`<span class="card__badge card__badge--in">余 ${stock} 件</span>`];
     if (sku.badge) {
       const mapped = BADGE_MAP[String(sku.badge).toUpperCase()];
       if (mapped) {
@@ -1280,13 +1281,30 @@
     return `<div class="card__badges">${tags.join("")}</div>`;
   }
 
+  function getRestockedSet() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(STORAGE.RESTOCK) || "[]");
+      return new Set(Array.isArray(raw) ? raw : []);
+    } catch {
+      return new Set();
+    }
+  }
+
+  function saveRestockedSet(set) {
+    try {
+      localStorage.setItem(STORAGE.RESTOCK, JSON.stringify([...set]));
+    } catch {}
+  }
+
   function cardHTML(sku, idx) {
     const stock = Number(sku.stock || 0);
     const soldOut = stock <= 0;
+    const restocked = soldOut && getRestockedSet().has(sku.id);
     const seq = String(idx + 1).padStart(2, "0");
+    const cls = ["card", soldOut ? "card--soldout" : "", restocked ? "card--restocked" : ""].filter(Boolean).join(" ");
 
     return `
-      <button class="card" type="button" data-sku="${escapeHTML(sku.id)}" data-stock="${stock}" ${soldOut ? "disabled" : ""}>
+      <button class="${cls}" type="button" data-sku="${escapeHTML(sku.id)}" data-stock="${stock}">
         <div class="card__top">
           <span>#${seq} · ${escapeHTML(String(sku.id).toUpperCase())}</span>
           ${renderBadge(sku, soldOut, stock)}
@@ -1299,7 +1317,11 @@
             <span>元</span>
           </div>
           <div class="card__meta-right">
-            ${soldOut ? '<span class="card__stock">暂无库存</span>' : '<span class="card__go">立即下单 →</span>'}
+            ${
+              soldOut
+                ? `<span class="card__restock">${restocked ? "已提醒补货 ✓" : "暂无库存 · 提醒补货"}</span>`
+                : '<span class="card__go">立即下单 →</span>'
+            }
           </div>
         </div>
       </button>
@@ -1370,17 +1392,102 @@
     });
   });
 
-  grid?.addEventListener("click", (e) => {
-    const card = e.target.closest(".card");
-    if (!card || card.disabled) return;
-    const skuId = card.dataset.sku;
-    if (!state.accepted) {
-      state.pendingSku = skuId;
-      openGate();
-      toast("请先输入「后果自负」确认条款");
+  async function requestRestock(skuId, card, triggerBtn = null) {
+    const set = getRestockedSet();
+    if (set.has(skuId)) {
+      toast("已提交过补货提醒");
       return;
     }
-    createOrder(skuId);
+    if (card && card.dataset.restocking === "1") return;
+    if (card) card.dataset.restocking = "1";
+    if (triggerBtn) triggerBtn.disabled = true;
+    try {
+      const res = await fetch(`/api/skus/${encodeURIComponent(skuId)}/restock`, { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast(data.detail || "提交失败，请稍后再试");
+        if (triggerBtn) triggerBtn.disabled = false;
+        return;
+      }
+      if (data.already_in_stock) {
+        toast("该商品已有现货，正在刷新库存");
+        closeModal();
+        loadSkus();
+        return;
+      }
+      set.add(skuId);
+      saveRestockedSet(set);
+      if (card) {
+        card.classList.add("card--restocked");
+        const label = $(".card__restock", card);
+        if (label) label.textContent = "已提醒补货 ✓";
+      }
+      if (triggerBtn) {
+        triggerBtn.textContent = "已提醒补货 ✓";
+        triggerBtn.disabled = true;
+      }
+      toast(data.already_requested ? "已收到你的补货提醒" : "已收到补货提醒，补货后上架");
+    } catch {
+      toast("网络异常，请稍后再试");
+      if (triggerBtn) triggerBtn.disabled = false;
+    } finally {
+      if (card) delete card.dataset.restocking;
+    }
+  }
+
+  function openSkuDetail(skuId, card) {
+    const sku = state.skus.find((s) => s.id === skuId);
+    if (!sku) return toast("商品信息异常，请刷新重试");
+
+    const stock = Number(sku.stock || 0);
+    const soldOut = stock <= 0;
+    const restocked = soldOut && getRestockedSet().has(sku.id);
+
+    openModal();
+    panelHead.textContent = `${String(sku.id).toUpperCase()} · ${soldOut ? "已售罄" : `余 ${stock} 件`}`;
+    panelTitle.textContent = sku.title;
+
+    const descText = (sku.desc || "").trim();
+    const detailText = (sku.detail || "").trim();
+    const noticeText = (sku.notice || "").trim();
+
+    panelBody.innerHTML = `
+      <div class="sku-detail-meta">
+        <div class="sku-detail-price"><strong>¥${formatPriceShort(sku.price)}</strong><span>${soldOut ? "当前无货" : `现货余 ${stock} 件`}</span></div>
+      </div>
+      ${descText ? `<p class="sku-detail-sub">${escapeHTML(descText)}</p>` : ""}
+      ${
+        detailText
+          ? `<div class="sku-detail-sec"><div class="sku-detail-label">详细说明</div><div class="sku-detail-text">${escapeHTML(detailText)}</div></div>`
+          : ""
+      }
+      ${
+        noticeText
+          ? `<div class="sku-notice"><div class="sku-notice__title">注意事项</div><div class="sku-notice__body">${escapeHTML(noticeText)}</div></div>`
+          : ""
+      }
+      <div class="btn-row" style="margin-top:20px">
+        ${
+          soldOut
+            ? `<button class="btn-solid" type="button" id="detailRestockBtn" ${restocked ? "disabled" : ""}>${restocked ? "已提醒补货 ✓" : "提醒补货"}</button>`
+            : `<button class="btn-solid" type="button" id="detailBuyBtn">立即下单（¥${formatPriceShort(sku.price)}）→</button>`
+        }
+        <button class="btn-ghost" type="button" id="detailCloseBtn">关闭</button>
+      </div>
+    `;
+
+    $("#detailCloseBtn")?.addEventListener("click", closeModal);
+    $("#detailBuyBtn")?.addEventListener("click", () => createOrder(sku.id));
+    $("#detailRestockBtn")?.addEventListener("click", (ev) => {
+      requestRestock(sku.id, card, ev.currentTarget);
+    });
+  }
+
+  grid?.addEventListener("click", (e) => {
+    const card = e.target.closest(".card");
+    if (!card) return;
+    const skuId = card.dataset.sku;
+    openSkuDetail(skuId, card);
   });
 
   /* --------------------------------------------------------------------------
