@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#080807">
+  <title>BlameThem.shop — 买了 · 发了 · 概不负责</title>
+  <meta name="description" content="BlameThem.shop。虚拟账号自动发货。三无个人卖家。无售后、无退款、不承担任何法律责任。">
+  <meta name="robots" content="index,follow">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&family=JetBrains+Mono:wght@400;500;700;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body class="is-locked">
+
+  <!-- 顶部极细页码进度线 -->
+  <div class="progress" id="progress" aria-hidden="true"></div>
+
+  <!-- 现货清单页（第 4 页）专属反色方框 -->
+  <div class="site-cursor" id="siteCursor" aria-hidden="true"></div>
+
+  <!-- ======================================================================
+       强制进场闸门（未确认前全屏封锁）
+       ====================================================================== -->
+  <div class="gate" id="gate" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
+    <div class="gate__shell">
+      <div class="gate__col gate__col--left">
+        <div>
+          <div class="eyebrow eyebrow--red">
+            <span class="pulse-dot"></span>
+            <span>BlameThem.shop · 进入前确认</span>
+          </div>
+          <h2 class="gate__title" id="gateTitle">
+            <span class="gate__row">先看清。</span>
+            <span class="gate__row">再掏钱。</span>
+            <span class="gate__row is-red">否则别买。</span>
+          </h2>
+        </div>
+        <p class="gate__lead">
+          本店为<strong>三无个人无良卖家</strong>：无营业执照、无对公账户、无客服团队。付款即视为你彻底接受以下全部条款。
+        </p>
+      </div>
+
+      <div class="gate__col gate__col--right">
+        <ol class="gate__rules">
+          <li>
+            <span class="num">01</span>
+            <p><strong>全套凭据一次性发出</strong>：账号、密码、绑定邮箱、辅助邮箱、密保全部交付，发出即完成交割。</p>
+          </li>
+          <li>
+            <span class="num">02</span>
+            <p><strong>绝无售后</strong>：不加好友、不进群、不答疑、不解封、不协助找回、不教你怎么用。</p>
+          </li>
+          <li>
+            <span class="num">03</span>
+            <p><strong>绝不退款</strong>：任何理由概不退换。买错、买重、登不上、被封、被原号主找回，均不退。</p>
+          </li>
+          <li>
+            <span class="num">04</span>
+            <p><strong>后果 100% 自负</strong>：使用账号产生的一切封禁、损失与法律纠纷，卖家不承担任何责任。</p>
+          </li>
+        </ol>
+
+        <form class="gate__form" id="gateForm" autocomplete="off">
+          <label class="gate__label" for="gateInput">
+            在下方输入 <code>后果自负</code> 解锁下单权限
+          </label>
+          <div class="gate__input-row">
+            <input
+              id="gateInput"
+              type="text"
+              placeholder="请输入：后果自负"
+              autocomplete="off"
+              spellcheck="false"
+            >
+            <button class="btn-solid" type="submit">
+              <span>我认命，进入</span>
+              <span class="arrow" aria-hidden="true">→</span>
+            </button>
+          </div>
+          <div class="gate__err" id="gateErr" role="alert"></div>
+        </form>
+
+        <div class="gate__foot">
+          <button class="gate__skip" id="gateSkip" type="button">先随便看看，暂不下单</button>
+          <span class="mono-dim">仅浏览模式无法下单</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       顶部导航栏（极简无框通透三段式）
+       ====================================================================== -->
+  <header class="topbar" id="topbar">
+    <button class="brand" type="button" data-goto="0">
+      <span class="brand__name">BlameThem<em>.shop</em></span>
+    </button>
+
+    <nav class="nav-dock" aria-label="页面导航">
+      <button type="button" data-goto="0" data-nav="hero" class="is-active">首屏</button>
+      <button type="button" data-goto="1" data-nav="manifesto">宣言</button>
+      <button type="button" data-goto="2" data-nav="terms">条款</button>
+      <button type="button" data-goto="3" data-nav="stock">现货</button>
+      <button type="button" data-goto="4" data-nav="finale">终章</button>
+    </nav>
+
+    <div class="topbar__right" aria-hidden="true"></div>
+  </header>
+
+  <!-- 右侧极简页码指示器（5 页） -->
+  <aside class="pager" id="pager" aria-label="翻页指示器">
+    <div class="pager__count"><span id="pagerCur">01</span><em>/</em>05</div>
+    <div class="pager__dots">
+      <button type="button" data-goto="0" class="is-active" aria-label="第 1 页：首屏"></button>
+      <button type="button" data-goto="1" aria-label="第 2 页：免责宣言"></button>
+      <button type="button" data-goto="2" aria-label="第 3 页：交易条款"></button>
+      <button type="button" data-goto="3" aria-label="第 4 页：现货清单"></button>
+      <button type="button" data-goto="4" aria-label="第 5 页：交易终止"></button>
+    </div>
+  </aside>
+
+  <!-- ======================================================================
+       5 页整屏舞台（原 2/3/4 合并为第 2 页横向画廊滑动）
+       ====================================================================== -->
+  <main class="deck" id="deck">
+
+    <!-- ==================== 第 1 页：首屏（保留 Dither，大留白偏上巨字 + 右下唯一收束） ==================== -->
+    <section class="slide slide--hero is-current" data-slide="0" data-group="hero" id="hero">
+      <canvas class="fx-canvas js-gl" data-shader="dither" data-slide-idx="0" aria-hidden="true"></canvas>
+
+      <div class="slide__body hero__editorial">
+        <div class="hero__stage">
+          <h1 class="hero__headline" id="heroMega" aria-label="买了，发了，概不负责。">
+            <span class="hero__lead-line js-split-hero">买了，发了，</span>
+            <span class="hero__giant-wrap">
+              <span class="hero__giant-line js-split-hero">概不负责。</span>
+              <span class="hero__underline" aria-hidden="true"></span>
+            </span>
+          </h1>
+        </div>
+
+        <div class="hero__corner">
+          <p class="hero__warn">三无个人卖家 · 无执照 · 无客服</p>
+          <div class="hero__scroll">
+            <span class="hero__scroll-hint">向下滑动阅读免责宣言</span>
+            <span class="hero__scroll-bar" aria-hidden="true"></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 第 2 页：免责宣言（纯白实心巨碑分裂 + 左-右-左先锋反色巨字物理滚动 + 长虹百叶背景） ==================== -->
+    <section class="slide slide--scroll slide--manifesto" data-slide="1" data-group="manifesto">
+      <canvas class="fx-canvas" data-bg="blinds" data-slide-idx="1" aria-hidden="true"></canvas>
+
+      <div class="slide__scroll" id="mfsScroller">
+        <div class="mfs__stage">
+          <div class="mfs__sticky">
+            <h2 class="mfs__giant" id="mfsGiant" aria-label="免责宣言">
+              <span class="mfs__giant-row" id="mfsRow1">免责</span>
+              <span class="mfs__giant-row" id="mfsRow2">宣言</span>
+            </h2>
+          </div>
+
+          <ol class="mfs__grid">
+            <!-- 01：左 -->
+            <li class="mfs__item mfs__item--left" data-drift="-38" data-bg-drift="-115">
+              <div class="mfs-entry">
+                <span class="mfs-entry__ghost" aria-hidden="true">0%</span>
+                <div class="mfs-entry__content">
+                  <span class="mfs-entry__num">01 / NO REFUNDS</span>
+                  <h3 class="mfs-entry__word">绝不退款</h3>
+                  <span class="mfs-entry__rule" aria-hidden="true"></span>
+                  <p class="mfs-entry__line">付款即终结，一经发出概不退换。</p>
+                </div>
+              </div>
+            </li>
+
+            <!-- 02：右 -->
+            <li class="mfs__item mfs__item--right" data-drift="-48" data-bg-drift="-130">
+              <div class="mfs-entry">
+                <span class="mfs-entry__ghost" aria-hidden="true">0</span>
+                <div class="mfs-entry__content">
+                  <span class="mfs-entry__num">NO SUPPORT / 02</span>
+                  <h3 class="mfs-entry__word">绝无售后</h3>
+                  <span class="mfs-entry__rule" aria-hidden="true"></span>
+                  <p class="mfs-entry__line">不加好友、不答疑、不解封、永不回复。</p>
+                </div>
+              </div>
+            </li>
+
+            <!-- 03：左 -->
+            <li class="mfs__item mfs__item--left" data-drift="-40" data-bg-drift="-120">
+              <div class="mfs-entry">
+                <span class="mfs-entry__ghost" aria-hidden="true">100%</span>
+                <div class="mfs-entry__content">
+                  <span class="mfs-entry__num">03 / YOUR OWN RISK</span>
+                  <h3 class="mfs-entry__word">后果自负</h3>
+                  <span class="mfs-entry__rule" aria-hidden="true"></span>
+                  <p class="mfs-entry__line">三无个人零担保，一切后果买家自行承担。</p>
+                </div>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 第 3 页：交易条款 ==================== -->
+    <section class="slide slide--scroll slide--terms" data-slide="2" data-group="terms">
+      <canvas class="fx-canvas js-gl" data-shader="microslats" data-slide-idx="2" aria-hidden="true"></canvas>
+      <div class="slide__scroll">
+        <div class="terms__wrap">
+          <div class="terms__layout">
+            <aside class="terms__aside js-slide-fade">
+              <div class="eyebrow eyebrow--red">03 / 交易前必读</div>
+              <h2 class="section-title">交易条款</h2>
+              <div class="terms__big-num" aria-hidden="true">
+                <span id="termsBigNum">01</span>
+                <small>/ 08</small>
+              </div>
+              <p class="terms__intro">
+                以下 8 条没有商量余地。<br>
+                <strong>看不完别买，买了别闹。</strong>
+              </p>
+              <div class="terms__stamp js-stamp-slam">
+                <span>一经付款</span>
+                <strong>视同全部接受</strong>
+              </div>
+            </aside>
+
+            <ol class="terms__list" id="termsList">
+              <li class="js-term-row is-active" data-term="01"><div class="terms__hl" id="termsHighlight" aria-hidden="true"></div><span class="terms__num">01</span><p>本页所有商品均为<em>虚拟账号数据</em>，非实物、非服务，不适用七天无理由退换。</p></li>
+              <li class="js-term-row" data-term="02"><span class="terms__num">02</span><p>下单付款后系统<em>全自动发货</em>，账号、密码、绑定邮箱、辅助邮箱一次性完整交付。</p></li>
+              <li class="js-term-row" data-term="03"><span class="terms__num">03</span><p>发货信息<em>全站仅展示一次</em>，关闭页面即永久封存。未当场截图或保存导致的丢失，不补发、不查询。</p></li>
+              <li class="js-term-row" data-term="04"><span class="terms__num">04</span><p>二手/老号客观存在<em>被原持有人找回或平台风控</em>的风险，这是本类商品的固有属性，不构成退款理由。</p></li>
+              <li class="js-term-row" data-term="05"><span class="terms__num">05</span><p>购买后如何使用账号、是否违反任何平台服务条款或法律法规，一切后果<em>全部由买家自行承担</em>。</p></li>
+              <li class="js-term-row" data-term="06"><span class="terms__num">06</span><p>本店为<em>个人三无卖家</em>，无营业执照、无发票、无任何担保，不提供任何形式的售后服务。</p></li>
+              <li class="js-term-row" data-term="07"><span class="terms__num">07</span><p>付款即表明你<em>已完整阅读并认可</em>本页全部声明，自愿承担一切风险，放弃一切追索。</p></li>
+              <li class="js-term-row" data-term="08"><span class="terms__num">08</span><p>链上转账金额<em>必须精确到小数点后两位</em>，多转、少转或选错网络均视为未支付。</p></li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 第 4 页：现货清单 ==================== -->
+    <section class="slide slide--scroll slide--stock" data-slide="3" data-group="stock">
+      <canvas class="fx-canvas js-gl" data-shader="gridvault" data-slide-idx="3" aria-hidden="true"></canvas>
+      <div class="edge-hint edge-hint--top" id="edgeHintTop">已到顶部 · 停顿后再向上滑一次返回条款 ↑</div>
+      <div class="slide__scroll" id="stockScroller">
+        <div class="stock__wrap">
+          <div class="section-head js-slide-fade">
+            <div class="section-head__left">
+              <div class="eyebrow">04 / USDT-TRC20 链上自动发货</div>
+              <h2 class="section-title">现货清单</h2>
+            </div>
+
+            <div class="section-head__right">
+              <div class="filter-bar" role="tablist" aria-label="库存筛选">
+                <button class="filter-btn is-active" type="button" data-filter="all" role="tab" aria-selected="true">全部</button>
+                <button class="filter-btn" type="button" data-filter="available" role="tab" aria-selected="false">仅有货</button>
+              </div>
+              <div class="stock-summary" id="stockCount">正在加载库存…</div>
+            </div>
+          </div>
+
+          <div class="stock-grid" id="grid" aria-busy="true"></div>
+        </div>
+      </div>
+      <div class="edge-hint edge-hint--bottom" id="edgeHintBottom">已到底部 · 停顿后再向下滑一次进入终章 ↓</div>
+    </section>
+
+    <!-- ==================== 第 5 页：独立终章（全居中 · 超密大号纯白 × 墙） ==================== -->
+    <section class="slide slide--finale" data-slide="4" data-group="finale">
+      <canvas class="fx-canvas" id="finaleMatrix" aria-hidden="true"></canvas>
+      <div class="finale__veil" aria-hidden="true"></div>
+
+      <div class="slide__body finale__editorial">
+        <div class="finale__giant" id="finaleGiant">
+          <span class="foot__text js-split-foot">交易终止。</span>
+        </div>
+
+        <button class="btn-solid finale__back js-slide-fade" type="button" data-goto="0">返回首页 ↑</button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ======================================================================
+       下单 / 链上支付 / 一次性发货弹窗
+       ====================================================================== -->
+  <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="panelTitle">
+    <div class="panel">
+      <div class="panel__top">
+        <div class="eyebrow eyebrow--red" id="panelHead">正在创建订单</div>
+        <button class="panel__close" id="panelClose" type="button" aria-label="关闭窗口">关闭 ×</button>
+      </div>
+      <h3 class="panel__title" id="panelTitle">加载中…</h3>
+      <div id="panelBody"></div>
+    </div>
+  </div>
+
+  <!-- 底部浮现提示 -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- 本地 GSAP 3.15 全套动效引擎 + WebGL 着色器引擎 -->
+  <script src="./vendor/gsap.min.js"></script>
+  <script src="./vendor/CustomEase.min.js"></script>
+  <script src="./vendor/SplitText.min.js"></script>
+  <script src="./vendor/Flip.min.js"></script>
+  <script src="./shaders.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
