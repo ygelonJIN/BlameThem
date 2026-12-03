@@ -655,19 +655,10 @@
       return;
     }
 
-    // 第 3 页（idx=2）：交易条款（红印章砸落 + 8 条列表阶梯滑入）
+    // 第 3 页（idx=2）：交易条款（左侧淡入 + 8 条列表阶梯滑入）
     if (idx === TERMS_IDX) {
       const tl = gsap.timeline({ defaults: { ease: easeName } });
       tl.fromTo($$(".js-slide-fade", slide), { y: 22, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5 }, 0.08);
-      const stamp = $(".js-stamp-slam", slide);
-      if (stamp) {
-        tl.fromTo(
-          stamp,
-          { scale: 1.48, rotation: -7, opacity: 0 },
-          { scale: 1, rotation: 0, opacity: 1, duration: 0.55, ease: "back.out(1.7)" },
-          0.2
-        );
-      }
       tl.fromTo(
         $$(".js-term-row", slide),
         { x: 28, opacity: 0 },

@@ -1069,48 +1069,50 @@ button, input { font-family: inherit; color: inherit; }
   display: grid;
   grid-template-columns: minmax(220px, 0.7fr) minmax(0, 1.5fr);
   gap: clamp(2rem, 5vw, 5.5rem);
-  align-items: start;
+  align-items: center;
+}
+
+.terms__aside .eyebrow {
+  font-size: 0.7rem;
+  letter-spacing: 0.18em;
+}
+
+.terms__aside .section-title {
+  margin-top: 0.45rem;
+  font-size: clamp(2.6rem, 5vw, 4.5rem);
 }
 
 .terms__big-num {
-  margin: 1.2rem 0 0.6rem;
+  margin: 1.5rem 0 0.9rem;
   display: inline-flex;
   align-items: baseline;
-  gap: 0.55rem;
+  gap: 0.65rem;
   font-family: var(--f-mono);
-  line-height: 1;
+  line-height: 0.92;
 }
 
 .terms__big-num span {
   display: inline-block;
-  font-size: clamp(3.4rem, 6.8vw, 6.2rem);
+  font-size: clamp(5.4rem, 11vw, 9.6rem);
   font-weight: 700;
-  letter-spacing: -0.05em;
+  letter-spacing: -0.06em;
   color: var(--red);
   will-change: transform, opacity;
 }
 
 .terms__big-num small {
-  font-size: 1rem;
+  font-size: 0.95rem;
   color: var(--dim);
-  letter-spacing: 0.1em;
+  letter-spacing: 0.12em;
 }
 
-.terms__intro { margin: 0.8rem 0 1.6rem; color: var(--dim); font-size: 0.96rem; line-height: 1.75; }
-.terms__intro strong { color: var(--paper); }
-
-.terms__stamp {
-  display: inline-flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  padding: 0.9rem 1.25rem;
-  border: 1px solid var(--red);
-  background: rgba(255, 38, 0, 0.08);
-  will-change: transform;
+.terms__intro {
+  margin: 0.6rem 0 0;
+  color: var(--dim);
+  font-size: 0.84rem;
+  line-height: 1.6;
+  letter-spacing: 0.04em;
 }
-
-.terms__stamp span { font-family: var(--f-mono); font-size: 0.7rem; color: var(--red); letter-spacing: 0.14em; }
-.terms__stamp strong { font-size: 1.05rem; font-weight: 900; white-space: nowrap; }
 
 .terms__list {
   list-style: none;
