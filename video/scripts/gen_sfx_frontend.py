@@ -143,19 +143,23 @@ def build_tour() -> None:
 
 
 def build_guide() -> None:
-    tr = Track(16.5, seed=402)
+    tr = Track(22.0, seed=402)
     tr.drone(base_hz=49.0, bpm=118.0)
-    # 0.85s open guide modal
-    tr.whoosh(0.80, dur=0.35, amp=0.55)
-    tr.sub_impact(0.90, amp=0.72, decay=0.40)
-    # 6.1s Tab 02 (必守红线)
-    tr.key_click(6.10, amp=0.55, pitch=0.95)
-    tr.whoosh(6.12, dur=0.32, amp=0.50)
-    tr.sub_impact(6.18, amp=0.82, decay=0.45)
-    # 11.0s Tab 03 (7天后加固)
-    tr.key_click(11.00, amp=0.55, pitch=1.08)
-    tr.whoosh(11.02, dur=0.32, amp=0.50)
-    tr.sub_impact(11.08, amp=0.82, decay=0.50)
+    # 0.75s open guide modal
+    tr.whoosh(0.72, dur=0.35, amp=0.55)
+    tr.sub_impact(0.80, amp=0.72, decay=0.40)
+    # 6.55s Tab 02 (年龄认证)
+    tr.key_click(6.55, amp=0.55, pitch=0.95)
+    tr.whoosh(6.57, dur=0.32, amp=0.50)
+    tr.sub_impact(6.62, amp=0.82, decay=0.45)
+    # 11.60s Tab 03 (必守红线)
+    tr.key_click(11.60, amp=0.55, pitch=1.02)
+    tr.whoosh(11.62, dur=0.32, amp=0.50)
+    tr.sub_impact(11.68, amp=0.82, decay=0.45)
+    # 16.75s Tab 04 (7天后加固)
+    tr.key_click(16.75, amp=0.55, pitch=1.10)
+    tr.whoosh(16.77, dur=0.32, amp=0.50)
+    tr.sub_impact(16.82, amp=0.82, decay=0.50)
     tr.save("sfx-guide.wav")
 
 

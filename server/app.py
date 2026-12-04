@@ -348,7 +348,8 @@ CREATE TABLE IF NOT EXISTS stock (
   status     TEXT NOT NULL DEFAULT 'available',   -- available / locked / sold
   order_no   TEXT,
   locked_at  INTEGER,
-  sold_at    INTEGER
+  sold_at    INTEGER,
+  sold_price INTEGER                   -- 实际成交/出货单价（分，可空，旧数据按商品生效价回退）
 );
 CREATE INDEX IF NOT EXISTS idx_stock_pick ON stock(sku, status, id);
 
@@ -453,6 +454,15 @@ CREATE TABLE IF NOT EXISTS restock_requests (
   UNIQUE(sku_id, visitor_hash)
 );
 CREATE INDEX IF NOT EXISTS idx_restock_sku ON restock_requests(sku_id);
+
+CREATE TABLE IF NOT EXISTS purchase_costs (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  amount     INTEGER NOT NULL,         -- 进货成本（分）
+  note       TEXT NOT NULL DEFAULT '',
+  cost_date  TEXT NOT NULL,            -- YYYY-MM-DD
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_costs_date ON purchase_costs(cost_date DESC, id DESC);
 """
 
 
@@ -542,6 +552,9 @@ def migrate() -> None:
         ):
             if col not in sku_cols:
                 c.execute(f"ALTER TABLE sku ADD COLUMN {col} {ty}")
+        stock_cols = {r["name"] for r in c.execute("PRAGMA table_info(stock)")}
+        if "sold_price" not in stock_cols:
+            c.execute("ALTER TABLE stock ADD COLUMN sold_price INTEGER")
         c.execute("CREATE INDEX IF NOT EXISTS idx_orders_uid ON orders(user_id, created_at DESC)")
         c.execute("DROP TABLE IF EXISTS addresses")
         c.commit()
@@ -1490,7 +1503,19 @@ class StockManualDispatchIn(BaseModel):
     sku: str = ""
     qty: int = 0
     ids: list[int] = []
+    unit_price: float | None = None
     note: str = ""
+
+
+class StockBatchRestoreIn(BaseModel):
+    ids: list[int] = []
+    batch_no: str = ""
+
+
+class PurchaseCostIn(BaseModel):
+    amount: float
+    note: str = ""
+    cost_date: str = ""
 
 
 class CardApproveIn(BaseModel):
@@ -1595,14 +1620,37 @@ def admin_change_password(body: ChangePasswordIn, resp: Response, _: None = Depe
 # 概览
 # ---------------------------------------------------------------------------
 
+MANUAL_PRICE_SQL = """COALESCE(
+    k.sold_price,
+    CASE
+        WHEN s.promo_price IS NOT NULL
+             AND s.promo_price > 0
+             AND s.promo_price < s.price
+             AND (s.promo_ends_at IS NULL OR s.promo_ends_at > COALESCE(k.sold_at, 0))
+        THEN s.promo_price
+        ELSE COALESCE(s.price, 0)
+    END
+)"""
+
+
 @app.get("/api/admin/overview")
 def admin_overview(_: None = Depends(admin_guard)):
     now = int(time.time())
     lt = time.localtime(now)
     today_start = int(time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1)))
     week_start = today_start - 6 * 86400
+    today_str = time.strftime("%Y-%m-%d", lt)
+    week_str = time.strftime("%Y-%m-%d", time.localtime(week_start))
 
-    stock = {r["status"]: r["n"] for r in q("SELECT status, COUNT(*) n FROM stock GROUP BY status")}
+    stock_row = q1(
+        """SELECT
+              SUM(CASE WHEN status='available' THEN 1 ELSE 0 END) AS available,
+              SUM(CASE WHEN status='locked' THEN 1 ELSE 0 END) AS locked,
+              SUM(CASE WHEN status='sold' THEN 1 ELSE 0 END) AS sold,
+              SUM(CASE WHEN status='sold' AND COALESCE(order_no,'') LIKE 'MANUAL%' THEN 1 ELSE 0 END) AS sold_manual,
+              SUM(CASE WHEN status='sold' AND COALESCE(order_no,'') NOT LIKE 'MANUAL%' THEN 1 ELSE 0 END) AS sold_auto
+           FROM stock"""
+    )
     cards = {r["status"]: r["n"] for r in q("SELECT status, COUNT(*) n FROM card_submissions GROUP BY status")}
 
     topup_total = q1("SELECT COALESCE(SUM(real_face),0) s, COUNT(*) n FROM card_submissions WHERE status='verified'")
@@ -1625,13 +1673,55 @@ def admin_overview(_: None = Depends(admin_guard)):
         (week_start,),
     )
 
+    manual_total = q1(
+        f"""SELECT COUNT(*) n, COUNT(DISTINCT k.order_no) b, COALESCE(SUM({MANUAL_PRICE_SQL}), 0) est
+           FROM stock k LEFT JOIN sku s ON s.id=k.sku
+           WHERE k.status='sold' AND COALESCE(k.order_no,'') LIKE 'MANUAL%'"""
+    )
+    manual_today = q1(
+        f"""SELECT COUNT(*) n, COUNT(DISTINCT k.order_no) b, COALESCE(SUM({MANUAL_PRICE_SQL}), 0) est
+           FROM stock k LEFT JOIN sku s ON s.id=k.sku
+           WHERE k.status='sold' AND COALESCE(k.order_no,'') LIKE 'MANUAL%' AND COALESCE(k.sold_at, 0) >= ?""",
+        (today_start,),
+    )
+    manual_week = q1(
+        f"""SELECT COUNT(*) n, COUNT(DISTINCT k.order_no) b, COALESCE(SUM({MANUAL_PRICE_SQL}), 0) est
+           FROM stock k LEFT JOIN sku s ON s.id=k.sku
+           WHERE k.status='sold' AND COALESCE(k.order_no,'') LIKE 'MANUAL%' AND COALESCE(k.sold_at, 0) >= ?""",
+        (week_start,),
+    )
+    recent_manual_rows = q(
+        f"""SELECT k.order_no AS batch_no, k.sku, COALESCE(s.title, k.sku) AS sku_title,
+                  COUNT(*) AS qty, COALESCE(SUM({MANUAL_PRICE_SQL}), 0) AS est,
+                  MAX(k.sold_at) AS sold_at
+           FROM stock k LEFT JOIN sku s ON s.id=k.sku
+           WHERE k.status='sold' AND COALESCE(k.order_no,'') LIKE 'MANUAL%'
+           GROUP BY k.order_no, k.sku
+           ORDER BY sold_at DESC LIMIT 8"""
+    )
+
+    cost_total = q1("SELECT COALESCE(SUM(amount), 0) s, COUNT(*) n FROM purchase_costs")
+    cost_today = q1("SELECT COALESCE(SUM(amount), 0) s, COUNT(*) n FROM purchase_costs WHERE cost_date = ?", (today_str,))
+    cost_week = q1("SELECT COALESCE(SUM(amount), 0) s, COUNT(*) n FROM purchase_costs WHERE cost_date >= ?", (week_str,))
+    recent_cost_rows = q(
+        "SELECT id, amount, note, cost_date, created_at FROM purchase_costs ORDER BY cost_date DESC, id DESC LIMIT 12"
+    )
+
     users_row = q1("SELECT COUNT(*) n, COALESCE(SUM(balance),0) b FROM users")
     restock_row = q1("SELECT COUNT(*) n, COUNT(DISTINCT sku_id) s FROM restock_requests")
 
+    total_sales_total_cents = rev_total["s"] + manual_total["est"]
+    total_sales_today_cents = rev_today["s"] + manual_today["est"]
+    total_sales_week_cents = rev_week["s"] + manual_week["est"]
+
     return {
+        "today_date": today_str,
         "stock": {
-            "available": stock.get("available", 0),
-            "sold": stock.get("sold", 0),
+            "available": (stock_row["available"] or 0) if stock_row else 0,
+            "locked": (stock_row["locked"] or 0) if stock_row else 0,
+            "sold": (stock_row["sold"] or 0) if stock_row else 0,
+            "sold_manual": (stock_row["sold_manual"] or 0) if stock_row else 0,
+            "sold_auto": (stock_row["sold_auto"] or 0) if stock_row else 0,
         },
         "cards": {
             "pending": cards.get("pending", 0),
@@ -1655,6 +1745,59 @@ def admin_overview(_: None = Depends(admin_guard)):
             "week": rev_week["s"] / 100,
             "week_count": rev_week["n"],
         },
+        "manual_dispatch": {
+            "total_count": manual_total["n"],
+            "total_batches": manual_total["b"],
+            "total_est": manual_total["est"] / 100,
+            "today_count": manual_today["n"],
+            "today_batches": manual_today["b"],
+            "today_est": manual_today["est"] / 100,
+            "week_count": manual_week["n"],
+            "week_batches": manual_week["b"],
+            "week_est": manual_week["est"] / 100,
+        },
+        "total_sales": {
+            "total": total_sales_total_cents / 100,
+            "total_count": rev_total["n"] + manual_total["n"],
+            "today": total_sales_today_cents / 100,
+            "today_count": rev_today["n"] + manual_today["n"],
+            "week": total_sales_week_cents / 100,
+            "week_count": rev_week["n"] + manual_week["n"],
+        },
+        "cost": {
+            "total": cost_total["s"] / 100,
+            "total_count": cost_total["n"],
+            "today": cost_today["s"] / 100,
+            "today_count": cost_today["n"],
+            "week": cost_week["s"] / 100,
+            "week_count": cost_week["n"],
+        },
+        "profit": {
+            "total": (total_sales_total_cents - cost_total["s"]) / 100,
+            "today": (total_sales_today_cents - cost_today["s"]) / 100,
+            "week": (total_sales_week_cents - cost_week["s"]) / 100,
+        },
+        "recent_manual": [
+            {
+                "batch_no": r["batch_no"],
+                "sku": r["sku"],
+                "sku_title": r["sku_title"],
+                "qty": r["qty"],
+                "est": r["est"] / 100,
+                "sold_at": r["sold_at"],
+            }
+            for r in recent_manual_rows
+        ],
+        "recent_costs": [
+            {
+                "id": r["id"],
+                "amount": r["amount"] / 100,
+                "note": r["note"],
+                "cost_date": r["cost_date"],
+                "created_at": r["created_at"],
+            }
+            for r in recent_cost_rows
+        ],
         "users": {
             "count": users_row["n"],
             "total_balance": users_row["b"] / 100,
@@ -1667,6 +1810,34 @@ def admin_overview(_: None = Depends(admin_guard)):
         "recycler_ready": recycler_ready(),
         "dev": DEV,
     }
+
+
+@app.post("/api/admin/costs")
+def admin_cost_add(body: PurchaseCostIn, _: None = Depends(admin_guard)):
+    now = int(time.time())
+    cents = int(round(float(body.amount) * 100))
+    if cents <= 0:
+        raise HTTPException(400, "进货成本必须大于 0")
+    cost_date = (body.cost_date or "").strip() or time.strftime("%Y-%m-%d", time.localtime(now))
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", cost_date):
+        raise HTTPException(400, "日期格式须为 YYYY-MM-DD")
+    note = (body.note or "").strip()[:120]
+    with DB_LOCK, closing(conn()) as c:
+        cur = c.execute(
+            "INSERT INTO purchase_costs(amount, note, cost_date, created_at) VALUES(?,?,?,?)",
+            (cents, note, cost_date, now),
+        )
+        c.commit()
+        new_id = cur.lastrowid
+    return {"ok": True, "id": new_id}
+
+
+@app.delete("/api/admin/costs/{cost_id}")
+def admin_cost_delete(cost_id: int, _: None = Depends(admin_guard)):
+    n = x("DELETE FROM purchase_costs WHERE id=?", (cost_id,))
+    if not n:
+        raise HTTPException(404, "该成本记录不存在")
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------------------
@@ -1826,6 +1997,8 @@ def admin_skus(_: None = Depends(admin_guard)):
                   (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='available') AS avail,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='locked') AS locked,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='sold') AS sold,
+                  (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='sold' AND COALESCE(k.order_no,'') LIKE 'MANUAL%') AS sold_manual,
+                  (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='sold' AND COALESCE(k.order_no,'') NOT LIKE 'MANUAL%') AS sold_auto,
                   (SELECT COUNT(*) FROM restock_requests r WHERE r.sku_id=s.id) AS restock_count
            FROM sku s ORDER BY s.sort ASC, s.id ASC"""
     )
@@ -1850,6 +2023,8 @@ def admin_skus(_: None = Depends(admin_guard)):
                 "available": r["avail"],
                 "locked": r["locked"],
                 "sold": r["sold"],
+                "sold_manual": r["sold_manual"],
+                "sold_auto": r["sold_auto"],
                 "restock_count": r["restock_count"],
             }
         )
@@ -1959,6 +2134,15 @@ def admin_stock_add_one(body: StockOneIn, _: None = Depends(admin_guard)):
     if not body.payload or not body.payload.strip():
         raise HTTPException(400, "内容不能为空")
     with DB_LOCK, closing(conn()) as c:
+        existing = c.execute("SELECT id, payload FROM stock WHERE sku=? AND status='available'", (sku,)).fetchall()
+        for row in existing:
+            try:
+                if dec(row["payload"], b"stock") == body.payload:
+                    raise HTTPException(409, f"重复入库：该账号原文已在未出货库存中（#{row['id']}）")
+            except HTTPException:
+                raise
+            except Exception:
+                pass
         cur = c.execute("INSERT INTO stock(sku,payload) VALUES(?,?)", (sku, enc(body.payload, b"stock")))
         c.execute("DELETE FROM restock_requests WHERE sku_id=?", (sku,))
         c.commit()
@@ -1972,7 +2156,11 @@ def admin_stock(sku: str = "", status: str = "", limit: int = 200, _: None = Dep
     if sku:
         conds.append("k.sku=?")
         args.append(sku)
-    if status:
+    if status == "sold_manual":
+        conds.append("k.status='sold' AND COALESCE(k.order_no,'') LIKE 'MANUAL%'")
+    elif status == "sold_auto":
+        conds.append("k.status='sold' AND COALESCE(k.order_no,'') NOT LIKE 'MANUAL%'")
+    elif status:
         conds.append("k.status=?")
         args.append(status)
     where = ("WHERE " + " AND ".join(conds)) if conds else ""
@@ -1982,20 +2170,67 @@ def admin_stock(sku: str = "", status: str = "", limit: int = 200, _: None = Dep
             ORDER BY k.id DESC LIMIT ?""",
         tuple(args) + (max(1, min(limit, 500)),),
     )
+
+    counts = None
+    if sku:
+        cr = q1(
+            """SELECT
+                  SUM(CASE WHEN status='available' THEN 1 ELSE 0 END) AS available,
+                  SUM(CASE WHEN status='locked' THEN 1 ELSE 0 END) AS locked,
+                  SUM(CASE WHEN status='sold' AND COALESCE(order_no,'') LIKE 'MANUAL%' THEN 1 ELSE 0 END) AS sold_manual,
+                  SUM(CASE WHEN status='sold' AND COALESCE(order_no,'') NOT LIKE 'MANUAL%' THEN 1 ELSE 0 END) AS sold_auto
+               FROM stock WHERE sku=?""",
+            (sku,),
+        )
+        counts = {
+            "available": (cr["available"] or 0) if cr else 0,
+            "locked": (cr["locked"] or 0) if cr else 0,
+            "sold_manual": (cr["sold_manual"] or 0) if cr else 0,
+            "sold_auto": (cr["sold_auto"] or 0) if cr else 0,
+        }
+
+    def _dispatch_type(r):
+        if r["status"] == "sold":
+            return "manual" if str(r["order_no"] or "").startswith("MANUAL") else "auto"
+        return r["status"]
+
     return {
+        "counts": counts,
         "items": [
             {
                 "id": r["id"],
                 "sku": r["sku"],
                 "sku_title": r["sku_title"] or r["sku"],
                 "status": r["status"],
+                "dispatch_type": _dispatch_type(r),
                 "order_no": r["order_no"],
                 "locked_at": r["locked_at"],
                 "sold_at": r["sold_at"],
             }
             for r in rows
-        ]
+        ],
     }
+
+
+@app.get("/api/admin/stock/batch/{batch_no}")
+def admin_stock_batch_detail(batch_no: str, _: None = Depends(admin_guard)):
+    bn = batch_no.strip()
+    if not bn.startswith("MANUAL"):
+        raise HTTPException(400, "仅支持查询人工出货批次")
+    rows = q(
+        "SELECT id, sku, payload, sold_at FROM stock WHERE status='sold' AND order_no=? ORDER BY id ASC",
+        (bn,),
+    )
+    if not rows:
+        raise HTTPException(404, "该人工出货批次不存在或已全部撤销")
+    items = []
+    for r in rows:
+        try:
+            plain = dec(r["payload"], b"stock")
+        except Exception:
+            plain = "[解密失败：主密钥不匹配]"
+        items.append({"id": r["id"], "sku": r["sku"], "sold_at": r["sold_at"], "payload": plain})
+    return {"ok": True, "batch_no": bn, "count": len(items), "items": items}
 
 
 @app.get("/api/admin/stock/{item_id}")
@@ -2007,10 +2242,16 @@ def admin_stock_detail(item_id: int, _: None = Depends(admin_guard)):
         plain = dec(r["payload"], b"stock")
     except Exception:
         plain = "[解密失败：主密钥不匹配]"
+    dispatch_type = (
+        ("manual" if str(r["order_no"] or "").startswith("MANUAL") else "auto")
+        if r["status"] == "sold"
+        else r["status"]
+    )
     return {
         "id": r["id"],
         "sku": r["sku"],
         "status": r["status"],
+        "dispatch_type": dispatch_type,
         "order_no": r["order_no"],
         "locked_at": r["locked_at"],
         "sold_at": r["sold_at"],
@@ -2032,7 +2273,7 @@ def admin_stock_update(item_id: int, body: StockEditIn, _: None = Depends(admin_
 def admin_stock_manual_dispatch(body: StockManualDispatchIn, _: None = Depends(admin_guard)):
     now = int(time.time())
     batch_no = gen_id("MANUAL")
-    raw_ids = [int(i) for i in (body.ids or []) if int(i) > 0]
+    raw_ids = list(dict.fromkeys(int(i) for i in (body.ids or []) if int(i) > 0))
     sku = (body.sku or "").strip()
     qty = int(body.qty or 0)
 
@@ -2041,6 +2282,12 @@ def admin_stock_manual_dispatch(body: StockManualDispatchIn, _: None = Depends(a
     if qty > 500 or len(raw_ids) > 500:
         raise HTTPException(400, "单次人工出货最多 500 条")
 
+    custom_price_cents: int | None = None
+    if body.unit_price is not None:
+        if body.unit_price < 0:
+            raise HTTPException(400, "单价不能为负数")
+        custom_price_cents = int(round(float(body.unit_price) * 100))
+
     picked: list[dict[str, Any]] = []
     with DB_LOCK, closing(conn()) as c:
         try:
@@ -2048,30 +2295,47 @@ def admin_stock_manual_dispatch(body: StockManualDispatchIn, _: None = Depends(a
             if raw_ids:
                 placeholders = ",".join("?" for _ in raw_ids)
                 rows = c.execute(
-                    f"SELECT id, sku, payload FROM stock WHERE id IN ({placeholders}) AND status='available' ORDER BY id ASC",
+                    f"SELECT id, sku, status, payload FROM stock WHERE id IN ({placeholders}) ORDER BY id ASC",
                     tuple(raw_ids),
                 ).fetchall()
-                if not rows:
+                if len(rows) != len(raw_ids):
                     c.execute("ROLLBACK")
-                    raise HTTPException(409, "勾选的库存中没有可用条目")
+                    raise HTTPException(404, "部分勾选的库存不存在，请刷新后重试")
+                bad_ids = [r["id"] for r in rows if r["status"] != "available"]
+                if bad_ids:
+                    c.execute("ROLLBACK")
+                    sample = "、".join(f"#{i}" for i in bad_ids[:5])
+                    more = f" 等 {len(bad_ids)} 条" if len(bad_ids) > 5 else ""
+                    raise HTTPException(409, f"库存 {sample}{more} 已出货或不可用，无法重复出货")
             else:
                 if not c.execute("SELECT 1 FROM sku WHERE id=?", (sku,)).fetchone():
                     c.execute("ROLLBACK")
                     raise HTTPException(404, "商品不存在")
                 rows = c.execute(
-                    "SELECT id, sku, payload FROM stock WHERE sku=? AND status='available' ORDER BY id ASC LIMIT ?",
+                    "SELECT id, sku, status, payload FROM stock WHERE sku=? AND status='available' ORDER BY id ASC LIMIT ?",
                     (sku, qty),
                 ).fetchall()
                 if len(rows) < qty:
                     c.execute("ROLLBACK")
-                    raise HTTPException(409, f"可用库存不足：当前仅剩 {len(rows)} 条，无法出货 {qty} 条")
+                    raise HTTPException(409, f"未出货库存不足：当前仅剩 {len(rows)} 条，无法出货 {qty} 条")
 
-            sel_ids = [r["id"] for r in rows]
-            ph = ",".join("?" for _ in sel_ids)
-            c.execute(
-                f"UPDATE stock SET status='sold', locked_at=?, sold_at=?, order_no=? WHERE id IN ({ph}) AND status='available'",
-                (now, now, batch_no, *sel_ids),
-            )
+            sku_price_cache: dict[str, int] = {}
+            for r in rows:
+                if custom_price_cents is not None:
+                    u_cents = custom_price_cents
+                else:
+                    sid = r["sku"]
+                    if sid not in sku_price_cache:
+                        srow = c.execute("SELECT price, promo_price, promo_ends_at FROM sku WHERE id=?", (sid,)).fetchone()
+                        sku_price_cache[sid] = resolve_sku_pricing(srow, now)["effective_cents"] if srow else 0
+                    u_cents = sku_price_cache[sid]
+                cur = c.execute(
+                    "UPDATE stock SET status='sold', locked_at=?, sold_at=?, order_no=?, sold_price=? WHERE id=? AND status='available'",
+                    (now, now, batch_no, u_cents, r["id"]),
+                )
+                if cur.rowcount != 1:
+                    c.execute("ROLLBACK")
+                    raise HTTPException(409, "库存状态刚刚发生变化，请刷新后重试")
             c.execute("COMMIT")
             for r in rows:
                 try:
@@ -2092,9 +2356,68 @@ def admin_stock_manual_dispatch(body: StockManualDispatchIn, _: None = Depends(a
         "ok": True,
         "batch_no": batch_no,
         "count": len(picked),
-        "skipped": max(0, len(raw_ids) - len(picked)) if raw_ids else 0,
+        "skipped": 0,
         "items": picked,
     }
+
+
+@app.post("/api/admin/stock/batch-restore")
+def admin_stock_batch_restore(body: StockBatchRestoreIn, _: None = Depends(admin_guard)):
+    batch_no = (body.batch_no or "").strip()
+    raw_ids = list(dict.fromkeys(int(i) for i in (body.ids or []) if int(i) > 0))
+    if not batch_no and not raw_ids:
+        raise HTTPException(400, "请指定要撤销的批号或库存条目")
+
+    with DB_LOCK, closing(conn()) as c:
+        try:
+            c.execute("BEGIN IMMEDIATE")
+            if batch_no:
+                if not batch_no.startswith("MANUAL"):
+                    c.execute("ROLLBACK")
+                    raise HTTPException(409, "仅支持撤销人工出货批次，站内自动出货订单不可退回")
+                rows = c.execute(
+                    "SELECT id FROM stock WHERE status='sold' AND order_no=?",
+                    (batch_no,),
+                ).fetchall()
+                if not rows:
+                    c.execute("ROLLBACK")
+                    raise HTTPException(404, "该批次没有可撤销的人工出货库存")
+                target_ids = [r["id"] for r in rows]
+            else:
+                ph = ",".join("?" for _ in raw_ids)
+                rows = c.execute(
+                    f"SELECT id, status, order_no FROM stock WHERE id IN ({ph})",
+                    tuple(raw_ids),
+                ).fetchall()
+                if not rows:
+                    c.execute("ROLLBACK")
+                    raise HTTPException(404, "未找到对应库存")
+                bad = [
+                    r["id"]
+                    for r in rows
+                    if r["status"] != "sold" or not str(r["order_no"] or "").startswith("MANUAL")
+                ]
+                if bad:
+                    c.execute("ROLLBACK")
+                    raise HTTPException(409, "仅支持撤销人工出货的库存，自动出货订单或未出货条目不可撤销")
+                target_ids = [r["id"] for r in rows]
+
+            ph = ",".join("?" for _ in target_ids)
+            c.execute(
+                f"UPDATE stock SET status='available', order_no=NULL, locked_at=NULL, sold_at=NULL, sold_price=NULL WHERE id IN ({ph})",
+                tuple(target_ids),
+            )
+            c.execute("COMMIT")
+        except HTTPException:
+            raise
+        except Exception as e:
+            try:
+                c.execute("ROLLBACK")
+            except Exception:
+                pass
+            raise HTTPException(500, f"批量撤销失败: {e}")
+
+    return {"ok": True, "restored": len(target_ids), "ids": target_ids}
 
 
 @app.post("/api/admin/stock/{item_id}/restore")
@@ -2105,7 +2428,7 @@ def admin_stock_restore(item_id: int, _: None = Depends(admin_guard)):
     if r["status"] != "sold" or not str(r["order_no"] or "").startswith("MANUAL"):
         raise HTTPException(409, "仅支持退回人工出货的库存，站内真实买家订单不可退回")
     x(
-        "UPDATE stock SET status='available', order_no=NULL, locked_at=NULL, sold_at=NULL WHERE id=?",
+        "UPDATE stock SET status='available', order_no=NULL, locked_at=NULL, sold_at=NULL, sold_price=NULL WHERE id=?",
         (item_id,),
     )
     return {"ok": True, "id": item_id}
@@ -2113,19 +2436,32 @@ def admin_stock_restore(item_id: int, _: None = Depends(admin_guard)):
 
 @app.delete("/api/admin/stock/{item_id}")
 def admin_stock_delete(item_id: int, _: None = Depends(admin_guard)):
-    n = x("DELETE FROM stock WHERE id=? AND status!='locked'", (item_id,))
-    if not n:
-        raise HTTPException(409, "不存在或无法删除")
+    r = q1("SELECT id, status, order_no FROM stock WHERE id=?", (item_id,))
+    if not r:
+        raise HTTPException(404, "库存不存在")
+    if r["status"] == "locked":
+        raise HTTPException(409, "锁定中的库存无法删除")
+    if r["status"] == "sold" and not str(r["order_no"] or "").startswith("MANUAL"):
+        raise HTTPException(409, "站内自动出货的订单库存不可删除，以免买家无法查看卡密")
+    x("DELETE FROM stock WHERE id=?", (item_id,))
     return {"ok": True}
 
 
 @app.post("/api/admin/stock/batch-delete")
 def admin_stock_batch_delete(body: StockBatchDeleteIn, _: None = Depends(admin_guard)):
-    ids = [int(i) for i in body.ids if isinstance(i, int)]
+    ids = list(dict.fromkeys(int(i) for i in body.ids if isinstance(i, int) and int(i) > 0))
     if not ids:
         raise HTTPException(400, "未选择任何库存")
     placeholders = ",".join("?" for _ in ids)
-    deleted = x(f"DELETE FROM stock WHERE id IN ({placeholders}) AND status!='locked'", tuple(ids))
+    rows = q(f"SELECT id, status, order_no FROM stock WHERE id IN ({placeholders})", tuple(ids))
+    protected = [
+        r["id"]
+        for r in rows
+        if r["status"] == "locked" or (r["status"] == "sold" and not str(r["order_no"] or "").startswith("MANUAL"))
+    ]
+    if protected:
+        raise HTTPException(409, "包含锁定中或站内自动出货的订单库存，无法删除")
+    deleted = x(f"DELETE FROM stock WHERE id IN ({placeholders})", tuple(ids))
     return {"ok": True, "deleted": deleted}
 
 
@@ -2242,7 +2578,7 @@ def admin_reset(body: ResetIn, _: None = Depends(admin_guard)):
         raise HTTPException(400, "确认词不对，需要输入 RESET")
     with DB_LOCK, closing(conn()) as c:
         c.execute("BEGIN IMMEDIATE")
-        for t in ("stock", "orders", "sku", "restock_requests", "card_submissions", "wallet_logs", "user_sessions", "users"):
+        for t in ("stock", "orders", "sku", "restock_requests", "card_submissions", "wallet_logs", "user_sessions", "users", "purchase_costs"):
             c.execute(f"DELETE FROM {t}")
         c.execute("COMMIT")
     return {"ok": True, "note": "商品、库存、订单、卡密与用户钱包已清空；购卡链接与后台密码保留"}

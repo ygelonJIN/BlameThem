@@ -550,7 +550,7 @@ async function main() {
     }
 
     // ------------------------------------------------------------------------
-    // 2. Real Frontend Account Usage Guide (16.5s: #guideModal -> account mode)
+    // 2. Real Frontend Account Usage Guide (22.0s: #guideModal -> account mode, 4 tabs)
     // ------------------------------------------------------------------------
     if (mode === "all" || mode === "guide") {
       await recordLive({
@@ -558,7 +558,7 @@ async function main() {
         url: `http://127.0.0.1:${port}/index.html`,
         outMp4: path.join(OUT_DIR, "07_Google账号使用教程_防风控.mp4"),
         sfxWav: path.join(PUB_DIR, "sfx-guide.wav"),
-        durationSec: 16.5,
+        durationSec: 22.0,
         beforeStart: async (evalJS) => {
           await evalJS(`
             try { localStorage.setItem("bt_gate_ok_v1", "1"); } catch {}
@@ -607,40 +607,58 @@ async function main() {
             `);
           };
 
-          // Tab 01: 登录步骤 (1.35s - 6.1s)
+          // Tab 01: 登录步骤 (1.35s - 6.55s)
           await sleep(1000);
-          await smoothScrollGuide(2800);
-          await sleep(3700);
+          await smoothScrollGuide(2600);
+          await sleep(4200);
 
-          // Click "下一步：必守红线 →" at 6.1s
+          // Click "下一步：年龄认证 →" at 6.55s
           await evalJS(`document.getElementById("guideNextBtn")?.click();`);
-          await sleep(850);
+          await sleep(800);
           console.log(
-            "[GUIDE @6.95s]",
+            "[GUIDE @7.35s]",
             await evalJS(`JSON.stringify({
               activeTab: document.querySelector('[data-guide-tabs="account"] .g-tab.is-active')?.dataset.guideTab,
-              activeLabel: document.querySelector('[data-guide-tabs="account"] .g-tab.is-active')?.textContent
+              activeLabel: document.querySelector('[data-guide-tabs="account"] .g-tab.is-active')?.textContent,
+              stageMax: document.getElementById("guideStage").scrollHeight - document.getElementById("guideStage").clientHeight
             })`)
           );
 
-          // Tab 02: 必守红线 (6.1s - 11.0s)
-          await smoothScrollGuide(2800);
-          await sleep(4000);
+          // Tab 02: 年龄认证 (7.35s - 11.60s)
+          await smoothScrollGuide(3200);
+          await sleep(4250);
 
-          // Click "下一步：7天后加固 →" at 11.0s
+          // Click "下一步：必守红线 →" at 11.60s
           await evalJS(`document.getElementById("guideNextBtn")?.click();`);
-          await sleep(850);
+          await sleep(800);
           console.log(
-            "[GUIDE @11.85s]",
+            "[GUIDE @12.40s]",
             await evalJS(`JSON.stringify({
               activeTab: document.querySelector('[data-guide-tabs="account"] .g-tab.is-active')?.dataset.guideTab,
-              activeLabel: document.querySelector('[data-guide-tabs="account"] .g-tab.is-active')?.textContent
+              activeLabel: document.querySelector('[data-guide-tabs="account"] .g-tab.is-active')?.textContent,
+              stageMax: document.getElementById("guideStage").scrollHeight - document.getElementById("guideStage").clientHeight
             })`)
           );
 
-          // Tab 03: 7天后加固 (11.0s - 16.5s)
+          // Tab 03: 必守红线 (12.40s - 16.75s)
+          await smoothScrollGuide(2800);
+          await sleep(4350);
+
+          // Click "下一步：7天后加固 →" at 16.75s
+          await evalJS(`document.getElementById("guideNextBtn")?.click();`);
+          await sleep(800);
+          console.log(
+            "[GUIDE @17.55s]",
+            await evalJS(`JSON.stringify({
+              activeTab: document.querySelector('[data-guide-tabs="account"] .g-tab.is-active')?.dataset.guideTab,
+              activeLabel: document.querySelector('[data-guide-tabs="account"] .g-tab.is-active')?.textContent,
+              stageMax: document.getElementById("guideStage").scrollHeight - document.getElementById("guideStage").clientHeight
+            })`)
+          );
+
+          // Tab 04: 7天后加固 (17.55s - 22.0s)
           await smoothScrollGuide(3000);
-          await sleep(4400);
+          await sleep(4450);
         },
       });
     }

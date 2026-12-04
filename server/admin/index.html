@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&family=JetBrains+Mono:wght@400;500;700;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/tokens.css?v=20261204c">
-  <link rel="stylesheet" href="/admin/assets/admin.css?v=20261204c">
+  <link rel="stylesheet" href="/admin/assets/admin.css?v=20261204i">
 </head>
 <body>
 
@@ -78,10 +78,10 @@
       </div>
 
       <nav class="nav-dock" aria-label="后台导航">
-        <button type="button" class="is-active" data-tab="overview"><em>01</em>概览</button>
-        <button type="button" data-tab="cards"><em>02</em>核卡<span class="nav-badge is-hidden" id="navPendingBadge">0</span></button>
-        <button type="button" data-tab="warehouse"><em>03</em>仓库</button>
-        <button type="button" data-tab="settings"><em>04</em>设置</button>
+        <button type="button" class="is-active" data-tab="overview">概览</button>
+        <button type="button" data-tab="cards">核卡<span class="nav-badge is-hidden" id="navPendingBadge">0</span></button>
+        <button type="button" data-tab="warehouse">仓库</button>
+        <button type="button" data-tab="settings">设置</button>
       </nav>
 
       <div class="topbar__acts">
@@ -102,8 +102,11 @@
           <div class="meta-pills" id="ovMeta"></div>
         </div>
 
-        <div class="hero-rev" id="ovHero"></div>
+        <div class="hero-rev hero-rev--total" id="ovTotal"></div>
+        <div class="hero-rev hero-rev--split" id="ovHero"></div>
         <div class="metrics" id="ovCards"></div>
+        <div class="block block--flush ov-cost-block" id="ovCostBlock"></div>
+        <div class="block block--flush ov-manual-block is-hidden" id="ovManualBlock"></div>
       </section>
 
       <!-- ==================== 02 核卡 ==================== -->
@@ -289,6 +292,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="/admin/assets/admin.js?v=20261204c"></script>
+  <script src="/admin/assets/admin.js?v=20261204i"></script>
 </body>
 </html>

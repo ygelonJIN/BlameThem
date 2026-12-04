@@ -332,7 +332,7 @@
         </button>
         <button class="g-entry" type="button" data-guide-mode="account" role="tab" aria-selected="false">
           <span class="g-entry__name">账号使用</span>
-          <span class="g-entry__desc">Google 登录 · 2FA · 7天加固</span>
+          <span class="g-entry__desc">Google 登录 · 年龄认证 · 7天加固</span>
         </button>
       </div>
 
@@ -356,10 +356,11 @@
         <button class="g-tab" type="button" data-guide-tab="2" role="tab" aria-selected="false"><span>03</span>交易红线</button>
       </div>
 
-      <div class="g-tabs" role="tablist" aria-label="账号使用章节" data-guide-tabs="account" hidden>
+      <div class="g-tabs g-tabs--4col" role="tablist" aria-label="账号使用章节" data-guide-tabs="account" hidden>
         <button class="g-tab is-active" type="button" data-guide-tab="0" role="tab" aria-selected="true"><span>01</span>登录步骤</button>
-        <button class="g-tab" type="button" data-guide-tab="1" role="tab" aria-selected="false"><span>02</span>必守红线</button>
-        <button class="g-tab" type="button" data-guide-tab="2" role="tab" aria-selected="false"><span>03</span>7天后加固</button>
+        <button class="g-tab" type="button" data-guide-tab="1" role="tab" aria-selected="false"><span>02</span>年龄认证</button>
+        <button class="g-tab" type="button" data-guide-tab="2" role="tab" aria-selected="false"><span>03</span>必守红线</button>
+        <button class="g-tab" type="button" data-guide-tab="3" role="tab" aria-selected="false"><span>04</span>7天后加固</button>
       </div>
 
       <div class="g-stage-wrap">
@@ -510,8 +511,56 @@
           </div>
         </div>
 
-        <!-- 账号使用 · 02 必守红线 -->
+        <!-- 账号使用 · 02 年龄认证 -->
         <div class="g-pane" data-guide-pane-mode="account" data-guide-pane="1" hidden>
+          <div class="g-age-bar">
+            <div class="g-age-bar__body">
+              <strong>显示 <code>Free</code> 且无法使用 <code>4Argon</code> 时：</strong>
+              <span>用发货账号打开认证页 → 选<strong>自拍验证</strong> → <strong>微信扫码</strong> → 等约 2 分钟刷新额度。</span>
+            </div>
+            <a class="g-ext-link g-age-bar__cta" href="https://support.google.com/accounts?p=verify_age" target="_blank" rel="noopener noreferrer">打开年龄认证页 ↗</a>
+          </div>
+          <div class="g-harden-grid g-harden-grid--compact">
+            <div class="g-h-item">
+              <span class="g-h-item__n">01</span>
+              <div class="g-h-item__c">
+                <strong>小孩子肯定不行</strong>
+                <p>自拍走真实年龄面相估算，未成年人扫不过，别浪费验证机会。</p>
+              </div>
+            </div>
+            <div class="g-h-item">
+              <span class="g-h-item__n">02</span>
+              <div class="g-h-item__c">
+                <strong>全程免费</strong>
+                <p>Google 年龄验证不收一分钱，任何「付费代过」都是坑。</p>
+              </div>
+            </div>
+            <div class="g-h-item">
+              <span class="g-h-item__n">03</span>
+              <div class="g-h-item__c">
+                <strong>数据安全</strong>
+                <p>PrivateID 只回传「是否够龄」结论，自拍用完即删不存账号。</p>
+              </div>
+            </div>
+            <div class="g-h-item">
+              <span class="g-h-item__n">04</span>
+              <div class="g-h-item__c">
+                <strong>别频繁重试</strong>
+                <p>自拍失败就换方式（如证件），连续硬刚自拍意义不大。</p>
+              </div>
+            </div>
+            <div class="g-h-item g-h-item--full">
+              <span class="g-h-item__n">05</span>
+              <div class="g-h-item__c">
+                <strong>验证跟着账号走</strong>
+                <p>新买或更换的账号，都需要重新确认它的验证状态。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 账号使用 · 03 必守红线 -->
+        <div class="g-pane" data-guide-pane-mode="account" data-guide-pane="2" hidden>
           <div class="g-risk-list">
             <div class="g-risk-item">
               <span class="g-risk-item__num">01</span>
@@ -537,8 +586,8 @@
           </div>
         </div>
 
-        <!-- 账号使用 · 03 7天后加固 -->
-        <div class="g-pane" data-guide-pane-mode="account" data-guide-pane="2" hidden>
+        <!-- 账号使用 · 04 7天后加固 -->
+        <div class="g-pane" data-guide-pane-mode="account" data-guide-pane="3" hidden>
           <div class="g-harden-banner">
             干净、稳定的固定 IP 环境下正常使用满 <strong>7 天</strong>后，按以下顺序操作：
           </div>

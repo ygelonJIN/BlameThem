@@ -92,7 +92,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 }
 
 /* ---------- 按钮系统 ---------- */
-.btn-solid, .btn-ghost, .btn-danger {
+.btn-solid, .btn-ghost, .btn-danger, .btn-warn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -101,7 +101,12 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   font-size: 13px;
   cursor: pointer;
   white-space: nowrap;
-  transition: background var(--dur-base) var(--ease), color var(--dur-base) var(--ease), border-color var(--dur-base) var(--ease);
+  transition: background var(--dur-base) var(--ease), color var(--dur-base) var(--ease), border-color var(--dur-base) var(--ease), opacity var(--dur-fast) var(--ease);
+}
+.btn-solid:disabled, .btn-ghost:disabled, .btn-danger:disabled, .btn-warn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+  pointer-events: none;
 }
 
 .btn-solid {
@@ -146,6 +151,21 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   color: #fff;
 }
 .btn-danger.btn-sm { padding: 5px 11px; font-size: 12px; }
+
+.btn-warn {
+  background: transparent;
+  color: var(--paper);
+  border: 1px dashed var(--line-strong);
+  padding: 9px 16px;
+  font-weight: 600;
+}
+.btn-warn:hover {
+  background: var(--paper);
+  border-color: var(--paper);
+  border-style: solid;
+  color: var(--ink);
+}
+.btn-warn.btn-sm { padding: 5px 11px; font-size: 12px; }
 
 /* ---------- 表单 ---------- */
 .field { margin-bottom: var(--space-4); }
@@ -337,15 +357,25 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 /* ---------- 01 概览：主营收大卡 + 指标网格 ---------- */
 .hero-rev {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1px;
   background: var(--line);
   border: 1px solid var(--line-strong);
-  margin-bottom: 20px;
+  margin-bottom: 16px;
+}
+.hero-rev--total {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.hero-rev--split .hero-rev__v {
+  font-size: clamp(1.45rem, 2.5vw, 2.15rem);
+}
+.hero-rev--split .hero-rev__cell {
+  padding: clamp(16px, 2.2vw, 24px);
 }
 .hero-rev__cell {
   background: var(--ink-2);
-  padding: clamp(22px, 3.2vw, 36px);
+  padding: clamp(20px, 2.8vw, 32px);
+  min-width: 0;
 }
 .hero-rev__k {
   font-family: var(--f-mono);
@@ -357,7 +387,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 }
 .hero-rev__v {
   font-family: var(--f-mono);
-  font-size: clamp(2rem, 4.2vw, 3.4rem);
+  font-size: clamp(1.7rem, 3.2vw, 2.8rem);
   font-weight: 800;
   letter-spacing: -0.03em;
   line-height: 1.05;
@@ -590,24 +620,70 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 .switch__txt { font-family: var(--f-mono); font-size: 11px; color: var(--dim); }
 .switch.is-on .switch__txt { color: var(--paper); }
 
-/* ---------- 状态标签 ---------- */
+/* ---------- 状态标签（纯黑白红克制体系，靠实心/空心/虚线与对比度拉开三态） ---------- */
 .tag {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
   font-family: var(--f-mono);
   font-size: 11px;
-  letter-spacing: 0.06em;
-  padding: 2px 8px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 3px 8px;
   border: 1px solid var(--line-strong);
   color: var(--dim);
   white-space: nowrap;
 }
-.tag.available { color: var(--ok); border-color: rgba(61, 220, 132, 0.4); }
-.tag.locked { color: var(--warn); border-color: rgba(255, 194, 71, 0.45); }
+.tag.available, .tag.is-available {
+  color: var(--ink);
+  background: var(--paper);
+  border-color: var(--paper);
+  font-weight: 800;
+}
+.tag.is-manual {
+  color: #fff;
+  background: var(--red);
+  border-color: var(--red);
+  font-weight: 800;
+}
+.tag.is-auto {
+  color: var(--dim);
+  background: transparent;
+  border: 1px dashed var(--line-strong);
+  font-weight: 500;
+}
+.tag.locked, .tag.is-locked {
+  color: var(--red);
+  background: transparent;
+  border-color: var(--red);
+}
 .tag.sold { color: var(--muted); border-color: var(--line); }
 
-/* ---------- 库存抽屉内列表（无关联订单） ---------- */
+/* ---------- 库存抽屉顶部统计条 ---------- */
+.stock-stats-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.stock-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  font-family: var(--f-mono);
+  font-size: 11.5px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--dim);
+}
+.stock-stat strong { font-weight: 800; }
+.stock-stat.is-available { color: var(--paper); border-color: var(--paper); background: rgba(243, 239, 231, 0.06); }
+.stock-stat.is-manual { color: var(--red); border-color: var(--red); background: rgba(255, 51, 0, 0.08); }
+.stock-stat.is-auto { color: var(--dim); border-style: dashed; border-color: var(--line-strong); }
+.stock-stat.is-locked { color: var(--red); border-style: dashed; border-color: var(--red); }
+
+/* ---------- 库存抽屉内列表 ---------- */
 .stock-compose {
   padding-bottom: 20px;
   margin-bottom: 20px;
@@ -630,20 +706,62 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   margin-bottom: 12px;
   flex-wrap: wrap;
 }
+.chk-all-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--dim);
+  user-select: none;
+}
 
 .stock-item {
   display: grid;
-  grid-template-columns: 20px 64px 72px 1fr auto;
+  grid-template-columns: 20px 56px 82px 1fr auto;
   align-items: center;
   gap: 10px;
-  padding: 11px 0;
-  border-bottom: 1px solid var(--line);
+  padding: 10px 10px;
+  margin-bottom: 4px;
+  border: 1px solid var(--line);
+  border-left: 3px solid transparent;
+  transition: background var(--dur-fast) var(--ease);
 }
-.stock-item:last-child { border-bottom: none; }
+.stock-item.is-available {
+  border-left-color: var(--paper);
+  background: rgba(243, 239, 231, 0.035);
+}
+.stock-item.is-manual {
+  border-left-color: var(--red);
+  background: rgba(255, 51, 0, 0.08);
+  border-color: rgba(255, 51, 0, 0.32);
+  border-left-width: 3px;
+}
+.stock-item.is-auto {
+  border-left-color: var(--line-strong);
+  background: transparent;
+  opacity: 0.58;
+}
+.stock-item.is-locked {
+  border-left-color: var(--red);
+  border-style: dashed;
+  background: transparent;
+}
+.stock-item__time {
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .stock-item__acts {
   display: flex;
   gap: 6px;
   justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.chk-d-stock:disabled {
+  opacity: 0.25;
+  cursor: not-allowed;
 }
 
 /* ---------- 地址池响应式行 ---------- */
@@ -814,9 +932,14 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 /* ============================================================================
    窄屏全适配（平板 / 手机 / 窄窗口）
    ============================================================================ */
+@media (max-width: 960px) {
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 @media (max-width: 900px) {
   .gate__shell { grid-template-columns: 1fr; gap: 24px; }
   .settings-grid { grid-template-columns: 1fr; }
+  .hero-rev, .hero-rev--total, .hero-rev--split { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 760px) {
@@ -849,6 +972,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   input[type="search"],
   input[type="email"],
   input[type="url"],
+  input[type="date"],
   input[type="datetime-local"],
   textarea,
   select {
@@ -879,7 +1003,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
     justify-content: flex-start;
   }
 
-  /* 库存抽屉列表：窄屏依然保持单行（勾选 + #号 + 状态 + 原文/删除） */
+  /* 库存抽屉列表：窄屏防按钮挤压 */
   .stock-item {
     grid-template-columns: 18px auto auto 1fr;
     gap: 8px;
@@ -888,6 +1012,19 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   .stock-item__acts {
     justify-content: flex-end;
   }
+}
+
+@media (max-width: 520px) {
+  .stock-item {
+    grid-template-columns: 18px auto 1fr;
+  }
+  .stock-item__acts {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 760px) {
 
   /* 地址池：窄屏堆叠 */
   .addr-row {
@@ -1161,42 +1298,55 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 /* ---------- 人工批量出货条与结果区 ---------- */
 .manual-dispatch-bar {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-top: 12px;
-  padding: 10px 12px;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 18px;
+  padding: 14px;
   background: rgba(255, 255, 255, 0.025);
   border: 1px solid var(--line);
 }
 .manual-dispatch-bar.is-focus {
-  border-color: rgba(255, 51, 0, 0.65);
+  border-color: rgba(255, 51, 0, 0.55);
   background: rgba(255, 51, 0, 0.06);
+}
+.manual-dispatch-bar__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 .manual-dispatch-bar__left {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .manual-dispatch-bar__label {
   font-family: var(--f-mono);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 700;
   color: var(--paper);
 }
+.manual-dispatch-bar__hint {
+  font-size: 11.5px;
+}
 .manual-dispatch-bar input[type="number"] {
-  width: 72px;
+  width: 76px;
   padding: 5px 8px;
   font-family: var(--f-mono);
   font-size: 13px;
   text-align: center;
 }
+.manual-dispatch-bar input[type="number"]:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
 .dispatch-result {
-  margin-top: 12px;
+  margin-bottom: 18px;
   padding: 12px;
-  background: rgba(255, 51, 0, 0.05);
-  border: 1px solid rgba(255, 51, 0, 0.42);
+  background: rgba(255, 51, 0, 0.06);
+  border: 1px solid rgba(255, 51, 0, 0.45);
 }
 .dispatch-result__head {
   display: flex;
@@ -1205,6 +1355,15 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   gap: 8px;
   flex-wrap: wrap;
   margin-bottom: 10px;
+}
+.dispatch-result__title {
+  font-family: var(--f-mono);
+  font-size: 12px;
+  color: var(--paper);
+}
+.dispatch-result__title code {
+  color: var(--red);
+  font-size: 11.5px;
 }
 .dispatch-result__ta {
   width: 100%;
@@ -1216,4 +1375,170 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   color: var(--paper);
   border: 1px solid var(--line-strong);
   resize: vertical;
+}
+
+/* ---------- 01 概览：进货成本登记 & 近期人工出货 ---------- */
+.ov-cost-block {
+  margin-top: 20px;
+}
+.cost-form {
+  display: grid;
+  grid-template-columns: 156px minmax(0, 1fr) 164px auto;
+  gap: 12px;
+  align-items: end;
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.cost-form .field {
+  margin-bottom: 0;
+}
+.cost-form input[type="number"],
+.cost-form input[type="text"],
+.cost-form input[type="date"] {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  background: var(--ink);
+  color: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  font-family: var(--f-mono);
+  font-size: 13px;
+  color-scheme: dark;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+.cost-form input:focus {
+  border-color: var(--red);
+  outline: none;
+}
+.cost-form__btn {
+  height: 40px;
+  padding: 0 18px;
+}
+.cost-row {
+  display: grid;
+  grid-template-columns: 120px 120px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.cost-row:last-child { border-bottom: none; }
+.cost-row--head {
+  font-family: var(--f-mono);
+  font-size: 11px;
+  color: var(--dim);
+  letter-spacing: 0.08em;
+  background: rgba(255, 255, 255, 0.02);
+}
+.cost-row__amt {
+  color: var(--red);
+  font-weight: 700;
+}
+.cost-row__note {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--paper);
+}
+.cost-row__act {
+  text-align: right;
+}
+@media (max-width: 900px) {
+  .cost-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .cost-form {
+    grid-template-columns: 1fr;
+    padding: 16px 14px;
+  }
+  .cost-form__btn {
+    width: 100%;
+  }
+  .cost-row--head { display: none; }
+  .cost-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px 12px;
+    padding: 12px 14px;
+  }
+  .cost-row__date { grid-column: 1; grid-row: 1; }
+  .cost-row__amt { grid-column: 2; grid-row: 1; justify-self: end; text-align: right; }
+  .cost-row__note {
+    grid-column: 1;
+    grid-row: 2;
+    white-space: normal;
+    word-break: break-word;
+  }
+  .cost-row__act {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+    align-self: center;
+  }
+}
+
+.ov-manual-block {
+  margin-top: 20px;
+}
+.ov-manual-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.ov-manual-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+.ov-manual-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.2fr) minmax(120px, 1.4fr) 76px 110px 150px;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.ov-manual-row:last-child { border-bottom: none; }
+.ov-manual-row--head {
+  font-family: var(--f-mono);
+  font-size: 11px;
+  color: var(--dim);
+  letter-spacing: 0.08em;
+  background: rgba(255, 255, 255, 0.02);
+}
+.ov-manual-row__batch {
+  color: var(--red);
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ov-manual-row__sku {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ov-manual-row__time {
+  text-align: right;
+}
+@media (max-width: 760px) {
+  .ov-manual-row--head { display: none; }
+  .ov-manual-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 12px;
+    padding: 12px 14px;
+  }
+  .ov-manual-row__batch { grid-column: 1; grid-row: 1; }
+  .ov-manual-row__time { grid-column: 2; grid-row: 1; justify-self: end; font-size: 11.5px; }
+  .ov-manual-row__sku { grid-column: 1 / -1; grid-row: 2; white-space: normal; }
+  .ov-manual-row__qty { grid-column: 1; grid-row: 3; color: var(--dim); }
+  .ov-manual-row__est { grid-column: 2; grid-row: 3; justify-self: end; font-weight: 700; }
 }
