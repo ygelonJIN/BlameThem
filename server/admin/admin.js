@@ -186,10 +186,9 @@
      确认弹窗
      ========================================================================= */
   let modalResolver = null;
-  function confirmModal({ eyebrow = "CONFIRM", title = "确认操作", desc = "", okText = "确认", danger = true }) {
+  function confirmModal({ title = "确认操作", desc = "", okText = "确认", danger = true }) {
     return new Promise((resolve) => {
       modalResolver = resolve;
-      $("modalEyebrow").textContent = eyebrow;
       $("modalTitle").textContent = title;
       $("modalDesc").textContent = desc;
       const okBtn = $("modalOk");
@@ -219,7 +218,11 @@
      统一抽屉
      ========================================================================= */
   function openDrawer(eyebrow, title, html) {
-    $("drawerEyebrow").textContent = eyebrow;
+    const eb = $("drawerEyebrow");
+    if (eb) {
+      eb.textContent = eyebrow || "";
+      eb.classList.toggle("is-hidden", !eyebrow);
+    }
     $("drawerTitle").textContent = title;
     $("drawerBody").innerHTML = html;
     $("drawerMask").classList.remove("is-hidden");
@@ -363,12 +366,12 @@
 
     $("ovHero").innerHTML = `
       <div class="hero-rev__cell">
-        <div class="hero-rev__k">今日电子卡入账 / TODAY TOPUP</div>
+        <div class="hero-rev__k">今日电子卡入账</div>
         <div class="hero-rev__v is-red">${fmtMoney(ov.topup.today)}</div>
         <div class="hero-rev__sub">今日核验通过 ${ov.topup.today_count} 张 · 累计 ${fmtMoney(ov.topup.total)}</div>
       </div>
       <div class="hero-rev__cell">
-        <div class="hero-rev__k">累计余额成交 / TOTAL SALES</div>
+        <div class="hero-rev__k">累计余额成交</div>
         <div class="hero-rev__v">${fmtMoney(ov.revenue.total)}</div>
         <div class="hero-rev__sub">今日 ${fmtMoney(ov.revenue.today)}（${ov.revenue.today_count} 笔）· 累计 ${ov.revenue.total_count} 笔</div>
       </div>
@@ -471,7 +474,7 @@
       const canAct = card.status === "pending" || card.status === "verifying";
 
       openDrawer(
-        `E-CARD · ${card.sub_no}`,
+        card.sub_no,
         `买家：${card.username}`,
         `
         <div class="eyebrow" style="margin-bottom:8px">明文卡密（复制到京东 App 绑定查看真实面额）</div>
@@ -824,7 +827,7 @@
   function openSkuDrawer(sku) {
     const isEdit = Boolean(sku);
     openDrawer(
-      isEdit ? "EDIT PRODUCT" : "NEW PRODUCT",
+      "",
       isEdit ? `编辑 · ${sku.title}` : "上架新商品",
       `
       <form id="skuForm" autocomplete="off">
@@ -945,7 +948,7 @@
     state.selectedStockIds.clear();
 
     openDrawer(
-      mode === "dispatch" ? "WAREHOUSE · MANUAL DISPATCH" : "WAREHOUSE · STOCK",
+      "",
       `${sku.title}`,
       `
       <div class="stock-compose">
@@ -1277,7 +1280,7 @@
       const it = await api(`/api/admin/stock/${itemId}`);
       const editable = it.status === "available";
       openDrawer(
-        `STOCK #${it.id}`,
+        `#${it.id}`,
         `${parentSku ? parentSku.title : it.sku} · ${STATUS_TEXT[it.status] || it.status}`,
         `
         <div class="field">

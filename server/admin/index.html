@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&family=JetBrains+Mono:wght@400;500;700;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/tokens.css?v=20261204">
-  <link rel="stylesheet" href="/admin/assets/admin.css?v=20261204">
+  <link rel="stylesheet" href="/tokens.css?v=20261204b">
+  <link rel="stylesheet" href="/admin/assets/admin.css?v=20261204b">
 </head>
 <body>
 
@@ -20,10 +20,6 @@
   <div class="gate is-hidden" id="gate" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
     <div class="gate__shell">
       <div class="gate__col gate__col--left">
-        <div class="eyebrow eyebrow--red">
-          <span class="pulse-dot"></span>
-          <span>ADMIN CONSOLE</span>
-        </div>
         <h1 class="gate__title" id="gateTitle">
           <span class="gate__row">BlameThem</span>
           <span class="gate__row is-red">卖家后台。</span>
@@ -35,7 +31,7 @@
 
       <div class="gate__col gate__col--right">
         <form class="gate__form is-hidden" id="setupForm" autocomplete="off">
-          <div class="eyebrow">01 / 首次使用 · 设置密码</div>
+          <div class="eyebrow">首次使用 · 设置密码</div>
           <p class="gate__hint">给自己设一个好记的后台密码（至少 4 位），以后直接用它登录。</p>
           <div class="field">
             <label for="setupPw1">设置密码</label>
@@ -53,7 +49,7 @@
         </form>
 
         <form class="gate__form is-hidden" id="loginForm" autocomplete="off">
-          <div class="eyebrow">01 / 身份验证</div>
+          <div class="eyebrow">身份验证</div>
           <p class="gate__hint">请输入后台密码解锁管理权限。</p>
           <div class="field">
             <label for="loginPw">后台密码</label>
@@ -98,7 +94,6 @@
       <section class="page" id="page-overview">
         <div class="page-head">
           <div>
-            <div class="eyebrow eyebrow--red"><span class="pulse-dot"></span>OVERVIEW</div>
             <h2 class="section-title">营收与充值概览</h2>
           </div>
           <div class="meta-pills" id="ovMeta"></div>
@@ -112,7 +107,6 @@
       <section class="page is-hidden" id="page-cards">
         <div class="page-head">
           <div>
-            <div class="eyebrow eyebrow--red">02 / E-CARD VERIFICATION</div>
             <h2 class="section-title">电子卡核验队列</h2>
           </div>
           <div class="toolbar">
@@ -135,7 +129,6 @@
       <section class="page is-hidden" id="page-warehouse">
         <div class="page-head">
           <div>
-            <div class="eyebrow">03 / WAREHOUSE</div>
             <h2 class="section-title">商品仓库</h2>
           </div>
           <div class="page-head__acts">
@@ -152,7 +145,6 @@
       <section class="page is-hidden" id="page-settings">
         <div class="page-head">
           <div>
-            <div class="eyebrow">04 / SETTINGS</div>
             <h2 class="section-title">电子卡核验与链接管理</h2>
           </div>
         </div>
@@ -161,7 +153,6 @@
         <div class="block" style="margin-bottom:20px">
           <div class="block__head">
             <div>
-              <div class="eyebrow eyebrow--red">OFFICIAL BUY LINKS</div>
               <h3>官方购卡链接管理（京东E卡等各面额）</h3>
             </div>
             <button type="button" class="btn-solid btn-sm" id="btnNewCardLink">+ 新增面额链接</button>
@@ -175,16 +166,15 @@
           <div class="block">
             <div class="block__head">
               <div>
-                <div class="eyebrow">VERIFICATION</div>
-                <h3>核验模式与回收商 API（热生效）</h3>
+                <h3>核验模式与回收商接口</h3>
               </div>
             </div>
             <form id="settingsForm" autocomplete="off">
               <div class="field">
                 <label for="cfgVerifyMode">核验方式</label>
                 <select id="cfgVerifyMode">
-                  <option value="manual">人工自用绑卡核验（manual）</option>
-                  <option value="recycler_api">回收商 API 自动核销（recycler_api）</option>
+                  <option value="manual">人工自用绑卡核验</option>
+                  <option value="recycler_api">回收商 API 自动核销</option>
                 </select>
               </div>
               <div class="field">
@@ -199,7 +189,7 @@
               </div>
 
               <div class="recycler-fields">
-                <div class="eyebrow" style="margin:18px 0 10px">RECYCLER API（仅回收商模式需要，异常自动转人工）</div>
+                <div class="eyebrow" style="margin:18px 0 10px">回收商接口（仅回收商模式需要，异常自动转人工）</div>
                 <div class="field">
                   <label for="cfgRcBase">回收商 API 网关地址</label>
                   <input id="cfgRcBase" type="text" placeholder="https://api.recycler.example/v1">
@@ -231,7 +221,6 @@
             <div class="block">
               <div class="block__head">
                 <div>
-                  <div class="eyebrow">SECURITY</div>
                   <h3>修改后台密码</h3>
                 </div>
               </div>
@@ -253,7 +242,6 @@
             <div class="block block--danger">
               <div class="block__head">
                 <div>
-                  <div class="eyebrow eyebrow--red">DANGER ZONE</div>
                   <h3>清空店铺数据</h3>
                 </div>
               </div>
@@ -275,7 +263,7 @@
   <aside class="drawer is-hidden" id="drawer" role="dialog" aria-modal="true">
     <div class="drawer__head">
       <div class="drawer__titles">
-        <div class="eyebrow" id="drawerEyebrow">DETAIL</div>
+        <div class="eyebrow is-hidden" id="drawerEyebrow"></div>
         <h3 id="drawerTitle">详情</h3>
       </div>
       <button type="button" class="btn-ghost btn-sm" id="drawerClose">关闭 ✕</button>
@@ -287,7 +275,6 @@
   <div class="modal-mask is-hidden" id="modalMask"></div>
   <div class="modal is-hidden" id="modal" role="alertdialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal__head">
-      <div class="eyebrow eyebrow--red" id="modalEyebrow">CONFIRM</div>
       <h3 id="modalTitle">确认操作</h3>
     </div>
     <p class="modal__desc" id="modalDesc"></p>
@@ -299,6 +286,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="/admin/assets/admin.js?v=20261204"></script>
+  <script src="/admin/assets/admin.js?v=20261204b"></script>
 </body>
 </html>
