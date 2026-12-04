@@ -4,6 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#080807">
+  <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./favicon-192x192.png">
+  <link rel="icon" href="./favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
   <title>BlameThem.shop</title>
   <meta name="description" content="BlameThem.shop。虚拟账号自动发货。三无个人卖家。无售后、无退款、不承担任何法律责任。">
   <meta name="robots" content="index,follow">
@@ -310,33 +314,167 @@
   </div>
 
   <!-- ======================================================================
-       Google 账号使用与风控教程（居中分段终端弹窗）
+       使用教程弹窗（双入口：下单与发货 / Google 账号使用）
        ====================================================================== -->
   <div class="g-modal" id="guideModal" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
     <div class="g-panel">
       <div class="g-panel__progress" id="guideProgress" aria-hidden="true"></div>
 
       <header class="g-panel__head">
-        <h3 class="g-title" id="guideTitle">Google 账号使用教程</h3>
+        <h3 class="g-title" id="guideTitle">下单与发货教程</h3>
         <button class="g-close" type="button" id="guideClose" aria-label="关闭教程">关闭 ×</button>
       </header>
 
-      <div class="g-fmt">
+      <div class="g-entries" role="tablist" aria-label="教程入口">
+        <button class="g-entry is-active" type="button" data-guide-mode="order" role="tab" aria-selected="true">
+          <span class="g-entry__name">下单与发货</span>
+          <span class="g-entry__desc">京东E卡充值 · 余额秒发</span>
+        </button>
+        <button class="g-entry" type="button" data-guide-mode="account" role="tab" aria-selected="false">
+          <span class="g-entry__name">账号使用</span>
+          <span class="g-entry__desc">Google 登录 · 2FA · 7天加固</span>
+        </button>
+      </div>
+
+      <div class="g-fmt" data-guide-fmt="order">
+        <span class="g-fmt__label">交易流程</span>
+        <div class="g-fmt__code">
+          <b>注册钱包</b><i>→</i><b>买京东E卡</b><i>→</i><b>填16位卡密核验入账</b><i>→</i><b class="is-key">余额秒买秒发</b>
+        </div>
+      </div>
+
+      <div class="g-fmt" data-guide-fmt="account" hidden>
         <span class="g-fmt__label">卡密格式</span>
         <div class="g-fmt__code">
           <b>Google账号</b><i>----</i><b>密码</b><i>----</i><b>辅助邮箱</b><i>----</i><b class="is-key">2FA密钥</b>
         </div>
       </div>
 
-      <div class="g-tabs" role="tablist" aria-label="教程章节">
+      <div class="g-tabs" role="tablist" aria-label="下单与发货章节" data-guide-tabs="order">
+        <button class="g-tab is-active" type="button" data-guide-tab="0" role="tab" aria-selected="true"><span>01</span>电子卡充值</button>
+        <button class="g-tab" type="button" data-guide-tab="1" role="tab" aria-selected="false"><span>02</span>下单与秒发</button>
+        <button class="g-tab" type="button" data-guide-tab="2" role="tab" aria-selected="false"><span>03</span>交易红线</button>
+      </div>
+
+      <div class="g-tabs" role="tablist" aria-label="账号使用章节" data-guide-tabs="account" hidden>
         <button class="g-tab is-active" type="button" data-guide-tab="0" role="tab" aria-selected="true"><span>01</span>登录步骤</button>
         <button class="g-tab" type="button" data-guide-tab="1" role="tab" aria-selected="false"><span>02</span>必守红线</button>
         <button class="g-tab" type="button" data-guide-tab="2" role="tab" aria-selected="false"><span>03</span>7天后加固</button>
       </div>
 
+      <div class="g-stage-wrap">
       <div class="g-stage" id="guideStage">
-        <!-- 01 登录步骤 -->
-        <div class="g-pane is-active" data-guide-pane="0">
+        <!-- 下单与发货 · 01 电子卡充值 -->
+        <div class="g-pane is-active" data-guide-pane-mode="order" data-guide-pane="0">
+          <div class="g-step-cards g-step-cards--2col">
+            <article class="g-step-card">
+              <div class="g-step-card__top">
+                <div class="g-step-card__num">01</div>
+                <h4 class="g-step-card__h">注册 / 登录站内钱包</h4>
+                <p class="g-step-card__p">点击右上角 <strong>钱包</strong> 注册账号（3~24 位字母、数字、下划线或横杠）。密码无找回功能，务必自行记牢。</p>
+              </div>
+              <div class="g-step-card__foot">
+                <button class="g-ext-link g-ext-link--btn" type="button" data-guide-action="open-wallet">打开钱包 →</button>
+              </div>
+            </article>
+            <article class="g-step-card">
+              <div class="g-step-card__top">
+                <div class="g-step-card__num">02</div>
+                <h4 class="g-step-card__h">购买官方电子卡</h4>
+                <p class="g-step-card__p">在钱包「电子卡充值」页点官方渠道链接，用微信 / 支付宝购买<strong>京东 E 卡电子卡</strong>。切勿买实体卡，也不要先绑定到自己京东号，需<strong>未绑定新卡</strong>。</p>
+              </div>
+              <div class="g-step-card__foot">
+                <span class="g-step-card__meta">未绑定电子卡 · 微信 / 支付宝直购</span>
+              </div>
+            </article>
+            <article class="g-step-card">
+              <div class="g-step-card__top">
+                <div class="g-step-card__num">03</div>
+                <h4 class="g-step-card__h">复制并提交 16 位卡密</h4>
+                <p class="g-step-card__p">在购卡订单里复制 <code>16位卡密</code>（字母数字组合，带横杠或空格都支持），粘贴到钱包充值框提交；如页面要求选面额，按实购面额选即可。</p>
+              </div>
+              <div class="g-step-card__foot">
+                <span class="g-step-card__meta">单卡仅可提交一次 · 防重复核销</span>
+              </div>
+            </article>
+            <article class="g-step-card">
+              <div class="g-step-card__top">
+                <div class="g-step-card__num">04</div>
+                <h4 class="g-step-card__h">等待核验入账</h4>
+                <p class="g-step-card__p">提交后记录显示 <strong>核验中</strong>，无需守在页面，可放心关闭网页（有待核卡密的账号<strong>不会</strong>被 24 小时清理）。稍后回来点「钱包 → <strong>刷新状态</strong>」，显示「已入账」即可下单。</p>
+              </div>
+              <div class="g-step-card__foot">
+                <span class="g-step-card__meta">按卡内实际面额自动入账</span>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <!-- 下单与发货 · 02 下单与秒发 -->
+        <div class="g-pane" data-guide-pane-mode="order" data-guide-pane="1">
+          <div class="g-step-cards">
+            <article class="g-step-card">
+              <div class="g-step-card__top">
+                <div class="g-step-card__num">01</div>
+                <h4 class="g-step-card__h">挑选现货商品</h4>
+                <p class="g-step-card__p">前往第 4 页 <strong>现货清单</strong> 选择要买的账号点击购买。若当前余额不足，弹窗会提示差额并支持一键跳去充值。</p>
+              </div>
+              <div class="g-step-card__foot">
+                <button class="g-ext-link g-ext-link--btn" type="button" data-guide-action="goto-stock">去现货清单 →</button>
+              </div>
+            </article>
+            <article class="g-step-card">
+              <div class="g-step-card__top">
+                <div class="g-step-card__num">02</div>
+                <h4 class="g-step-card__h">余额确认秒发</h4>
+                <p class="g-step-card__p">核对商品价格与钱包余额后点击确认，系统立即扣款并<strong>全自动秒发</strong>，无需等待。</p>
+              </div>
+              <div class="g-step-card__foot">
+                <span class="g-step-card__meta">24 小时自动出货 · 扣款即发</span>
+              </div>
+            </article>
+            <article class="g-step-card">
+              <div class="g-step-card__top">
+                <div class="g-step-card__num">03</div>
+                <h4 class="g-step-card__h">当场复制保存凭据</h4>
+                <p class="g-step-card__p">发货窗口一次性交付完整卡密（<code>账号----密码----辅助邮箱----2FA密钥</code>），支持一键复制，务必当场保存妥当。</p>
+              </div>
+              <div class="g-step-card__foot">
+                <button class="g-ext-link g-ext-link--btn" type="button" data-guide-action="switch-account">去看账号使用教程 →</button>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <!-- 下单与发货 · 03 交易红线 -->
+        <div class="g-pane" data-guide-pane-mode="order" data-guide-pane="2">
+          <div class="g-risk-list">
+            <div class="g-risk-item">
+              <span class="g-risk-item__num">01</span>
+              <div class="g-risk-item__body">
+                <strong>发货凭据全站仅展示一次</strong>
+                <p>关闭发货窗口即永久封存，订单记录不再二次展示明文。未当场复制或截图导致的丢失，不补发、不查询。</p>
+              </div>
+            </div>
+            <div class="g-risk-item">
+              <span class="g-risk-item__num">02</span>
+              <div class="g-risk-item__body">
+                <strong>按卡内实测面额入账</strong>
+                <p>电子卡以核验到的实际有效面额入账；已使用、无效或错填的卡密会被驳回，可在钱包「最近充值记录」刷新查看状态。</p>
+              </div>
+            </div>
+            <div class="g-risk-item">
+              <span class="g-risk-item__num">03</span>
+              <div class="g-risk-item__body">
+                <strong>余额不提现、不退换</strong>
+                <p>站内余额仅限购买本站现货，不支持提现或退换。拿到账号后请立刻切到 <button class="g-ext-link g-ext-link--btn" type="button" data-guide-action="switch-account">账号使用教程 →</button> 按步骤登录并做好风控。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 账号使用 · 01 登录步骤 -->
+        <div class="g-pane" data-guide-pane-mode="account" data-guide-pane="0" hidden>
           <div class="g-step-cards">
             <article class="g-step-card">
               <div class="g-step-card__top">
@@ -372,8 +510,8 @@
           </div>
         </div>
 
-        <!-- 02 必守红线 -->
-        <div class="g-pane" data-guide-pane="1">
+        <!-- 账号使用 · 02 必守红线 -->
+        <div class="g-pane" data-guide-pane-mode="account" data-guide-pane="1" hidden>
           <div class="g-risk-list">
             <div class="g-risk-item">
               <span class="g-risk-item__num">01</span>
@@ -399,8 +537,8 @@
           </div>
         </div>
 
-        <!-- 03 7天后加固 -->
-        <div class="g-pane" data-guide-pane="2">
+        <!-- 账号使用 · 03 7天后加固 -->
+        <div class="g-pane" data-guide-pane-mode="account" data-guide-pane="2" hidden>
           <div class="g-harden-banner">
             干净、稳定的固定 IP 环境下正常使用满 <strong>7 天</strong>后，按以下顺序操作：
           </div>
@@ -443,11 +581,15 @@
           </div>
         </div>
       </div>
+      <div class="g-scroll-cue" id="guideScrollCue" aria-hidden="true">
+        <button class="g-scroll-cue__btn" type="button" id="guideScrollCueBtn" tabindex="-1">↓ 下滑查看其余内容</button>
+      </div>
+      </div>
 
       <footer class="g-foot">
         <div class="g-foot__actions">
           <button class="g-btn" type="button" id="guidePrevBtn" disabled>← 上一步</button>
-          <button class="g-btn g-btn--primary" type="button" id="guideNextBtn">下一步：必守红线 →</button>
+          <button class="g-btn g-btn--primary" type="button" id="guideNextBtn">下一步：下单与秒发 →</button>
         </div>
       </footer>
     </div>

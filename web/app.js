@@ -1621,7 +1621,7 @@
   const walletBtnText = $("#walletBtnText");
 
   const CARD_STATUS_CN = {
-    pending: "待人工核验",
+    pending: "核验中",
     verifying: "自动核验中",
     verified: "已入账",
     rejected: "已驳回",
@@ -1659,43 +1659,94 @@
   });
 
   /* --------------------------------------------------------------------------
-     9B. 顶栏教程弹窗（居中分段终端弹窗）
+     9B. 顶栏教程弹窗（双入口：下单与发货 / Google 账号使用）
      -------------------------------------------------------------------------- */
   const guideBtn = $("#guideBtn");
   const guideClose = $("#guideClose");
+  const guideTitle = $("#guideTitle");
   const guideProgress = $("#guideProgress");
   const guidePrevBtn = $("#guidePrevBtn");
   const guideNextBtn = $("#guideNextBtn");
-  const guideTabs = $$("[data-guide-tab]");
-  const guidePanes = $$("[data-guide-pane]");
+  const guideEntries = $$("[data-guide-mode]");
+  const guideFmts = $$("[data-guide-fmt]");
+  const guideTabGroups = $$("[data-guide-tabs]");
+  const guidePanes = $$("[data-guide-pane-mode]");
   const guideStage = $("#guideStage");
+  const guideScrollCue = $("#guideScrollCue");
+  const guideScrollCueBtn = $("#guideScrollCueBtn");
 
-  const GUIDE_NEXT_LABELS = [
-    "下一步：必守红线 →",
-    "下一步：7天后加固 →",
-    "已读完，关闭 ×",
-  ];
-  let guideCur = 0;
-
-  function setGuideTab(idx) {
-    guideCur = idx;
-    guideTabs.forEach((t, i) => {
-      const active = i === idx;
-      t.classList.toggle("is-active", active);
-      t.setAttribute("aria-selected", String(active));
-    });
-    guidePanes.forEach((p, i) => p.classList.toggle("is-active", i === idx));
-    if (guideProgress) guideProgress.style.width = `${((idx + 1) / GUIDE_NEXT_LABELS.length) * 100}%`;
-    if (guidePrevBtn) guidePrevBtn.disabled = idx === 0;
-    if (guideNextBtn) guideNextBtn.textContent = GUIDE_NEXT_LABELS[idx];
-    if (guideStage) guideStage.scrollTop = 0;
+  function syncGuideScrollCue() {
+    if (!guideStage || !guideScrollCue) return;
+    const remain = guideStage.scrollHeight - guideStage.clientHeight - guideStage.scrollTop;
+    const show = guideModal?.classList.contains("is-open") && remain > 12;
+    guideScrollCue.classList.toggle("is-visible", !!show);
   }
 
-  function openGuideModal() {
+  const GUIDE_CONFIG = {
+    order: {
+      title: "下单与发货教程",
+      nextLabels: [
+        "下一步：下单与秒发 →",
+        "下一步：交易红线 →",
+        "看完了，去看账号使用 →",
+      ],
+    },
+    account: {
+      title: "Google 账号使用教程",
+      nextLabels: [
+        "下一步：必守红线 →",
+        "下一步：7天后加固 →",
+        "已读完，关闭 ×",
+      ],
+    },
+  };
+  let guideMode = "order";
+  let guideCur = 0;
+
+  function setGuideMode(mode, tabIdx = 0) {
+    if (!GUIDE_CONFIG[mode]) return;
+    guideMode = mode;
+    if (guideTitle) guideTitle.textContent = GUIDE_CONFIG[mode].title;
+    guideEntries.forEach((btn) => {
+      const active = btn.dataset.guideMode === mode;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-selected", String(active));
+    });
+    guideFmts.forEach((el) => { el.hidden = el.dataset.guideFmt !== mode; });
+    guideTabGroups.forEach((grp) => { grp.hidden = grp.dataset.guideTabs !== mode; });
+    guidePanes.forEach((p) => { p.hidden = p.dataset.guidePaneMode !== mode; });
+    setGuideTab(tabIdx);
+  }
+
+  function setGuideTab(idx) {
+    const cfg = GUIDE_CONFIG[guideMode];
+    guideCur = idx;
+    const activeGroup = guideTabGroups.find((g) => g.dataset.guideTabs === guideMode);
+    if (activeGroup) {
+      $$("[data-guide-tab]", activeGroup).forEach((t, i) => {
+        const active = i === idx;
+        t.classList.toggle("is-active", active);
+        t.setAttribute("aria-selected", String(active));
+      });
+    }
+    guidePanes.forEach((p) => {
+      const active = p.dataset.guidePaneMode === guideMode && Number(p.dataset.guidePane) === idx;
+      p.classList.toggle("is-active", active);
+    });
+    if (guideProgress) guideProgress.style.width = `${((idx + 1) / cfg.nextLabels.length) * 100}%`;
+    if (guidePrevBtn) guidePrevBtn.disabled = idx === 0;
+    if (guideNextBtn) guideNextBtn.textContent = cfg.nextLabels[idx];
+    if (guideStage) guideStage.scrollTop = 0;
+    requestAnimationFrame(syncGuideScrollCue);
+  }
+
+  function openGuideModal(mode) {
     if (!guideModal) return;
+    if (mode && GUIDE_CONFIG[mode]) setGuideMode(mode, 0);
     guideModal.classList.add("is-open");
     guideBtn?.classList.add("is-active");
     syncStockCursorVisibility();
+    requestAnimationFrame(syncGuideScrollCue);
   }
 
   function closeGuideModal() {
@@ -1710,11 +1761,37 @@
   });
   guideClose?.addEventListener("click", closeGuideModal);
   guideModal?.addEventListener("click", (e) => { if (e.target === guideModal) closeGuideModal(); });
-  guideTabs.forEach((t) => t.addEventListener("click", () => setGuideTab(Number(t.dataset.guideTab))));
+  guideEntries.forEach((btn) => btn.addEventListener("click", () => setGuideMode(btn.dataset.guideMode, 0)));
+  guideTabGroups.forEach((grp) => {
+    $$("[data-guide-tab]", grp).forEach((t) => {
+      t.addEventListener("click", () => setGuideTab(Number(t.dataset.guideTab)));
+    });
+  });
   guidePrevBtn?.addEventListener("click", () => { if (guideCur > 0) setGuideTab(guideCur - 1); });
   guideNextBtn?.addEventListener("click", () => {
-    if (guideCur < GUIDE_NEXT_LABELS.length - 1) setGuideTab(guideCur + 1);
+    const labels = GUIDE_CONFIG[guideMode].nextLabels;
+    if (guideCur < labels.length - 1) setGuideTab(guideCur + 1);
+    else if (guideMode === "order") setGuideMode("account", 0);
     else closeGuideModal();
+  });
+  guideStage?.addEventListener("scroll", syncGuideScrollCue, { passive: true });
+  window.addEventListener("resize", syncGuideScrollCue, { passive: true });
+  guideScrollCueBtn?.addEventListener("click", () => {
+    if (!guideStage) return;
+    guideStage.scrollBy({ top: Math.max(180, guideStage.clientHeight * 0.65), behavior: "smooth" });
+  });
+  guideStage?.addEventListener("click", (e) => {
+    const act = e.target.closest("[data-guide-action]")?.dataset.guideAction;
+    if (!act) return;
+    if (act === "switch-account") {
+      setGuideMode("account", 0);
+    } else if (act === "open-wallet") {
+      closeGuideModal();
+      openWalletModal("topup");
+    } else if (act === "goto-stock") {
+      closeGuideModal();
+      goToSlide(STOCK_IDX);
+    }
   });
 
   panelBody?.addEventListener("click", (e) => {

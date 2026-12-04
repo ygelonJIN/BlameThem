@@ -632,7 +632,7 @@ def credit_card_submission(
             )
             c.execute("UPDATE users SET balance = balance + ? WHERE id=?", (real_face_cents, uid))
             bal = c.execute("SELECT balance FROM users WHERE id=?", (uid,)).fetchone()["balance"]
-            note = f"电子卡充值入账（{'人工核验' if verify_mode == 'manual' else '回收商API'}）"
+            note = "电子卡充值入账"
             c.execute(
                 """INSERT INTO wallet_logs(user_id, delta, balance_after, kind, ref_id, note, created_at)
                    VALUES(?,?,?,'card_topup',?,?,?)""",
@@ -726,7 +726,7 @@ def recycler_poll_verifying() -> None:
         if now - r["created_at"] > RECYCLER_VERIFY_TIMEOUT:
             x(
                 "UPDATE card_submissions SET status='pending', verify_mode='manual', "
-                "reject_reason='回收商核验超时，已自动转人工' WHERE sub_no=? AND status='verifying'",
+                "reject_reason='已转入常规核验队列' WHERE sub_no=? AND status='verifying'",
                 (sub_no,),
             )
             print(f"[!] {sub_no} 回收商核验超时，已转人工队列")
@@ -1112,7 +1112,7 @@ def api_card_submit(body: CardSubmitIn, req: Request, u=Depends(user_guard)):
             raise HTTPException(409, "这张卡密已经提交过了，请勿重复提交")
 
     final_status = "pending"
-    note = "已提交，等待人工核验后按实际面额入账"
+    note = "卡密已提交，核验通过后按实际面额入账，可稍后刷新查看"
 
     if use_recycler:
         ok, info = recycler_submit_card(sub_no, code, claimed_cents)
@@ -1125,10 +1125,10 @@ def api_card_submit(body: CardSubmitIn, req: Request, u=Depends(user_guard)):
             # 回收商接口异常一律自动退回人工队列，绝不当作通过
             x(
                 "UPDATE card_submissions SET status='pending', verify_mode='manual', reject_reason=? WHERE sub_no=?",
-                (f"自动核验回退人工：{info}"[:200], sub_no),
+                ("已转入常规核验队列", sub_no),
             )
             final_status = "pending"
-            note = "自动核验通道暂不可用，已自动转为人工核验"
+            note = "已转入常规核验队列，核验通过后自动入账"
 
     return {
         "ok": True,
