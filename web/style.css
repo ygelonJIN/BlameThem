@@ -1704,8 +1704,7 @@ body.is-gate-open .progress {
 .panel {
   position: relative;
   width: min(760px, 100%);
-  height: min(84dvh, 660px);
-  max-height: min(90dvh, 740px);
+  max-height: min(88dvh, 740px);
   margin: auto;
   display: flex;
   flex-direction: column;
@@ -2449,6 +2448,10 @@ body.is-gate-open .progress {
   pointer-events: none;
   transition: opacity 0.28s var(--ease), visibility 0.28s;
 }
+.g-modal:not(.is-open) * {
+  pointer-events: none !important;
+  visibility: hidden !important;
+}
 .g-modal.is-open {
   opacity: 1;
   visibility: visible;
@@ -2738,7 +2741,7 @@ body.is-gate-open .progress {
   height: 0;
   overflow: hidden;
 }
-.g-pane.is-active {
+.g-modal.is-open .g-pane.is-active {
   min-height: 100%;
   opacity: 1;
   visibility: visible;
