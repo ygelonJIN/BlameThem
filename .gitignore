@@ -4,8 +4,11 @@ __pycache__/
 *.pyc
 shop.db
 shop.db-*
+*.db.bak
 .master.key
 .admin.token
 run.log
 .DS_Store
 不推送/
+video/node_modules/
+video/out/

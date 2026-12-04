@@ -1,0 +1,23 @@
+{
+  "name": "blamethem-video",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "studio": "remotion studio",
+    "render:b": "remotion render src/index.ts BlameThemHook \"out/01_猎奇封条_后果自负.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
+    "render:v1": "remotion render src/index.ts BlameThemChat \"out/02_最狂客服_对话反转.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
+    "render:v2": "remotion render src/index.ts BlameThemDelivery \"out/03_全自动秒发_阅后即焚.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
+    "render:v3": "remotion render src/index.ts BlameThemSlash \"out/04_9秒激光斩价_39元.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
+    "render:v4": "remotion render src/index.ts BlameThemBarrage \"out/05_自黑弹幕墙_丑话说前头.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.242",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.242"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.1",
+    "typescript": "5.7.2"
+  }
+}

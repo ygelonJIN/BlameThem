@@ -1,0 +1,51 @@
+{
+  "durationInFrames": 920,
+  "laserFrame": 691,
+  "messages": [
+    {
+      "side": "buyer",
+      "text": "在吗，这个 Pro 账号能保多久？",
+      "at": 15
+    },
+    {
+      "side": "seller",
+      "text": "不保。",
+      "at": 142
+    },
+    {
+      "side": "buyer",
+      "text": "那封了能退款吗？",
+      "at": 176
+    },
+    {
+      "side": "seller",
+      "text": "不能。",
+      "at": 243
+    },
+    {
+      "side": "buyer",
+      "text": "有问题找谁售后？",
+      "at": 279
+    },
+    {
+      "side": "seller",
+      "text": "没人。",
+      "at": 380
+    },
+    {
+      "side": "buyer",
+      "text": "那我买完自己加价倒卖呢？",
+      "at": 430
+    },
+    {
+      "side": "seller",
+      "text": "随便。",
+      "at": 555
+    },
+    {
+      "side": "buyer",
+      "text": "……行吧，网址发我。",
+      "at": 609
+    }
+  ]
+}
