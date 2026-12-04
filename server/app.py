@@ -65,7 +65,9 @@ USER_COOKIE = "bt_user_sid"
 SESSION_TTL = 30 * 86400
 ENV_ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "").strip()
 MAINT_INTERVAL = int(os.environ.get("MAINT_INTERVAL", "30"))
-ZOMBIE_USER_TTL = 7 * 86400
+ZOMBIE_USER_TTL = 24 * 3600
+ZOMBIE_CLEAN_INTERVAL = 300
+POW_BITS = max(12, min(22, int(os.environ.get("POW_BITS", "18"))))
 RECYCLER_VERIFY_TIMEOUT = 600  # 回收商接口超过 10 分钟无结果自动转人工
 
 TERMS_VER = "v2-ecard-wallet"
@@ -152,11 +154,30 @@ def card_hash(code: str) -> str:
 
 
 # ============================================================================
-# 内存滑动窗口限流 + 本地算术防刷
+# 内存滑动窗口限流 + 图形算术验证码 + 客户端 PoW（零树莓派负担）
 # ============================================================================
 
 _RATE_LOCK = threading.Lock()
 _RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
+_USED_CHALLENGES_LOCK = threading.Lock()
+_USED_CHALLENGES: dict[str, int] = {}
+
+_GLYPHS: dict[str, list[list[tuple[float, float]]]] = {
+    "0": [[(2, 1), (8, 1), (9, 3), (9, 13), (8, 15), (2, 15), (1, 13), (1, 3), (2, 1)]],
+    "1": [[(3, 4), (6, 1), (6, 15)], [(3, 15), (9, 15)]],
+    "2": [[(1, 4), (3, 1), (8, 1), (9, 4), (9, 6), (1, 15), (9, 15)]],
+    "3": [[(1, 3), (3, 1), (8, 1), (9, 4), (8, 7), (4, 8)], [(4, 8), (8, 9), (9, 12), (8, 15), (3, 15), (1, 13)]],
+    "4": [[(7, 15), (7, 1), (1, 10), (9, 10)]],
+    "5": [[(9, 1), (2, 1), (1, 7), (7, 7), (9, 9), (9, 13), (7, 15), (2, 15), (1, 13)]],
+    "6": [[(8, 2), (6, 1), (3, 1), (1, 4), (1, 13), (3, 15), (7, 15), (9, 13), (9, 9), (7, 7), (1, 8)]],
+    "7": [[(1, 1), (9, 1), (4, 15)]],
+    "8": [[(3, 8), (1, 5), (2, 2), (5, 1), (8, 2), (9, 5), (7, 8), (3, 8), (1, 11), (2, 14), (5, 15), (8, 14), (9, 11), (7, 8)]],
+    "9": [[(9, 7), (7, 9), (3, 9), (1, 7), (1, 3), (3, 1), (7, 1), (9, 3), (9, 12), (7, 15), (3, 15), (2, 14)]],
+    "+": [[(5, 4), (5, 12)], [(1, 8), (9, 8)]],
+    "-": [[(2, 8), (8, 8)]],
+    "=": [[(1, 6), (9, 6)], [(1, 10), (9, 10)]],
+    "?": [[(2, 4), (3, 1), (7, 1), (9, 3), (9, 6), (5, 9), (5, 11)], [(5, 14), (5, 15)]],
+}
 
 
 def rate_limit(key: str, limit: int, window_sec: int, msg: str = "操作过于频繁，请稍后再试") -> None:
@@ -171,30 +192,129 @@ def rate_limit(key: str, limit: int, window_sec: int, msg: str = "操作过于�
         q_.append(now)
 
 
-def make_challenge() -> dict[str, Any]:
-    a = random.randint(3, 19)
-    b = random.randint(2, 15)
-    ans = a + b
-    exp = int(time.time()) + 300
-    nonce = secrets.token_hex(6)
-    payload = f"{ans}:{exp}:{nonce}"
-    sig = hmac.new(MASTER, f"chg:{payload}".encode(), hashlib.sha256).hexdigest()[:24]
-    token = f"{exp}.{nonce}.{sig}"
-    return {"question": f"{a} + {b} = ?", "token": token}
-
-
-def verify_challenge(token: str, answer: str) -> bool:
-    try:
-        exp_s, nonce, sig = (token or "").strip().split(".", 2)
-        exp = int(exp_s)
-        if exp < int(time.time()):
+def _has_leading_zero_bits(digest: bytes, bits: int) -> bool:
+    full_bytes, rem_bits = divmod(bits, 8)
+    for i in range(full_bytes):
+        if digest[i] != 0:
             return False
+    if rem_bits:
+        mask = (0xFF << (8 - rem_bits)) & 0xFF
+        if (digest[full_bytes] & mask) != 0:
+            return False
+    return True
+
+
+def _render_captcha_svg(expr: str) -> str:
+    """用纯矢量 <path> 拼出干扰算术图（无 <text> 节点，零外部依赖，耗时 <0.1ms）。"""
+    w, h = 152, 44
+    parts: list[str] = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">',
+        f'<rect width="{w}" height="{h}" fill="#170b0c"/>',
+    ]
+    # 干扰曲线
+    for _ in range(5):
+        x1, y1 = random.uniform(0, 28), random.uniform(4, h - 4)
+        cx, cy = random.uniform(40, w - 40), random.uniform(2, h - 2)
+        x2, y2 = random.uniform(w - 28, w), random.uniform(4, h - 4)
+        op = random.uniform(0.22, 0.42)
+        parts.append(
+            f'<path d="M{x1:.1f},{y1:.1f} Q{cx:.1f},{cy:.1f} {x2:.1f},{y2:.1f}" '
+            f'fill="none" stroke="rgba(255,66,66,{op:.2f})" stroke-width="{random.uniform(0.9, 1.5):.1f}"/>'
+        )
+    # 干扰噪点
+    for _ in range(22):
+        parts.append(
+            f'<circle cx="{random.uniform(4, w - 4):.1f}" cy="{random.uniform(4, h - 4):.1f}" '
+            f'r="{random.uniform(0.7, 1.4):.1f}" fill="rgba(255,255,255,{random.uniform(0.16, 0.36):.2f})"/>'
+        )
+    # 字符路径
+    chars = [ch for ch in expr if ch != " "]
+    step = (w - 22) / max(len(chars), 1)
+    for idx, ch in enumerate(chars):
+        strokes = _GLYPHS.get(ch)
+        if not strokes:
+            continue
+        ox = 11 + idx * step + random.uniform(-1.5, 1.5)
+        oy = 11 + random.uniform(-3.0, 3.0)
+        rot = random.uniform(-13.0, 13.0)
+        scale = random.uniform(1.12, 1.32)
+        sw = random.uniform(1.75, 2.25)
+        path_segs: list[str] = []
+        for stroke in strokes:
+            pts = [f"{px + random.uniform(-0.65, 0.65):.1f},{py + random.uniform(-0.65, 0.65):.1f}" for px, py in stroke]
+            path_segs.append("M" + " L".join(pts))
+        d = " ".join(path_segs)
+        color = "#f6f1eb" if ch.isdigit() else "#ff5c5c"
+        parts.append(
+            f'<g transform="translate({ox:.1f},{oy:.1f}) rotate({rot:.1f} 6 8) scale({scale:.2f})">'
+            f'<path d="{d}" fill="none" stroke="{color}" stroke-width="{sw:.2f}" '
+            f'stroke-linecap="round" stroke-linejoin="round"/></g>'
+        )
+    parts.append("</svg>")
+    svg_bytes = "".join(parts).encode("utf-8")
+    return "data:image/svg+xml;base64," + base64.b64encode(svg_bytes).decode("ascii")
+
+
+def make_challenge() -> dict[str, Any]:
+    if random.random() < 0.65:
+        a = random.randint(4, 19)
+        b = random.randint(2, 15)
+        ans = a + b
+        expr = f"{a}+{b}=?"
+    else:
+        a = random.randint(11, 25)
+        b = random.randint(2, a - 1)
+        ans = a - b
+        expr = f"{a}-{b}=?"
+    exp = int(time.time()) + 300
+    nonce = secrets.token_hex(12)
+    bits = POW_BITS
+    payload = f"{ans}:{exp}:{nonce}:{bits}"
+    sig = hmac.new(MASTER, f"chg:{payload}".encode(), hashlib.sha256).hexdigest()[:24]
+    token = f"{exp}.{nonce}.{bits}.{sig}"
+    return {
+        "image": _render_captcha_svg(expr),
+        "token": token,
+        "nonce": nonce,
+        "bits": bits,
+    }
+
+
+def verify_challenge(token: str, answer: str, pow_nonce: str) -> tuple[bool, str]:
+    try:
+        exp_s, nonce, bits_s, sig = (token or "").strip().split(".", 3)
+        exp = int(exp_s)
+        bits = int(bits_s)
+        now = int(time.time())
+        if exp < now:
+            return False, "验证码已过期，请点击图片刷新"
+        if bits < 12 or bits > 24:
+            return False, "安全参数无效，请刷新重试"
         ans = int((answer or "").strip())
-        payload = f"{ans}:{exp}:{nonce}"
+        payload = f"{ans}:{exp}:{nonce}:{bits}"
         expected = hmac.new(MASTER, f"chg:{payload}".encode(), hashlib.sha256).hexdigest()[:24]
-        return secrets.compare_digest(expected, sig)
+        if not secrets.compare_digest(expected, sig):
+            return False, "图形算术结果不对，请重新计算"
+
+        p_str = (pow_nonce or "").strip()
+        if not p_str or len(p_str) > 32:
+            return False, "安全校验未完成，请重试"
+        digest = hashlib.sha256(f"{nonce}:{p_str}".encode("utf-8")).digest()
+        if not _has_leading_zero_bits(digest, bits):
+            return False, "安全校验未通过，请刷新重试"
+
+        # 一次性消费，防止同一道题重放
+        with _USED_CHALLENGES_LOCK:
+            if len(_USED_CHALLENGES) > 2000:
+                expired_keys = [k for k, v in _USED_CHALLENGES.items() if v < now]
+                for k in expired_keys:
+                    _USED_CHALLENGES.pop(k, None)
+            if nonce in _USED_CHALLENGES:
+                return False, "验证码已失效，请点击图片刷新"
+            _USED_CHALLENGES[nonce] = exp
+        return True, ""
     except Exception:
-        return False
+        return False, "验证码格式无效，请刷新重试"
 
 
 # ============================================================================
@@ -642,28 +762,42 @@ def recycler_poll_verifying() -> None:
 
 
 def cleanup_zombies() -> None:
-    """清理过期会话和超过 7 天无余额、无充值、无订单的僵尸空账号，保护树莓派存储。"""
+    """清理过期会话和超过 24 小时无余额、无有效充值、无订单的僵尸空账号（被驳回的假卡密不保活）。"""
     now = int(time.time())
     cutoff = now - ZOMBIE_USER_TTL
     with DB_LOCK, closing(conn()) as c:
         c.execute("DELETE FROM user_sessions WHERE expires_at < ?", (now,))
         c.execute("DELETE FROM admin_sessions WHERE expires_at < ?", (now,))
-        c.execute(
-            """DELETE FROM users
+        zombies = c.execute(
+            """SELECT id FROM users
                WHERE balance = 0
                  AND created_at < ?
                  AND COALESCE(last_login_at, created_at) < ?
-                 AND NOT EXISTS (SELECT 1 FROM card_submissions s WHERE s.user_id = users.id)
-                 AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.user_id = users.id)""",
+                 AND NOT EXISTS (
+                   SELECT 1 FROM card_submissions s
+                   WHERE s.user_id = users.id AND s.status != 'rejected'
+                 )
+                 AND NOT EXISTS (
+                   SELECT 1 FROM orders o WHERE o.user_id = users.id
+                 )""",
             (cutoff, cutoff),
-        )
+        ).fetchall()
+        if zombies:
+            ids = [(r["id"],) for r in zombies]
+            c.executemany("DELETE FROM user_sessions WHERE user_id = ?", ids)
+            c.executemany("DELETE FROM card_submissions WHERE user_id = ? AND status = 'rejected'", ids)
+            c.executemany("DELETE FROM users WHERE id = ?", ids)
         c.commit()
 
 
 def maintenance_loop() -> None:
+    last_zombie_clean = 0.0
     while True:
         try:
-            cleanup_zombies()
+            now_mono = time.monotonic()
+            if now_mono - last_zombie_clean >= ZOMBIE_CLEAN_INTERVAL:
+                cleanup_zombies()
+                last_zombie_clean = now_mono
             recycler_poll_verifying()
         except Exception as e:
             print(f"[!] 后台维护异常: {e}")
@@ -753,6 +887,7 @@ class UserRegisterIn(BaseModel):
     password: str
     challenge_token: str
     challenge_answer: str
+    pow_nonce: str = ""
 
 
 class UserLoginIn(BaseModel):
@@ -771,23 +906,32 @@ class OrderIn(BaseModel):
 
 
 @app.get("/api/auth/challenge")
-def api_auth_challenge():
+def api_auth_challenge(req: Request):
+    tag = ip_tag(req)
+    rate_limit(f"chg:{tag}", limit=30, window_sec=300, msg="刷新验证码过于频繁，请稍后再试")
     return make_challenge()
 
 
 @app.post("/api/auth/register")
 def api_auth_register(body: UserRegisterIn, req: Request, resp: Response):
     tag = ip_tag(req)
+    rate_limit("reg:global:min", limit=12, window_sec=60, msg="当前注册人数较多，请 1 分钟后再试")
+    rate_limit("reg:global:hour", limit=60, window_sec=3600, msg="当前注册繁忙，请稍后再试")
     rate_limit(f"reg:{tag}", limit=3, window_sec=3600, msg="注册过于频繁，请 1 小时后再试")
-
-    if not verify_challenge(body.challenge_token, body.challenge_answer):
-        raise HTTPException(400, "验证算术题回答错误或已过期，请刷新重试")
 
     username = body.username.strip()
     if not re.fullmatch(r"[a-zA-Z0-9_\-]{3,24}", username):
         raise HTTPException(400, "用户名仅限 3~24 位字母、数字、下划线或横杠")
     if len(body.password) < 6 or len(body.password) > 64:
         raise HTTPException(400, "密码长度需在 6~64 位之间")
+
+    ok, err_msg = verify_challenge(body.challenge_token, body.challenge_answer, body.pow_nonce)
+    if not ok:
+        raise HTTPException(400, err_msg)
+
+    # 先查重再算 PBKDF2，避免重复用户名消耗树莓派 CPU
+    if q1("SELECT 1 FROM users WHERE username=?", (username,)):
+        raise HTTPException(409, "该用户名已被占用")
 
     now = int(time.time())
     pw_h = hash_password(body.password)

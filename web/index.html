@@ -76,9 +76,12 @@
       <button type="button" data-goto="3" data-nav="stock">现货</button>
     </nav>
 
-    <button class="wallet-pill" type="button" id="walletBtn">
-      <span id="walletBtnText">钱包</span>
-    </button>
+    <div class="topbar__right">
+      <button class="wallet-pill" type="button" id="guideBtn" aria-haspopup="dialog" aria-controls="guideModal">教程</button>
+      <button class="wallet-pill" type="button" id="walletBtn">
+        <span id="walletBtnText">钱包</span>
+      </button>
+    </div>
   </header>
 
   <!-- 右侧极简页码指示器（5 页） -->
@@ -303,6 +306,150 @@
       </div>
       <h3 class="panel__title" id="panelTitle">加载中…</h3>
       <div id="panelBody"></div>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       Google 账号使用与风控教程（居中分段终端弹窗）
+       ====================================================================== -->
+  <div class="g-modal" id="guideModal" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
+    <div class="g-panel">
+      <div class="g-panel__progress" id="guideProgress" aria-hidden="true"></div>
+
+      <header class="g-panel__head">
+        <h3 class="g-title" id="guideTitle">Google 账号使用教程</h3>
+        <button class="g-close" type="button" id="guideClose" aria-label="关闭教程">关闭 ×</button>
+      </header>
+
+      <div class="g-fmt">
+        <span class="g-fmt__label">卡密格式</span>
+        <div class="g-fmt__code">
+          <b>Google账号</b><i>----</i><b>密码</b><i>----</i><b>辅助邮箱</b><i>----</i><b class="is-key">2FA密钥</b>
+        </div>
+      </div>
+
+      <div class="g-tabs" role="tablist" aria-label="教程章节">
+        <button class="g-tab is-active" type="button" data-guide-tab="0" role="tab" aria-selected="true"><span>01</span>登录步骤</button>
+        <button class="g-tab" type="button" data-guide-tab="1" role="tab" aria-selected="false"><span>02</span>必守红线</button>
+        <button class="g-tab" type="button" data-guide-tab="2" role="tab" aria-selected="false"><span>03</span>7天后加固</button>
+      </div>
+
+      <div class="g-stage" id="guideStage">
+        <!-- 01 登录步骤 -->
+        <div class="g-pane is-active" data-guide-pane="0">
+          <div class="g-step-cards">
+            <article class="g-step-card">
+              <div class="g-step-card__top">
+                <div class="g-step-card__num">01</div>
+                <h4 class="g-step-card__h">获取 2FA 验证码</h4>
+                <p class="g-step-card__p">复制卡密末段的 <code>2FA密钥</code>，粘贴到工具站生成 6 位数字验证码。</p>
+              </div>
+              <div class="g-step-card__foot">
+                <a class="g-ext-link" href="https://2fa.live" target="_blank" rel="noopener noreferrer">2fa.live ↗</a>
+                <a class="g-ext-link" href="https://2fa.fun" target="_blank" rel="noopener noreferrer">2fa.fun ↗</a>
+              </div>
+            </article>
+            <article class="g-step-card">
+              <div class="g-step-card__top">
+                <div class="g-step-card__num">02</div>
+                <h4 class="g-step-card__h">输入账密登录</h4>
+                <p class="g-step-card__p">打开 Google 登录页，输入卡密中的账号和密码，点击下一步。</p>
+              </div>
+              <div class="g-step-card__foot">
+                <a class="g-ext-link" href="https://accounts.google.com/" target="_blank" rel="noopener noreferrer">Google 登录页 ↗</a>
+              </div>
+            </article>
+            <article class="g-step-card">
+              <div class="g-step-card__top">
+                <div class="g-step-card__num">03</div>
+                <h4 class="g-step-card__h">通过两步验证</h4>
+                <p class="g-step-card__p">安全验证页选择 <strong>两步验证 / 身份验证器</strong>，填入刚才生成的 6 位验证码即可登录。</p>
+              </div>
+              <div class="g-step-card__foot">
+                <span class="g-step-card__meta">6 位动态码 · 30s 刷新</span>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <!-- 02 必守红线 -->
+        <div class="g-pane" data-guide-pane="1">
+          <div class="g-risk-list">
+            <div class="g-risk-item">
+              <span class="g-risk-item__num">01</span>
+              <div class="g-risk-item__body">
+                <strong>立刻更换 2FA 权限</strong>
+                <p>登录后第一时间换成自己的 2FA 身份验证器并绑定个人安全信息。本站绝无售后，不换 2FA 导致被找回，后果自负。</p>
+              </div>
+            </div>
+            <div class="g-risk-item">
+              <span class="g-risk-item__num">02</span>
+              <div class="g-risk-item__body">
+                <strong>7 天内严禁改密码</strong>
+                <p>登录后务必满 7 天再改密码。立即改密极易触发 Google 风控封号；未满 7 天改密导致的封号，后果自负。</p>
+              </div>
+            </div>
+            <div class="g-risk-item">
+              <span class="g-risk-item__num">03</span>
+              <div class="g-risk-item__body">
+                <strong>清除邮件转发后门</strong>
+                <p>登录成功后立刻访问 <a class="g-ext-link" href="https://mail.google.com/mail/u/0/#settings/fwdandpop" target="_blank" rel="noopener noreferrer">Gmail 转发设置 ↗</a>，删除或替换陌生转发地址，防止验证码被截获。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 03 7天后加固 -->
+        <div class="g-pane" data-guide-pane="2">
+          <div class="g-harden-banner">
+            干净、稳定的固定 IP 环境下正常使用满 <strong>7 天</strong>后，按以下顺序操作：
+          </div>
+          <div class="g-harden-grid">
+            <div class="g-h-item">
+              <span class="g-h-item__n">01</span>
+              <div class="g-h-item__c">
+                <strong>绑定手机号</strong>
+                <p>绑定本人长期可用的手机号。</p>
+              </div>
+            </div>
+            <div class="g-h-item">
+              <span class="g-h-item__n">02</span>
+              <div class="g-h-item__c">
+                <strong>添加辅助邮箱</strong>
+                <p>设置本人常用的恢复邮箱。</p>
+              </div>
+            </div>
+            <div class="g-h-item">
+              <span class="g-h-item__n">03</span>
+              <div class="g-h-item__c">
+                <strong>核验 2FA 验证器</strong>
+                <p>在 <a class="g-ext-link" href="https://myaccount.google.com/security" target="_blank" rel="noopener noreferrer">安全设置 ↗</a> 确认已更换为自己的验证器。</p>
+              </div>
+            </div>
+            <div class="g-h-item">
+              <span class="g-h-item__n">04</span>
+              <div class="g-h-item__c">
+                <strong>登出陌生设备</strong>
+                <p>在 <a class="g-ext-link" href="https://myaccount.google.com/device-activity" target="_blank" rel="noopener noreferrer">设备管理 ↗</a> 剔除残留的其他登录设备。</p>
+              </div>
+            </div>
+            <div class="g-h-item g-h-item--full">
+              <span class="g-h-item__n">05</span>
+              <div class="g-h-item__c">
+                <strong>最后一步：修改密码</strong>
+                <p>切记将修改密码作为最后一步操作，严禁前置。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="g-foot">
+        <div class="g-foot__actions">
+          <button class="g-btn" type="button" id="guidePrevBtn" disabled>← 上一步</button>
+          <button class="g-btn g-btn--primary" type="button" id="guideNextBtn">下一步：必守红线 →</button>
+        </div>
+      </footer>
     </div>
   </div>
 

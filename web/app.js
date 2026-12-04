@@ -975,8 +975,14 @@
     }
   }
 
+  const guideModal = $("#guideModal");
+
   function isOverlayOpen() {
-    return gate.classList.contains("is-open") || modal.classList.contains("is-open");
+    return (
+      gate.classList.contains("is-open") ||
+      modal.classList.contains("is-open") ||
+      !!guideModal?.classList.contains("is-open")
+    );
   }
 
   // 现货页专属：纯静默二次滑动保护（无画面抖动、无提示条，仅静默吸收惯性，停顿后再滑一次才翻页）
@@ -1643,7 +1649,73 @@
 
   $("#panelClose")?.addEventListener("click", closeModal);
   modal?.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
-  window.addEventListener("keydown", (e) => { if (e.key === "Escape" && modal.classList.contains("is-open")) closeModal(); });
+  window.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (guideModal?.classList.contains("is-open")) {
+      closeGuideModal();
+    } else if (modal.classList.contains("is-open")) {
+      closeModal();
+    }
+  });
+
+  /* --------------------------------------------------------------------------
+     9B. 顶栏教程弹窗（居中分段终端弹窗）
+     -------------------------------------------------------------------------- */
+  const guideBtn = $("#guideBtn");
+  const guideClose = $("#guideClose");
+  const guideProgress = $("#guideProgress");
+  const guidePrevBtn = $("#guidePrevBtn");
+  const guideNextBtn = $("#guideNextBtn");
+  const guideTabs = $$("[data-guide-tab]");
+  const guidePanes = $$("[data-guide-pane]");
+  const guideStage = $("#guideStage");
+
+  const GUIDE_NEXT_LABELS = [
+    "下一步：必守红线 →",
+    "下一步：7天后加固 →",
+    "已读完，关闭 ×",
+  ];
+  let guideCur = 0;
+
+  function setGuideTab(idx) {
+    guideCur = idx;
+    guideTabs.forEach((t, i) => {
+      const active = i === idx;
+      t.classList.toggle("is-active", active);
+      t.setAttribute("aria-selected", String(active));
+    });
+    guidePanes.forEach((p, i) => p.classList.toggle("is-active", i === idx));
+    if (guideProgress) guideProgress.style.width = `${((idx + 1) / GUIDE_NEXT_LABELS.length) * 100}%`;
+    if (guidePrevBtn) guidePrevBtn.disabled = idx === 0;
+    if (guideNextBtn) guideNextBtn.textContent = GUIDE_NEXT_LABELS[idx];
+    if (guideStage) guideStage.scrollTop = 0;
+  }
+
+  function openGuideModal() {
+    if (!guideModal) return;
+    guideModal.classList.add("is-open");
+    guideBtn?.classList.add("is-active");
+    syncStockCursorVisibility();
+  }
+
+  function closeGuideModal() {
+    if (!guideModal) return;
+    guideModal.classList.remove("is-open");
+    guideBtn?.classList.remove("is-active");
+    syncStockCursorVisibility();
+  }
+
+  guideBtn?.addEventListener("click", () => {
+    guideModal?.classList.contains("is-open") ? closeGuideModal() : openGuideModal();
+  });
+  guideClose?.addEventListener("click", closeGuideModal);
+  guideModal?.addEventListener("click", (e) => { if (e.target === guideModal) closeGuideModal(); });
+  guideTabs.forEach((t) => t.addEventListener("click", () => setGuideTab(Number(t.dataset.guideTab))));
+  guidePrevBtn?.addEventListener("click", () => { if (guideCur > 0) setGuideTab(guideCur - 1); });
+  guideNextBtn?.addEventListener("click", () => {
+    if (guideCur < GUIDE_NEXT_LABELS.length - 1) setGuideTab(guideCur + 1);
+    else closeGuideModal();
+  });
 
   panelBody?.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-copy]");
@@ -1721,13 +1793,112 @@
     renderWalletView(defaultTab);
   }
 
+  // 轻量纯 JS SHA-256（兼容 HTTP/HTTPS，避免 crypto.subtle 跨边界开销，专为客户端 PoW 优化）
+  const _SHA256_K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ]);
+  const _SHA256_W = new Uint32Array(64);
+  const _SHA256_BUF = new Uint8Array(128);
+
+  function sha256FirstWordAscii(str) {
+    const len = str.length;
+    const total = ((len + 9 + 63) >> 6) << 6;
+    const buf = total <= 128 ? _SHA256_BUF : new Uint8Array(total);
+    buf.fill(0, 0, total);
+    for (let i = 0; i < len; i++) buf[i] = str.charCodeAt(i) & 0xff;
+    buf[len] = 0x80;
+    const bitLen = len * 8;
+    buf[total - 4] = (bitLen >>> 24) & 0xff;
+    buf[total - 3] = (bitLen >>> 16) & 0xff;
+    buf[total - 2] = (bitLen >>> 8) & 0xff;
+    buf[total - 1] = bitLen & 0xff;
+
+    let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+    let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+    const W = _SHA256_W;
+    const K = _SHA256_K;
+
+    for (let off = 0; off < total; off += 64) {
+      for (let i = 0; i < 16; i++) {
+        const j = off + i * 4;
+        W[i] = ((buf[j] << 24) | (buf[j + 1] << 16) | (buf[j + 2] << 8) | buf[j + 3]) >>> 0;
+      }
+      for (let i = 16; i < 64; i++) {
+        const w15 = W[i - 15], w2 = W[i - 2];
+        const s0 = ((w15 >>> 7) | (w15 << 25)) ^ ((w15 >>> 18) | (w15 << 14)) ^ (w15 >>> 3);
+        const s1 = ((w2 >>> 17) | (w2 << 15)) ^ ((w2 >>> 19) | (w2 << 13)) ^ (w2 >>> 10);
+        W[i] = (W[i - 16] + s0 + W[i - 7] + s1) >>> 0;
+      }
+      let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+      for (let i = 0; i < 64; i++) {
+        const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+        const ch = (e & f) ^ (~e & g);
+        const t1 = (h + S1 + ch + K[i] + W[i]) >>> 0;
+        const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const t2 = (S0 + maj) >>> 0;
+        h = g; g = f; f = e; e = (d + t1) >>> 0;
+        d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+      }
+      h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+      h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+    }
+    return h0;
+  }
+
+  async function solvePow(nonce, bits, signal) {
+    if (!nonce || !bits) return "";
+    const shift = 32 - bits;
+    const prefix = `${nonce}:`;
+    let counter = 0;
+    const BATCH = 4000;
+    while (!signal.cancelled) {
+      const end = counter + BATCH;
+      for (; counter < end; counter++) {
+        if ((sha256FirstWordAscii(prefix + counter) >>> shift) === 0) {
+          return String(counter);
+        }
+      }
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    return null;
+  }
+
+  let _authPowSignal = null;
+
   async function renderAuthView(mode = "login") {
+    if (_authPowSignal) _authPowSignal.cancelled = true;
     panelHead.textContent = "站内钱包";
     panelTitle.textContent = mode === "login" ? "登录站内钱包" : "注册站内钱包";
 
     let chg = null;
+    let powPromise = null;
+
+    const startChallenge = async () => {
+      if (_authPowSignal) _authPowSignal.cancelled = true;
+      const sig = { cancelled: false };
+      _authPowSignal = sig;
+      chg = null;
+      powPromise = null;
+      try {
+        chg = await reqJSON("/api/auth/challenge");
+      } catch {
+        return null;
+      }
+      if (sig.cancelled) return null;
+      powPromise = solvePow(chg.nonce, chg.bits, sig);
+      return chg;
+    };
+
     if (mode === "register") {
-      try { chg = await reqJSON("/api/auth/challenge"); } catch {}
+      await startChallenge();
     }
 
     panelBody.innerHTML = `
@@ -1745,31 +1916,46 @@
           <label for="authPass">密码（${mode === "register" ? "6~64 位，请牢记，本站无找回功能" : "输入你的密码"}）</label>
           <input id="authPass" type="password" placeholder="输入密码" required>
         </div>
-        ${
-          mode === "register" && chg
-            ? `
-          <div class="w-field">
-            <label for="authChg">防刷验证</label>
-            <div class="w-challenge-row">
-              <span class="w-challenge-q">${escapeHTML(chg.question)}</span>
-              <input id="authChg" type="number" placeholder="输入得数" required>
-            </div>
-          </div>`
-            : ""
-        }
+        <div class="w-auth-slot">
+          ${
+            mode === "register"
+              ? `
+            <div class="w-field">
+              <label for="authChg">图形防刷验证（点击图片可刷新）</label>
+              <div class="w-challenge-row">
+                <img class="w-challenge-img" id="authChgImg" src="${chg ? chg.image : ""}" alt="图形验证码" title="点击刷新验证码">
+                <input id="authChg" type="number" inputmode="numeric" placeholder="输入得数" required>
+              </div>
+            </div>`
+              : `<p class="w-auth-tip">仅支持站内钱包余额买货秒发；密码无找回功能，请自行妥善保存。</p>`
+          }
+        </div>
         <div class="w-err" id="authErr"></div>
-        <button class="btn-solid" type="submit">${mode === "login" ? "登录钱包 →" : "创建钱包并登录 →"}</button>
+        <button class="btn-solid" id="authSubmitBtn" type="submit">${mode === "login" ? "登录钱包 →" : "创建钱包并登录 →"}</button>
       </form>
     `;
 
+    const refreshCaptchaUI = async () => {
+      const imgEl = $("#authChgImg");
+      const inpEl = $("#authChg");
+      const fresh = await startChallenge();
+      if (fresh && imgEl) imgEl.src = fresh.image;
+      if (inpEl) inpEl.value = "";
+    };
+
     $("#tabAuthLogin")?.addEventListener("click", () => renderAuthView("login"));
     $("#tabAuthReg")?.addEventListener("click", () => renderAuthView("register"));
+    $("#authChgImg")?.addEventListener("click", () => {
+      refreshCaptchaUI();
+    });
     $("#authUser")?.focus();
 
     $("#authForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const errEl = $("#authErr");
+      const btnEl = $("#authSubmitBtn");
       errEl.textContent = "";
+      const origText = btnEl ? btnEl.textContent : "";
       try {
         if (mode === "login") {
           await reqJSON("/api/auth/login", {
@@ -1777,16 +1963,27 @@
             body: { username: $("#authUser").value.trim(), password: $("#authPass").value },
           });
         } else {
+          if (!chg) await refreshCaptchaUI();
+          if (!chg) throw new Error("验证码加载失败，请稍后重试");
+          if (btnEl) {
+            btnEl.disabled = true;
+            btnEl.textContent = "安全校验中…";
+          }
+          const powNonce = await powPromise;
+          if (powNonce === null) return;
+          if (btnEl) btnEl.textContent = "正在创建钱包…";
           await reqJSON("/api/auth/register", {
             method: "POST",
             body: {
               username: $("#authUser").value.trim(),
               password: $("#authPass").value,
-              challenge_token: chg ? chg.token : "",
+              challenge_token: chg.token,
               challenge_answer: $("#authChg") ? $("#authChg").value.trim() : "",
+              pow_nonce: powNonce,
             },
           });
         }
+        if (_authPowSignal) _authPowSignal.cancelled = true;
         await Promise.all([refreshWallet(), refreshCardLinks()]);
         toast("已登录钱包");
         if (state.pendingSku) {
@@ -1798,6 +1995,14 @@
         }
       } catch (err) {
         errEl.textContent = err.message;
+        if (mode === "register" && !/过于频繁|繁忙|较多/.test(err.message || "")) {
+          refreshCaptchaUI();
+        }
+      } finally {
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.textContent = origText;
+        }
       }
     });
   }
@@ -1810,115 +2015,114 @@
     panelHead.textContent = `钱包账号 · ${w.username}`;
     panelTitle.textContent = "电子卡充值与余额管理";
 
-    let bodyHtml = "";
-    if (activeTab === "topup") {
-      const linksHtml = (meta.items || []).length
-        ? `<div class="card-link-grid">
-            ${meta.items
-              .map(
-                (lk) => `
-              <a class="card-link-item" href="${escapeHTML(lk.url)}" target="_blank" rel="noopener">
-                <span class="card-link-item__face">¥${formatPriceShort(lk.face_value)}</span>
-                <span class="card-link-item__title">${escapeHTML(lk.title)}</span>
-                <span class="card-link-item__go">去官方购买 ↗</span>
-              </a>`
-              )
-              .join("")}
-          </div>`
-        : '<div class="warn-box">店主暂未配置购卡链接，请稍后再试。</div>';
+    const linksHtml = (meta.items || []).length
+      ? `<div class="card-link-grid">
+          ${meta.items
+            .map(
+              (lk) => `
+            <a class="card-link-item" href="${escapeHTML(lk.url)}" target="_blank" rel="noopener">
+              <span class="card-link-item__face">¥${formatPriceShort(lk.face_value)}</span>
+              <span class="card-link-item__title">${escapeHTML(lk.title)}</span>
+              <span class="card-link-item__go">去官方购买 ↗</span>
+            </a>`
+            )
+            .join("")}
+        </div>`
+      : '<div class="warn-box">店主暂未配置购卡链接，请稍后再试。</div>';
 
-      const recentCards = (w.cards || []).length
-        ? `<div class="w-list">
-            ${w.cards
-              .map(
-                (c) => `
-              <div class="w-row">
-                <div>
-                  <div>${escapeHTML(c.card_mask)}</div>
-                  <div class="w-row__sub">${escapeHTML(c.sub_no)} · ${fmtTimeShort(c.created_at)}${c.reject_reason ? ` · ${escapeHTML(c.reject_reason)}` : ""}</div>
-                </div>
-                <div style="text-align:right">
-                  <span class="w-tag ${escapeHTML(c.status)}">${escapeHTML(CARD_STATUS_CN[c.status] || c.status)}</span>
-                  ${c.real_face > 0 ? `<div class="w-row__sub" style="color:#3ddc84">+¥${formatMoney(c.real_face)}</div>` : ""}
-                </div>
+    const recentCards = (w.cards || []).length
+      ? `<div class="w-list">
+          ${w.cards
+            .map(
+              (c) => `
+            <div class="w-row">
+              <div>
+                <div>${escapeHTML(c.card_mask)}</div>
+                <div class="w-row__sub">${escapeHTML(c.sub_no)} · ${fmtTimeShort(c.created_at)}${c.reject_reason ? ` · ${escapeHTML(c.reject_reason)}` : ""}</div>
+              </div>
+              <div style="text-align:right">
+                <span class="w-tag ${escapeHTML(c.status)}">${escapeHTML(CARD_STATUS_CN[c.status] || c.status)}</span>
+                ${c.real_face > 0 ? `<div class="w-row__sub" style="color:#3ddc84">+¥${formatMoney(c.real_face)}</div>` : ""}
+              </div>
+            </div>`
+            )
+            .join("")}
+        </div>`
+      : '<div class="deliver-note" style="margin-top:12px">暂无卡密提交记录。</div>';
+
+    const topupHtml = `
+      <div style="font-family:var(--f-mono);font-size:11px;color:var(--dim);margin-bottom:8px">STEP 1 · 用微信 / 支付宝在官方渠道购买电子卡</div>
+      ${linksHtml}
+
+      <div style="font-family:var(--f-mono);font-size:11px;color:var(--dim);margin-bottom:8px">STEP 2 · 复制 16 位卡密粘贴到下方，核验后按实际面额自动入账</div>
+      <form class="w-form" id="cardSubmitForm" autocomplete="off">
+        <div class="w-field">
+          <label for="cardCodeInput">电子卡卡密（16 位字母数字，支持带横杠或空格）</label>
+          <input id="cardCodeInput" type="text" placeholder="XXXX-XXXX-XXXX-XXXX" spellcheck="false" required>
+        </div>
+        ${
+          meta.require_claimed_face
+            ? `<div class="w-field">
+                <label for="cardFaceSelect">卡面金额（仅供参考，最终以实测面额为准）</label>
+                <select id="cardFaceSelect" required>
+                  <option value="">请选择面额</option>
+                  ${(meta.items || []).map((lk) => `<option value="${lk.face_value}">¥${formatPriceShort(lk.face_value)} — ${escapeHTML(lk.title)}</option>`).join("")}
+                </select>
               </div>`
-              )
-              .join("")}
-          </div>`
-        : '<div class="deliver-note" style="margin-top:12px">暂无卡密提交记录。</div>';
+            : ""
+        }
+        <div class="w-err" id="cardSubmitErr"></div>
+        <button class="btn-solid" type="submit">提交卡密充余额 →</button>
+      </form>
 
-      bodyHtml = `
-        <div style="font-family:var(--f-mono);font-size:11px;color:var(--dim);margin-bottom:8px">STEP 1 · 用微信 / 支付宝在官方渠道购买电子卡</div>
-        ${linksHtml}
+      <div style="font-family:var(--f-mono);font-size:11px;color:var(--dim);margin-top:18px">最近充值记录（点上方「刷新」查看最新入账状态）</div>
+      ${recentCards}
+    `;
 
-        <div style="font-family:var(--f-mono);font-size:11px;color:var(--dim);margin-bottom:8px">STEP 2 · 复制 16 位卡密粘贴到下方，核验后按实际面额自动入账</div>
-        <form class="w-form" id="cardSubmitForm" autocomplete="off">
-          <div class="w-field">
-            <label for="cardCodeInput">电子卡卡密（16 位字母数字，支持带横杠或空格）</label>
-            <input id="cardCodeInput" type="text" placeholder="XXXX-XXXX-XXXX-XXXX" spellcheck="false" required>
-          </div>
-          ${
-            meta.require_claimed_face
-              ? `<div class="w-field">
-                  <label for="cardFaceSelect">卡面金额（仅供参考，最终以实测面额为准）</label>
-                  <select id="cardFaceSelect" required>
-                    <option value="">请选择面额</option>
-                    ${(meta.items || []).map((lk) => `<option value="${lk.face_value}">¥${formatPriceShort(lk.face_value)} — ${escapeHTML(lk.title)}</option>`).join("")}
-                  </select>
-                </div>`
-              : ""
-          }
-          <div class="w-err" id="cardSubmitErr"></div>
-          <button class="btn-solid" type="submit">提交卡密充余额 →</button>
-        </form>
+    const ordersHtml = (w.orders || []).length
+      ? `<div class="w-list">
+          ${w.orders
+            .map(
+              (o) => `
+            <div class="w-row">
+              <div>
+                <div>${escapeHTML(o.title)} <span style="color:var(--dim)">· ¥${formatMoney(o.amount)}</span></div>
+                <div class="w-row__sub">${escapeHTML(o.order_no)} · ${fmtTimeShort(o.created_at)}</div>
+              </div>
+              <div>
+                ${
+                  o.viewed
+                    ? '<span class="w-tag">已封存</span>'
+                    : `<button type="button" class="copy-btn" data-open-order="${escapeHTML(o.order_no)}">查看账号（仅1次）</button>`
+                }
+              </div>
+            </div>`
+            )
+            .join("")}
+        </div>`
+      : '<div class="deliver-note">还没有购买记录。充值余额后可在「现货清单」秒买秒发。</div>';
 
-        <div style="font-family:var(--f-mono);font-size:11px;color:var(--dim);margin-top:18px">最近充值记录（点上方「刷新」查看最新入账状态）</div>
-        ${recentCards}
-      `;
-    } else if (activeTab === "orders") {
-      bodyHtml = (w.orders || []).length
-        ? `<div class="w-list" style="max-height:360px">
-            ${w.orders
-              .map(
-                (o) => `
-              <div class="w-row">
-                <div>
-                  <div>${escapeHTML(o.title)} <span style="color:var(--dim)">· ¥${formatMoney(o.amount)}</span></div>
-                  <div class="w-row__sub">${escapeHTML(o.order_no)} · ${fmtTimeShort(o.created_at)}</div>
-                </div>
-                <div>
-                  ${
-                    o.viewed
-                      ? '<span class="w-tag">已封存</span>'
-                      : `<button type="button" class="copy-btn" data-open-order="${escapeHTML(o.order_no)}">查看账号（仅1次）</button>`
-                  }
-                </div>
-              </div>`
-              )
-              .join("")}
-          </div>`
-        : '<div class="deliver-note">还没有购买记录。充值余额后可在「现货清单」秒买秒发。</div>';
-    } else {
-      bodyHtml = (w.logs || []).length
-        ? `<div class="w-list" style="max-height:360px">
-            ${w.logs
-              .map(
-                (l) => `
-              <div class="w-row">
-                <div>
-                  <div>${escapeHTML(l.note || l.kind)}</div>
-                  <div class="w-row__sub">${escapeHTML(l.ref_id || "")} · ${fmtTimeShort(l.created_at)}</div>
-                </div>
-                <div style="text-align:right">
-                  <div style="color:${l.delta >= 0 ? "#3ddc84" : "var(--red)"};font-weight:700">${l.delta >= 0 ? "+" : ""}¥${formatMoney(l.delta)}</div>
-                  <div class="w-row__sub">余 ¥${formatMoney(l.balance_after)}</div>
-                </div>
-              </div>`
-              )
-              .join("")}
-          </div>`
-        : '<div class="deliver-note">暂无余额变动记录。</div>';
-    }
+    const logsHtml = (w.logs || []).length
+      ? `<div class="w-list">
+          ${w.logs
+            .map(
+              (l) => `
+            <div class="w-row">
+              <div>
+                <div>${escapeHTML(l.note || l.kind)}</div>
+                <div class="w-row__sub">${escapeHTML(l.ref_id || "")} · ${fmtTimeShort(l.created_at)}</div>
+              </div>
+              <div style="text-align:right">
+                <div style="color:${l.delta >= 0 ? "#3ddc84" : "var(--red)"};font-weight:700">${l.delta >= 0 ? "+" : ""}¥${formatMoney(l.delta)}</div>
+                <div class="w-row__sub">余 ¥${formatMoney(l.balance_after)}</div>
+              </div>
+            </div>`
+            )
+            .join("")}
+        </div>`
+      : '<div class="deliver-note">暂无余额变动记录。</div>';
+
+    let currentTab = activeTab;
 
     panelBody.innerHTML = `
       <div class="w-head-bar">
@@ -1935,16 +2139,24 @@
         <button type="button" class="w-tab ${activeTab === "logs" ? "is-active" : ""}" data-wtab="logs">余额明细</button>
       </div>
 
-      ${bodyHtml}
+      <div class="w-stage">
+        <div class="w-pane ${activeTab === "topup" ? "is-active" : ""}" data-wpane="topup">${topupHtml}</div>
+        <div class="w-pane ${activeTab === "orders" ? "is-active" : ""}" data-wpane="orders">${ordersHtml}</div>
+        <div class="w-pane ${activeTab === "logs" ? "is-active" : ""}" data-wpane="logs">${logsHtml}</div>
+      </div>
     `;
 
     $$("[data-wtab]", panelBody).forEach((b) => {
-      b.addEventListener("click", () => renderWalletView(b.dataset.wtab));
+      b.addEventListener("click", () => {
+        currentTab = b.dataset.wtab;
+        $$("[data-wtab]", panelBody).forEach((t) => t.classList.toggle("is-active", t.dataset.wtab === currentTab));
+        $$("[data-wpane]", panelBody).forEach((p) => p.classList.toggle("is-active", p.dataset.wpane === currentTab));
+      });
     });
 
     $("#wRefreshBtn")?.addEventListener("click", async () => {
       await Promise.all([refreshWallet(), refreshCardLinks()]);
-      renderWalletView(activeTab);
+      renderWalletView(currentTab);
       toast("钱包状态已刷新");
     });
 

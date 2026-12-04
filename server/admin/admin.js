@@ -847,26 +847,32 @@
           <label for="fSkuNotice">注意事项（详情弹窗警示框，选填）</label>
           <textarea id="fSkuNotice" rows="3" placeholder="例如 建议使用对应地区干净节点登录，登录后请尽快自行接管">${esc(sku ? sku.notice || "" : "")}</textarea>
         </div>
-        <div class="field-row">
-          <div class="field">
-            <label for="fSkuPrice">原价（元）</label>
-            <input id="fSkuPrice" type="number" step="0.01" min="0.01" value="${sku ? sku.price : ""}" placeholder="38" required>
+        <div class="promo-box">
+          <div class="promo-box__head">
+            <span class="promo-box__title">定价与限时优惠</span>
+            <span class="promo-box__status" id="promoSummary">未开启优惠</span>
           </div>
-          <div class="field">
-            <label for="fSkuPromoPrice">限时优惠价（元，选填）</label>
-            <input id="fSkuPromoPrice" type="number" step="0.01" min="0.01" value="${sku && sku.promo_price != null ? sku.promo_price : ""}" placeholder="留空表示无优惠">
+          <div class="field-row">
+            <div class="field" style="margin-bottom:0">
+              <label for="fSkuPrice">原价（元）</label>
+              <input id="fSkuPrice" type="number" step="0.01" min="0.01" value="${sku ? sku.price : ""}" placeholder="38" required>
+            </div>
+            <div class="field" style="margin-bottom:0">
+              <label for="fSkuPromoPrice">限时优惠价（元，选填）</label>
+              <input id="fSkuPromoPrice" type="number" step="0.01" min="0.01" value="${sku && sku.promo_price != null ? sku.promo_price : ""}" placeholder="留空表示无优惠">
+            </div>
           </div>
-        </div>
-        <div class="field">
-          <label for="fSkuPromoEnd">恢复原价时间（留空 = 不限时长期特价）</label>
-          <input id="fSkuPromoEnd" type="datetime-local" value="${sku && sku.promo_ends_at ? toDatetimeLocal(sku.promo_ends_at) : ""}">
-          <div class="promo-presets" id="promoPresets">
-            <button type="button" class="promo-preset-btn" data-hours="1">+1小时</button>
-            <button type="button" class="promo-preset-btn" data-hours="3">+3小时</button>
-            <button type="button" class="promo-preset-btn" data-hours="6">+6小时</button>
-            <button type="button" class="promo-preset-btn" data-hours="24">+24小时</button>
-            <button type="button" class="promo-preset-btn" data-action="forever">不限时</button>
-            <button type="button" class="promo-preset-btn is-danger" data-action="clear">清除优惠</button>
+          <div class="field promo-box__time">
+            <label for="fSkuPromoEnd">恢复原价时间（留空 = 不限时长期特价）</label>
+            <input id="fSkuPromoEnd" class="promo-dt-input" type="datetime-local" value="${sku && sku.promo_ends_at ? toDatetimeLocal(sku.promo_ends_at) : ""}">
+            <div class="promo-presets" id="promoPresets">
+              <button type="button" class="promo-preset-btn" data-hours="1">+1小时</button>
+              <button type="button" class="promo-preset-btn" data-hours="3">+3小时</button>
+              <button type="button" class="promo-preset-btn" data-hours="6">+6小时</button>
+              <button type="button" class="promo-preset-btn" data-hours="24">+24小时</button>
+              <button type="button" class="promo-preset-btn" data-action="forever">不限时</button>
+              <button type="button" class="promo-preset-btn is-danger" data-action="clear">清除优惠</button>
+            </div>
           </div>
         </div>
         <div class="toolbar" style="margin-top:20px">
@@ -879,20 +885,74 @@
 
     $("fSkuTitle").focus();
     $("btnCancelSku").addEventListener("click", closeDrawer);
+
+    function syncPromoSummary() {
+      const sumEl = $("promoSummary");
+      if (!sumEl) return;
+      const orig = parseFloat($("fSkuPrice").value);
+      const promoRaw = $("fSkuPromoPrice").value.trim();
+      const endRaw = $("fSkuPromoEnd").value.trim();
+      sumEl.classList.remove("is-live", "is-err");
+      if (!promoRaw) {
+        sumEl.textContent = "未开启优惠";
+        return;
+      }
+      const promo = parseFloat(promoRaw);
+      if (!(promo > 0) || (Number.isFinite(orig) && promo >= orig)) {
+        sumEl.textContent = "限时价须低于原价";
+        sumEl.classList.add("is-err");
+        return;
+      }
+      if (!endRaw) {
+        sumEl.textContent = `长期特价 ¥${promo}（不限时）`;
+        sumEl.classList.add("is-live");
+        return;
+      }
+      const ts = Math.floor(Date.parse(endRaw) / 1000);
+      if (!Number.isFinite(ts)) {
+        sumEl.textContent = "时间格式无效";
+        sumEl.classList.add("is-err");
+        return;
+      }
+      const left = ts - Math.floor(Date.now() / 1000);
+      if (left <= 0) {
+        sumEl.textContent = "所选时间已过期（将按原价）";
+        sumEl.classList.add("is-err");
+        return;
+      }
+      const hrs = Math.floor(left / 3600);
+      const mins = Math.floor((left % 3600) / 60);
+      const durText = hrs >= 24 ? `${Math.floor(hrs / 24)}天${hrs % 24}小时` : hrs > 0 ? `${hrs}小时${mins}分` : `${Math.max(1, mins)}分钟`;
+      sumEl.textContent = `限时 ¥${promo} · ${durText}后恢复原价`;
+      sumEl.classList.add("is-live");
+    }
+
+    $("fSkuPrice").addEventListener("input", syncPromoSummary);
+    $("fSkuPromoPrice").addEventListener("input", syncPromoSummary);
+    $("fSkuPromoEnd").addEventListener("input", () => {
+      document.querySelectorAll("#promoPresets .promo-preset-btn").forEach((b) => b.classList.remove("is-active"));
+      syncPromoSummary();
+    });
+    syncPromoSummary();
+
     $("promoPresets")?.addEventListener("click", (ev) => {
       const btn = ev.target.closest("button");
       if (!btn) return;
+      document.querySelectorAll("#promoPresets .promo-preset-btn").forEach((b) => b.classList.remove("is-active"));
       const hrs = Number(btn.getAttribute("data-hours") || 0);
       const act = btn.getAttribute("data-action");
       if (hrs > 0) {
         const targetTs = Math.floor(Date.now() / 1000) + hrs * 3600;
         $("fSkuPromoEnd").value = toDatetimeLocal(targetTs);
+        btn.classList.add("is-active");
       } else if (act === "forever") {
         $("fSkuPromoEnd").value = "";
+        btn.classList.add("is-active");
       } else if (act === "clear") {
         $("fSkuPromoPrice").value = "";
         $("fSkuPromoEnd").value = "";
       }
+      syncPromoSummary();
     });
     $("skuForm").addEventListener("submit", async (e) => {
       e.preventDefault();

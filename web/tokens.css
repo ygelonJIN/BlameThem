@@ -62,16 +62,34 @@ input[type="number"],
 input[type="search"],
 input[type="email"],
 input[type="url"],
+input[type="datetime-local"],
+input[type="date"],
+input[type="time"],
 textarea,
 select {
   appearance: none;
   -webkit-appearance: none;
+  color-scheme: dark;
   border-radius: var(--radius);
   background-color: var(--ink);
   color: var(--paper);
   border: 1px solid var(--line-strong);
   font-family: inherit;
   transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+
+input[type="datetime-local"]::-webkit-calendar-picker-indicator,
+input[type="date"]::-webkit-calendar-picker-indicator,
+input[type="time"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+input[type="datetime-local"]::-webkit-calendar-picker-indicator:hover,
+input[type="date"]::-webkit-calendar-picker-indicator:hover,
+input[type="time"]::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
 }
 
 input:focus,
