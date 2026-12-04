@@ -1,0 +1,1090 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#080807">
+  <title>BlameThem.shop — Antigravity 反重力开放港澳地区</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;800;900&family=JetBrains+Mono:wght@400;500;700;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --ink: #080807;
+      --ink-2: #11100f;
+      --paper: #f3efe7;
+      --dim: #8c877d;
+      --muted: #6e6a62;
+      --line: rgba(243, 239, 231, 0.12);
+      --line-strong: rgba(243, 239, 231, 0.26);
+      --red: #ff3300;
+      --red-deep: #d11f00;
+      --orange: #ff5500;
+      --f-sans: "Inter", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --f-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+      --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #030303;
+      color: var(--paper);
+      font-family: var(--f-sans);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* ========================================================================
+       外部工作台容器与顶部尺寸选择条（位于录屏画幅之外）
+       ======================================================================== */
+    .workspace {
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 58px 20px 20px;
+      position: relative;
+      transition: padding 0.3s var(--ease-out-expo);
+    }
+
+    .workspace.is-full {
+      padding: 0;
+    }
+
+    .toolbar {
+      position: fixed;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 100;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      background: rgba(14, 13, 12, 0.9);
+      border: 1px solid rgba(243, 239, 231, 0.16);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      font-family: var(--f-mono);
+      transition: opacity 0.25s ease;
+    }
+
+    .workspace.is-full .toolbar {
+      opacity: 0.14;
+    }
+
+    .workspace.is-full .toolbar:hover {
+      opacity: 1;
+    }
+
+    .toolbar__btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--dim);
+      font-family: var(--f-mono);
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0.04em;
+      padding: 6px 12px;
+      cursor: pointer;
+      transition: color 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+    }
+
+    .toolbar__btn:hover {
+      color: var(--paper);
+      background: rgba(243, 239, 231, 0.06);
+    }
+
+    .toolbar__btn.is-active {
+      color: var(--paper);
+      background: rgba(255, 51, 0, 0.18);
+      border-color: var(--red);
+    }
+
+    .toolbar__sep {
+      width: 1px;
+      height: 16px;
+      background: rgba(243, 239, 231, 0.14);
+      margin: 0 2px;
+    }
+
+    /* ========================================================================
+       画幅舞台（支持 9:16 竖屏 / 16:9 横屏 / 满屏，基于容器尺寸自适应）
+       ======================================================================== */
+    .stage {
+      position: relative;
+      overflow: hidden;
+      background: var(--ink);
+      isolation: isolate;
+      container-type: size;
+      container-name: stage;
+      cursor: none;
+      box-shadow: 0 0 0 1px rgba(243, 239, 231, 0.12), 0 28px 80px rgba(0, 0, 0, 0.75);
+    }
+
+    /* 9:16 手机竖屏画幅 */
+    .stage[data-ratio="9:16"] {
+      height: min(calc(100vh - 82px), calc(94vw * 16 / 9));
+      width: calc(min(calc(100vh - 82px), calc(94vw * 16 / 9)) * 9 / 16);
+    }
+
+    /* 16:9 横屏画幅 */
+    .stage[data-ratio="16:9"] {
+      width: min(94vw, calc((100vh - 82px) * 16 / 9));
+      height: calc(min(94vw, calc((100vh - 82px) * 16 / 9)) * 9 / 16);
+    }
+
+    /* 满屏画幅 */
+    .stage[data-ratio="full"] {
+      width: 100vw;
+      height: 100vh;
+      box-shadow: none;
+    }
+
+    .layer-gl,
+    .layer-fx {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      pointer-events: none;
+    }
+
+    .layer-gl { z-index: 1; }
+    .layer-fx { z-index: 2; }
+
+    /* 电影感暗角 + 微弱光学扫描纹理 */
+    .vignette {
+      position: absolute;
+      inset: 0;
+      z-index: 3;
+      pointer-events: none;
+      background:
+        radial-gradient(ellipse 84% 76% at 50% 48%, transparent 32%, rgba(8, 8, 7, 0.54) 78%, rgba(8, 8, 7, 0.92) 100%),
+        repeating-linear-gradient(
+          0deg,
+          rgba(243, 239, 231, 0.014) 0px,
+          rgba(243, 239, 231, 0.014) 1px,
+          transparent 1px,
+          transparent 3px
+        );
+    }
+
+    /* ========================================================================
+       开场激光封条劈开（呼应主站 gate__laser）
+       ======================================================================== */
+    .seal-veil {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 50%;
+      background: var(--ink);
+      z-index: 40;
+      pointer-events: none;
+      will-change: transform;
+    }
+
+    .seal-veil--top { top: 0; transform: translateY(0%); }
+    .seal-veil--bot { bottom: 0; transform: translateY(0%); }
+
+    .seal-laser {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 50%;
+      height: 2px;
+      z-index: 45;
+      pointer-events: none;
+      background: linear-gradient(90deg, transparent 0%, var(--red) 14%, #fff3eb 50%, var(--red) 86%, transparent 100%);
+      box-shadow: 0 0 18px rgba(255, 51, 0, 0.95), 0 0 48px rgba(255, 51, 0, 0.55);
+      transform: translateY(-50%) scaleX(0);
+      opacity: 0;
+      will-change: transform, opacity;
+    }
+
+    .stage.is-playing .seal-laser {
+      animation: laserSlice 0.72s var(--ease-out-expo) 0.06s forwards;
+    }
+
+    .stage.is-playing .seal-veil--top {
+      animation: veilUp 0.85s var(--ease-out-expo) 0.28s forwards;
+    }
+
+    .stage.is-playing .seal-veil--bot {
+      animation: veilDown 0.85s var(--ease-out-expo) 0.28s forwards;
+    }
+
+    @keyframes laserSlice {
+      0%   { transform: translateY(-50%) scaleX(0); opacity: 0; }
+      32%  { transform: translateY(-50%) scaleX(1); opacity: 1; }
+      70%  { transform: translateY(-50%) scaleX(1); opacity: 0.9; }
+      100% { transform: translateY(-50%) scaleX(1.06); opacity: 0; }
+    }
+
+    @keyframes veilUp {
+      0%   { transform: translateY(0%); }
+      100% { transform: translateY(-102%); }
+    }
+
+    @keyframes veilDown {
+      0%   { transform: translateY(0%); }
+      100% { transform: translateY(102%); }
+    }
+
+    /* ========================================================================
+       纯净核心排版舞台（无四角小字、无四角半角）
+       ======================================================================== */
+    .hud {
+      position: relative;
+      z-index: 20;
+      width: 100%;
+      height: 100%;
+      padding: 8cqh 6.5cqw;
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      pointer-events: none;
+    }
+
+    .center {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: flex-start;
+      gap: 2.8cqh;
+      width: 100%;
+    }
+
+    /* 主标题组：ANTIGRAVITY + 反重力开放港澳地区 */
+    .hero-block {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 1.1cqh;
+      max-width: 100%;
+    }
+
+    .hero-en-wrap {
+      overflow: hidden;
+      padding: 4px 0;
+    }
+
+    .hero-en {
+      font-family: var(--f-sans);
+      font-weight: 900;
+      font-size: clamp(2rem, 8.2cqw, 8.2rem);
+      line-height: 0.92;
+      letter-spacing: -0.045em;
+      text-transform: uppercase;
+      color: var(--paper);
+      display: flex;
+      flex-wrap: nowrap;
+      will-change: transform;
+    }
+
+    .stage.is-playing .hero-en {
+      animation: antigravityFloat 5.6s ease-in-out 1.8s infinite;
+    }
+
+    .hero-en .char {
+      display: inline-block;
+      opacity: 0;
+      transform: translateY(108%) skewY(6deg);
+      will-change: transform, opacity;
+    }
+
+    .stage.is-playing .hero-en .char {
+      animation: charRise 0.82s var(--ease-out-expo) calc(0.56s + var(--i) * 0.032s) forwards;
+    }
+
+    .hero-en .char--accent {
+      color: var(--paper);
+      text-shadow: 0 0 28px rgba(255, 51, 0, 0.24);
+    }
+
+    @keyframes charRise {
+      0%   { opacity: 0; transform: translateY(108%) skewY(6deg); }
+      100% { opacity: 1; transform: translateY(0%) skewY(0deg); }
+    }
+
+    @keyframes antigravityFloat {
+      0%, 100% { transform: translateY(0px); }
+      50%      { transform: translateY(-5px); }
+    }
+
+    .hero-cn-wrap {
+      position: relative;
+      display: inline-block;
+      overflow: hidden;
+      padding-bottom: 1.5cqh;
+      max-width: 100%;
+    }
+
+    .hero-cn {
+      font-family: var(--f-sans);
+      font-weight: 900;
+      font-size: clamp(1.6rem, 6.4cqw, 6.4rem);
+      line-height: 1.04;
+      letter-spacing: -0.025em;
+      color: var(--paper);
+      display: inline-flex;
+      flex-wrap: nowrap;
+      white-space: nowrap;
+    }
+
+    .hero-cn .char {
+      display: inline-block;
+      opacity: 0;
+      transform: translateY(112%);
+      will-change: transform, opacity;
+    }
+
+    .stage.is-playing .hero-cn .char {
+      animation: cnRise 0.86s var(--ease-out-expo) calc(0.82s + var(--i) * 0.042s) forwards;
+    }
+
+    @keyframes cnRise {
+      0%   { opacity: 0; transform: translateY(112%); }
+      100% { opacity: 1; transform: translateY(0%); }
+    }
+
+    /* 主标题底部朱红激光下划线 */
+    .hero-underline {
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      width: 100%;
+      height: clamp(2.5px, 0.36cqw, 5px);
+      background: linear-gradient(90deg, var(--red) 0%, var(--orange) 68%, rgba(255, 51, 0, 0.15) 100%);
+      box-shadow: 0 0 22px rgba(255, 51, 0, 0.72);
+      transform-origin: left center;
+      transform: scaleX(0);
+    }
+
+    .stage.is-playing .hero-underline {
+      animation: lineExpand 0.9s var(--ease-out-expo) 1.18s forwards;
+    }
+
+    @keyframes lineExpand {
+      0%   { transform: scaleX(0); }
+      100% { transform: scaleX(1); }
+    }
+
+    /* ========================================================================
+       小标题：Gemini 4 Argon / Claude opus 5.5
+       ======================================================================== */
+    .subtitle-row {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 1.4cqw;
+      opacity: 0;
+      transform: translateY(18px);
+    }
+
+    .stage.is-playing .subtitle-row {
+      animation: subIn 0.78s var(--ease-out-expo) 1.42s forwards;
+    }
+
+    @keyframes subIn {
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .model-name {
+      position: relative;
+      font-family: var(--f-mono);
+      font-weight: 700;
+      font-size: clamp(0.85rem, 2.2cqw, 2.1rem);
+      letter-spacing: 0.02em;
+      color: var(--paper);
+      padding: 2px 0;
+      overflow: hidden;
+    }
+
+    .model-name::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(108deg, transparent 20%, rgba(255, 255, 255, 0.28) 50%, transparent 80%);
+      transform: translateX(-140%);
+      pointer-events: none;
+    }
+
+    .stage.is-playing .model-name--a::after {
+      animation: sheenSweep 4.8s ease-in-out 2.4s infinite;
+    }
+
+    .stage.is-playing .model-name--b::after {
+      animation: sheenSweep 4.8s ease-in-out 2.75s infinite;
+    }
+
+    @keyframes sheenSweep {
+      0%, 72%   { transform: translateX(-140%); }
+      92%, 100% { transform: translateX(150%); }
+    }
+
+    .model-slash {
+      font-family: var(--f-mono);
+      font-weight: 800;
+      font-size: clamp(0.95rem, 2.35cqw, 2.25rem);
+      color: var(--red);
+      text-shadow: 0 0 18px rgba(255, 51, 0, 0.65);
+      transform: skewX(-10deg);
+      display: inline-block;
+    }
+
+    /* ========================================================================
+       极小精致组件：🇺🇸 Pro 3-month account 低至 ¥69(划掉) ¥3x
+       ======================================================================== */
+    .offer-wrap {
+      margin-top: 1.4cqh;
+      opacity: 0;
+      transform: translateY(16px);
+    }
+
+    .stage.is-playing .offer-wrap {
+      animation: offerIn 0.72s var(--ease-out-expo) 1.96s forwards;
+    }
+
+    @keyframes offerIn {
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .offer-chip {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: clamp(9px, 1.25cqw, 16px);
+      padding: clamp(9px, 1.15cqw, 14px) clamp(14px, 1.75cqw, 22px);
+      background: rgba(20, 18, 17, 0.84);
+      border: 1px solid rgba(255, 51, 0, 0.46);
+      border-left: 3px solid var(--red);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow:
+        0 18px 46px rgba(0, 0, 0, 0.62),
+        0 0 28px rgba(255, 51, 0, 0.14),
+        inset 0 1px 0 rgba(243, 239, 231, 0.12);
+      font-size: clamp(13px, 1.32cqw, 18px);
+      line-height: 1;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+    }
+
+    .offer-chip::before,
+    .offer-chip::after {
+      content: "";
+      position: absolute;
+      width: 6px;
+      height: 6px;
+      pointer-events: none;
+    }
+
+    .offer-chip::before {
+      top: -1px;
+      right: -1px;
+      border-top: 1.5px solid var(--red);
+      border-right: 1.5px solid var(--red);
+    }
+
+    .offer-chip::after {
+      bottom: -1px;
+      right: -1px;
+      border-bottom: 1.5px solid var(--red);
+      border-right: 1.5px solid var(--red);
+    }
+
+    .offer-flag {
+      font-size: 1.12em;
+      line-height: 1;
+    }
+
+    .offer-label {
+      font-family: var(--f-mono);
+      font-weight: 500;
+      color: var(--paper);
+      letter-spacing: 0.015em;
+    }
+
+    .offer-divider {
+      width: 1px;
+      height: 13px;
+      background: rgba(243, 239, 231, 0.22);
+    }
+
+    .offer-prefix {
+      font-family: var(--f-sans);
+      font-weight: 500;
+      font-size: 0.92em;
+      color: var(--dim);
+      margin-right: -3px;
+    }
+
+    .price-old {
+      position: relative;
+      display: inline-flex;
+      align-items: baseline;
+      font-family: var(--f-mono);
+      font-weight: 700;
+      font-size: 1.08em;
+      color: var(--paper);
+      padding: 0 3px;
+    }
+
+    .stage.is-playing .price-old {
+      animation: priceDim 0.45s var(--ease-out-expo) 2.52s forwards;
+    }
+
+    @keyframes priceDim {
+      0%   { color: var(--paper); transform: translateX(0); }
+      35%  { color: #ff9a80; transform: translateX(-1.5px); }
+      100% { color: rgba(243, 239, 231, 0.36); transform: translateX(0); }
+    }
+
+    .price-slash-svg {
+      position: absolute;
+      left: -14%;
+      top: -28%;
+      width: 128%;
+      height: 156%;
+      overflow: visible;
+      pointer-events: none;
+    }
+
+    .price-slash-line {
+      stroke: var(--red);
+      stroke-width: 2.6;
+      stroke-linecap: square;
+      stroke-dasharray: 80;
+      stroke-dashoffset: 80;
+      filter: drop-shadow(0 0 6px rgba(255, 51, 0, 0.95));
+    }
+
+    .price-slash-glow {
+      stroke: #ffd2c4;
+      stroke-width: 1;
+      stroke-linecap: square;
+      stroke-dasharray: 80;
+      stroke-dashoffset: 80;
+      opacity: 0.9;
+    }
+
+    .stage.is-playing .price-slash-line {
+      animation: slashCut 0.32s cubic-bezier(0.2, 0.95, 0.3, 1) 2.46s forwards;
+    }
+
+    .stage.is-playing .price-slash-glow {
+      animation: slashCut 0.32s cubic-bezier(0.2, 0.95, 0.3, 1) 2.46s forwards,
+                 slashGlowFade 0.55s ease-out 2.60s forwards;
+    }
+
+    @keyframes slashCut {
+      to { stroke-dashoffset: 0; }
+    }
+
+    @keyframes slashGlowFade {
+      to { opacity: 0; }
+    }
+
+    .price-new {
+      position: relative;
+      display: inline-flex;
+      align-items: baseline;
+      font-family: var(--f-mono);
+      font-weight: 800;
+      font-size: 1.26em;
+      letter-spacing: -0.01em;
+      color: var(--red);
+      text-shadow: 0 0 20px rgba(255, 51, 0, 0.52);
+      opacity: 0;
+      transform: translateX(-8px) scale(0.9);
+      will-change: transform, opacity;
+    }
+
+    .stage.is-playing .price-new {
+      animation: newPricePop 0.52s var(--ease-out-expo) 2.68s forwards;
+    }
+
+    @keyframes newPricePop {
+      0%   { opacity: 0; transform: translateX(-8px) scale(0.88); filter: blur(4px); }
+      65%  { opacity: 1; transform: translateX(1px) scale(1.04); filter: blur(0px); }
+      100% { opacity: 1; transform: translateX(0) scale(1); filter: blur(0px); }
+    }
+
+    /* ========================================================================
+       9:16 竖屏专属排版（基于容器宽高比，手机竖屏视觉张力拉满）
+       ======================================================================== */
+    @container stage (max-aspect-ratio: 4/5) {
+      .hud {
+        padding: 10cqh 7cqw;
+        justify-content: flex-start;
+      }
+
+      .center {
+        gap: 2.6cqh;
+      }
+
+      .hero-en {
+        font-size: 13.4cqw;
+      }
+
+      .hero-cn {
+        font-size: 9.2cqw;
+        letter-spacing: -0.03em;
+      }
+
+      .hero-underline {
+        height: 3px;
+      }
+
+      .subtitle-row {
+        gap: 2cqw;
+      }
+
+      .model-name {
+        font-size: 3.75cqw;
+      }
+
+      .model-slash {
+        font-size: 4cqw;
+      }
+
+      .offer-wrap {
+        margin-top: 2.2cqh;
+      }
+
+      .offer-chip {
+        font-size: 3.35cqw;
+        padding: 2.6cqw 3.4cqw;
+        gap: 2.1cqw;
+      }
+
+      .offer-divider {
+        height: 3.4cqw;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="workspace" id="workspace">
+    <!-- 外部尺寸切换条（在录屏画幅外，可直接点选） -->
+    <nav class="toolbar" aria-label="画幅尺寸选择">
+      <button class="toolbar__btn is-active" type="button" data-set-ratio="9:16">9:16 手机竖屏</button>
+      <button class="toolbar__btn" type="button" data-set-ratio="16:9">16:9 横屏</button>
+      <button class="toolbar__btn" type="button" data-set-ratio="full">满屏</button>
+      <span class="toolbar__sep" aria-hidden="true"></span>
+      <button class="toolbar__btn" type="button" id="replayBtn">重播</button>
+    </nav>
+
+    <main class="stage" id="stage" data-ratio="9:16" aria-label="Antigravity 反重力开放港澳地区宣发画面">
+      <!-- WebGL Bayer 4x4 反重力暗红抖动流场 -->
+      <canvas class="layer-gl" id="glCanvas" aria-hidden="true"></canvas>
+      <!-- 2D Canvas 反重力上升微粒 -->
+      <canvas class="layer-fx" id="fxCanvas" aria-hidden="true"></canvas>
+      <div class="vignette" aria-hidden="true"></div>
+
+      <!-- 开场封条劈开 -->
+      <div class="seal-veil seal-veil--top" aria-hidden="true"></div>
+      <div class="seal-veil seal-veil--bot" aria-hidden="true"></div>
+      <div class="seal-laser" aria-hidden="true"></div>
+
+      <!-- 纯净视觉主体 -->
+      <div class="hud">
+        <section class="center">
+          <div class="hero-block">
+            <div class="hero-en-wrap">
+              <h1 class="hero-en" id="heroEn" aria-label="Antigravity">Antigravity</h1>
+            </div>
+            <div class="hero-cn-wrap">
+              <div class="hero-cn" id="heroCn" aria-label="反重力开放港澳地区">反重力开放港澳地区</div>
+              <div class="hero-underline" aria-hidden="true"></div>
+            </div>
+          </div>
+
+          <div class="subtitle-row">
+            <span class="model-name model-name--a" id="modelA" data-text="Gemini 4 Argon">Gemini 4 Argon</span>
+            <span class="model-slash" aria-hidden="true">/</span>
+            <span class="model-name model-name--b" id="modelB" data-text="Claude opus 5.5">Claude opus 5.5</span>
+          </div>
+
+          <div class="offer-wrap">
+            <div class="offer-chip">
+              <span class="offer-flag" aria-hidden="true">🇺🇸</span>
+              <span class="offer-label">Pro 3-month account</span>
+              <span class="offer-divider" aria-hidden="true"></span>
+              <span class="offer-prefix">低至</span>
+              <span class="price-old" aria-label="原价69元已划掉">
+                ¥69
+                <svg class="price-slash-svg" viewBox="0 0 60 28" preserveAspectRatio="none" aria-hidden="true">
+                  <line class="price-slash-line" x1="3" y1="24" x2="57" y2="4" />
+                  <line class="price-slash-glow" x1="3" y1="24" x2="57" y2="4" />
+                </svg>
+              </span>
+              <span class="price-new" aria-label="低至30多">¥3x</span>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const workspace = document.getElementById("workspace");
+      const stage = document.getElementById("stage");
+      const heroEn = document.getElementById("heroEn");
+      const heroCn = document.getElementById("heroCn");
+      const modelA = document.getElementById("modelA");
+      const modelB = document.getElementById("modelB");
+      const replayBtn = document.getElementById("replayBtn");
+      const ratioBtns = Array.from(document.querySelectorAll("[data-set-ratio]"));
+
+      /* --------------------------------------------------------------------
+         1. 逐字拆分（驱动高精度交错入场）
+         -------------------------------------------------------------------- */
+      function splitText(el, accentFrom = -1) {
+        const raw = el.textContent.trim();
+        el.textContent = "";
+        [...raw].forEach((ch, idx) => {
+          const span = document.createElement("span");
+          span.className = "char" + (accentFrom >= 0 && idx >= accentFrom ? " char--accent" : "");
+          span.style.setProperty("--i", idx);
+          span.textContent = ch === " " ? "\u00A0" : ch;
+          el.appendChild(span);
+        });
+      }
+
+      splitText(heroEn, 4);
+      splitText(heroCn, 5);
+
+      /* --------------------------------------------------------------------
+         2. 副标题等宽字符解码动效（Scramble）
+         -------------------------------------------------------------------- */
+      const GLYPHS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/._-";
+      let scrambleTimers = [];
+
+      function scrambleReveal(el, delayMs, durationMs) {
+        const finalStr = el.dataset.text || el.textContent;
+        el.textContent = finalStr.replace(/[^\s]/g, "_");
+        const startTimer = setTimeout(() => {
+          const t0 = performance.now();
+          function tick(now) {
+            const p = Math.min(1, (now - t0) / durationMs);
+            const locked = Math.floor(p * finalStr.length);
+            let out = "";
+            for (let i = 0; i < finalStr.length; i++) {
+              if (finalStr[i] === " ") {
+                out += " ";
+              } else if (i < locked) {
+                out += finalStr[i];
+              } else {
+                out += GLYPHS[(Math.random() * GLYPHS.length) | 0];
+              }
+            }
+            el.textContent = out;
+            if (p < 1) {
+              scrambleTimers.push(requestAnimationFrame(tick));
+            } else {
+              el.textContent = finalStr;
+            }
+          }
+          scrambleTimers.push(requestAnimationFrame(tick));
+        }, delayMs);
+        scrambleTimers.push(startTimer);
+      }
+
+      /* --------------------------------------------------------------------
+         3. WebGL 着色器：Bayer 4x4 有序抖动 + 反重力上升热流场
+         -------------------------------------------------------------------- */
+      const glCanvas = document.getElementById("glCanvas");
+      const gl = glCanvas.getContext("webgl", { alpha: false, antialias: false, preserveDrawingBuffer: false });
+
+      let glProgram = null;
+      let uRes, uTime, uIntro;
+
+      const VERT = `
+        attribute vec2 a_pos;
+        void main() { gl_Position = vec4(a_pos, 0.0, 1.0); }
+      `;
+
+      const FRAG = `
+        precision highp float;
+        uniform vec2 u_res;
+        uniform float u_time;
+        uniform float u_intro;
+
+        float bayer4(vec2 p) {
+          vec2 m = mod(floor(p), 4.0);
+          int idx = int(m.x) + int(m.y) * 4;
+          if (idx == 0) return 0.0/16.0;  if (idx == 1) return 8.0/16.0;
+          if (idx == 2) return 2.0/16.0;  if (idx == 3) return 10.0/16.0;
+          if (idx == 4) return 12.0/16.0; if (idx == 5) return 4.0/16.0;
+          if (idx == 6) return 14.0/16.0; if (idx == 7) return 6.0/16.0;
+          if (idx == 8) return 3.0/16.0;  if (idx == 9) return 11.0/16.0;
+          if (idx == 10) return 1.0/16.0; if (idx == 11) return 9.0/16.0;
+          if (idx == 12) return 15.0/16.0;if (idx == 13) return 7.0/16.0;
+          if (idx == 14) return 13.0/16.0;
+          return 5.0/16.0;
+        }
+
+        float hash(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+
+        float noise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+            mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }
+
+        float fbm(vec2 p) {
+          float v = 0.0;
+          float a = 0.52;
+          for (int i = 0; i < 4; i++) {
+            v += a * noise(p);
+            p = p * 2.04 + vec2(13.7, -9.2);
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        void main() {
+          float cell = 3.0;
+          vec2 pix = floor(gl_FragCoord.xy / cell);
+          vec2 uv = (pix * cell) / u_res;
+          vec2 aspect = vec2(u_res.x / u_res.y, 1.0);
+          vec2 p = (uv - 0.5) * aspect * 2.35;
+
+          float t = u_time;
+
+          vec2 drift = vec2(sin(t * 0.28) * 0.22, -t * 0.34);
+          float w1 = fbm(p * 0.95 + drift);
+          vec2 warp = vec2(w1 - 0.5, fbm(p * 1.3 - drift * 0.8) - 0.5);
+          float w2 = fbm(p * 1.45 + warp * 1.15 + vec2(0.0, -t * 0.42));
+
+          vec2 hubA = vec2(0.45 * aspect.x, 0.22);
+          vec2 hubB = vec2(-0.32 * aspect.x, -0.55);
+          float glowA = exp(-length(p - hubA) * 1.18) * (0.42 + 0.12 * sin(t * 1.1));
+          float glowB = exp(-length(p - hubB) * 1.35) * (0.30 + 0.08 * cos(t * 0.9));
+
+          float ringDist = abs(length(p - vec2(0.24 * aspect.x, 0.06)) - mod(t * 0.38, 2.4));
+          float pulse = exp(-ringDist * 14.0) * 0.22;
+
+          float field = (w2 * 0.58 + glowA + glowB + pulse) * u_intro - 0.30;
+          field = clamp(field, 0.0, 1.0);
+
+          float threshold = bayer4(pix);
+          float lit = step(threshold, field);
+          float hot = step(threshold, clamp(field * 1.36 - 0.28, 0.0, 1.0));
+
+          vec3 bg        = vec3(0.031, 0.031, 0.028);
+          vec3 darkRed   = vec3(0.24, 0.032, 0.015);
+          vec3 brightRed = vec3(0.95, 0.17, 0.02);
+
+          vec3 col = mix(bg, darkRed, lit * 0.90);
+          col = mix(col, brightRed, hot * 0.54);
+
+          float micro = 0.5 + 0.5 * sin(gl_FragCoord.y * 0.65);
+          col += vec3(0.008, 0.007, 0.007) * micro;
+
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `;
+
+      function initGL() {
+        if (!gl) return;
+        const compile = (type, src) => {
+          const sh = gl.createShader(type);
+          gl.shaderSource(sh, src);
+          gl.compileShader(sh);
+          return sh;
+        };
+        glProgram = gl.createProgram();
+        gl.attachShader(glProgram, compile(gl.VERTEX_SHADER, VERT));
+        gl.attachShader(glProgram, compile(gl.FRAGMENT_SHADER, FRAG));
+        gl.linkProgram(glProgram);
+        gl.useProgram(glProgram);
+
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+        const loc = gl.getAttribLocation(glProgram, "a_pos");
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+        uRes = gl.getUniformLocation(glProgram, "u_res");
+        uTime = gl.getUniformLocation(glProgram, "u_time");
+        uIntro = gl.getUniformLocation(glProgram, "u_intro");
+      }
+
+      /* --------------------------------------------------------------------
+         4. 2D Canvas：反重力上升微粒
+         -------------------------------------------------------------------- */
+      const fxCanvas = document.getElementById("fxCanvas");
+      const ctx = fxCanvas.getContext("2d");
+      let dpr = 1;
+      let W = 0;
+      let H = 0;
+
+      const particles = [];
+      const PARTICLE_COUNT = 52;
+
+      function seedParticles() {
+        particles.length = 0;
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+          const isHot = Math.random() < 0.34;
+          particles.push({
+            x: Math.random(),
+            y: Math.random(),
+            vy: 0.025 + Math.random() * 0.075,
+            size: isHot ? (1.5 + Math.random() * 2.2) : (1.0 + Math.random() * 1.6),
+            tail: 10 + Math.random() * 34,
+            alpha: 0.16 + Math.random() * 0.52,
+            hot: isHot,
+            phase: Math.random() * Math.PI * 2
+          });
+        }
+      }
+
+      function resize() {
+        const rect = stage.getBoundingClientRect();
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        W = Math.max(1, Math.round(rect.width));
+        H = Math.max(1, Math.round(rect.height));
+        glCanvas.width = Math.floor(W * dpr);
+        glCanvas.height = Math.floor(H * dpr);
+        fxCanvas.width = Math.floor(W * dpr);
+        fxCanvas.height = Math.floor(H * dpr);
+        if (gl) gl.viewport(0, 0, glCanvas.width, glCanvas.height);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function renderFX(t, dt, introFactor) {
+        ctx.clearRect(0, 0, W, H);
+        if (introFactor <= 0.01) return;
+
+        ctx.save();
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          p.y -= p.vy * dt;
+          if (p.y < -0.08) {
+            p.y = 1.08;
+            p.x = Math.random();
+          }
+
+          const px = p.x * W + Math.sin(t * 0.7 + p.phase) * 5;
+          const py = p.y * H;
+          const a = p.alpha * introFactor * (0.65 + 0.35 * Math.sin(t * 2.2 + p.phase));
+
+          const grad = ctx.createLinearGradient(px, py, px, py + p.tail);
+          if (p.hot) {
+            grad.addColorStop(0, `rgba(255, 51, 0, ${a * 0.85})`);
+            grad.addColorStop(1, "rgba(255, 51, 0, 0)");
+          } else {
+            grad.addColorStop(0, `rgba(243, 239, 231, ${a * 0.45})`);
+            grad.addColorStop(1, "rgba(243, 239, 231, 0)");
+          }
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(px, py + p.tail);
+          ctx.stroke();
+
+          ctx.fillStyle = p.hot
+            ? `rgba(255, 51, 0, ${a})`
+            : `rgba(243, 239, 231, ${a * 0.72})`;
+          ctx.fillRect(px - p.size * 0.5, py - p.size * 0.5, p.size, p.size);
+        }
+        ctx.restore();
+      }
+
+      /* --------------------------------------------------------------------
+         5. 主渲染循环 & 画幅切换
+         -------------------------------------------------------------------- */
+      let startTime = performance.now();
+      let lastFrame = startTime;
+
+      function loop(now) {
+        const elapsed = (now - startTime) * 0.001;
+        const dt = Math.min(0.05, (now - lastFrame) * 0.001);
+        lastFrame = now;
+
+        const introFactor = Math.min(1, Math.max(0, (elapsed - 0.18) / 1.1));
+
+        if (gl && glProgram) {
+          gl.uniform2f(uRes, glCanvas.width, glCanvas.height);
+          gl.uniform1f(uTime, elapsed);
+          gl.uniform1f(uIntro, introFactor);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        }
+
+        renderFX(elapsed, dt, introFactor);
+        requestAnimationFrame(loop);
+      }
+
+      function startSequence() {
+        scrambleTimers.forEach((id) => { clearTimeout(id); cancelAnimationFrame(id); });
+        scrambleTimers = [];
+
+        stage.classList.remove("is-playing");
+        void stage.offsetWidth;
+        startTime = performance.now();
+        lastFrame = startTime;
+        stage.classList.add("is-playing");
+
+        scrambleReveal(modelA, 1460, 560);
+        scrambleReveal(modelB, 1620, 620);
+      }
+
+      function setRatio(ratio) {
+        stage.dataset.ratio = ratio;
+        workspace.classList.toggle("is-full", ratio === "full");
+        ratioBtns.forEach((btn) => {
+          btn.classList.toggle("is-active", btn.dataset.setRatio === ratio);
+        });
+        resize();
+        startSequence();
+      }
+
+      ratioBtns.forEach((btn) => {
+        btn.addEventListener("click", () => setRatio(btn.dataset.setRatio));
+      });
+      replayBtn.addEventListener("click", startSequence);
+
+      if (typeof ResizeObserver !== "undefined") {
+        new ResizeObserver(resize).observe(stage);
+      }
+      window.addEventListener("resize", resize);
+
+      initGL();
+      seedParticles();
+      resize();
+      startSequence();
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
