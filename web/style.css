@@ -2276,3 +2276,61 @@ body.is-gate-open .progress {
   font-family: var(--f-mono);
   font-size: 13px;
 }
+
+/* ---------- 限时特惠价与实时倒计时 ---------- */
+.card__promo-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.65rem;
+  margin-bottom: 0.75rem;
+}
+.card__promo-tag {
+  display: inline-block;
+  padding: 0.14rem 0.45rem;
+  background: rgba(255, 51, 0, 0.16);
+  border: 1px solid rgba(255, 51, 0, 0.55);
+  color: var(--red);
+  font-family: var(--f-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+.card__promo-cd {
+  font-family: var(--f-mono);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: rgba(243, 239, 231, 0.86);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+}
+.card__price.is-promo strong {
+  color: var(--red);
+}
+.card__price-orig {
+  margin-left: 0.25rem;
+  font-family: var(--f-mono);
+  font-size: 0.82rem;
+  color: var(--dim);
+  text-decoration: line-through;
+}
+.sku-detail-meta {
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
+}
+.sku-detail-price.is-promo strong {
+  color: var(--red);
+}
+.sku-detail-orig {
+  font-family: var(--f-mono);
+  font-size: 0.92rem;
+  color: var(--dim);
+  text-decoration: line-through;
+}
+.sku-detail-promo {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

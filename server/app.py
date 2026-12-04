@@ -208,15 +208,17 @@ PRAGMA journal_mode=WAL;
 PRAGMA synchronous=NORMAL;
 
 CREATE TABLE IF NOT EXISTS sku (
-  id        TEXT PRIMARY KEY,
-  title     TEXT NOT NULL,
-  subtitle  TEXT DEFAULT '',
-  detail    TEXT DEFAULT '',
-  notice    TEXT DEFAULT '',
-  price     INTEGER NOT NULL,          -- 单位：分
-  badge     TEXT DEFAULT '',
-  active    INTEGER DEFAULT 1,
-  sort      INTEGER DEFAULT 100
+  id            TEXT PRIMARY KEY,
+  title         TEXT NOT NULL,
+  subtitle      TEXT DEFAULT '',
+  detail        TEXT DEFAULT '',
+  notice        TEXT DEFAULT '',
+  price         INTEGER NOT NULL,          -- 原价，单位：分
+  promo_price   INTEGER,                   -- 限时优惠价，单位：分（NULL=无优惠）
+  promo_ends_at INTEGER,                   -- 限时截止 Unix 秒级时间戳（NULL=不限时）
+  badge         TEXT DEFAULT '',
+  active        INTEGER DEFAULT 1,
+  sort          INTEGER DEFAULT 100
 );
 
 CREATE TABLE IF NOT EXISTS stock (
@@ -412,7 +414,12 @@ def migrate() -> None:
             if col not in have:
                 c.execute(f"ALTER TABLE orders ADD COLUMN {col} {ty}")
         sku_cols = {r["name"] for r in c.execute("PRAGMA table_info(sku)")}
-        for col, ty in (("detail", "TEXT DEFAULT ''"), ("notice", "TEXT DEFAULT ''")):
+        for col, ty in (
+            ("detail", "TEXT DEFAULT ''"),
+            ("notice", "TEXT DEFAULT ''"),
+            ("promo_price", "INTEGER"),
+            ("promo_ends_at", "INTEGER"),
+        ):
             if col not in sku_cols:
                 c.execute(f"ALTER TABLE sku ADD COLUMN {col} {ty}")
         c.execute("CREATE INDEX IF NOT EXISTS idx_orders_uid ON orders(user_id, created_at DESC)")
@@ -423,10 +430,18 @@ def migrate() -> None:
 def seed_default_card_links() -> None:
     if q1("SELECT COUNT(*) n FROM card_links")["n"]:
         return
-    x(
-        "INSERT INTO card_links(title, face_value, url, note, active, sort) VALUES(?,?,?,?,1,10)",
-        ("京东E卡 50元 电子卡", 5000, "https://item.m.jd.com/product/1107851.html", "京东官方自营电子卡，买完复制16位卡密粘贴充值"),
-    )
+    defaults = [
+        ("京东E卡 50元 电子卡", 5000, "https://item.m.jd.com/product/1107851.html", 10),
+        ("京东E卡 100元 电子卡", 10000, "https://item.jd.com/1107845.html", 20),
+        ("京东E卡 200元 电子卡", 20000, "https://item.jd.com/1107847.html", 30),
+        ("京东E卡 500元 电子卡", 50000, "https://item.jd.com/1107843.html", 40),
+    ]
+    note = "京东官方自营电子卡，买完复制16位卡密粘贴充值"
+    for title, face_value, url, sort in defaults:
+        x(
+            "INSERT INTO card_links(title, face_value, url, note, active, sort) VALUES(?,?,?,?,1,?)",
+            (title, face_value, url, note, sort),
+        )
 
 
 def init_db() -> None:
@@ -1021,28 +1036,58 @@ async def api_recycler_callback(req: Request):
 # 商品列表 & 余额秒买秒发 & 一次性交付证据链
 # ============================================================================
 
+def resolve_sku_pricing(row, now: int | None = None) -> dict[str, Any]:
+    now_ts = int(time.time()) if now is None else int(now)
+    orig_cents = int(row["price"])
+    keys = row.keys()
+    raw_promo = row["promo_price"] if "promo_price" in keys else None
+    raw_ends = row["promo_ends_at"] if "promo_ends_at" in keys else None
+    promo_cents = int(raw_promo) if raw_promo is not None else None
+    ends_at = int(raw_ends) if raw_ends is not None else None
+
+    promo_active = bool(
+        promo_cents is not None
+        and 0 < promo_cents < orig_cents
+        and (ends_at is None or ends_at > now_ts)
+    )
+    eff_cents = promo_cents if promo_active else orig_cents
+    return {
+        "effective_cents": eff_cents,
+        "original_cents": orig_cents,
+        "promo_cents": promo_cents,
+        "promo_ends_at": ends_at,
+        "promo_active": promo_active,
+        "now": now_ts,
+    }
+
+
 @app.get("/api/skus")
 def api_skus():
+    now = int(time.time())
     rows = q(
-        """SELECT s.id, s.title, s.subtitle, s.detail, s.notice, s.price, s.badge,
+        """SELECT s.id, s.title, s.subtitle, s.detail, s.notice, s.price, s.promo_price, s.promo_ends_at, s.badge,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku = s.id AND k.status='available') AS stock
            FROM sku s WHERE s.active=1 ORDER BY s.sort, s.id"""
     )
-    return {
-        "items": [
+    items = []
+    for r in rows:
+        pr = resolve_sku_pricing(r, now)
+        items.append(
             {
                 "id": r["id"],
                 "title": r["title"],
                 "desc": r["subtitle"],
                 "detail": r["detail"] or "",
                 "notice": r["notice"] or "",
-                "price": r["price"] / 100,
+                "price": pr["effective_cents"] / 100,
+                "original_price": pr["original_cents"] / 100,
+                "promo_active": pr["promo_active"],
+                "promo_ends_at": pr["promo_ends_at"] if pr["promo_active"] else None,
                 "badge": r["badge"],
                 "stock": r["stock"],
             }
-            for r in rows
-        ]
-    }
+        )
+    return {"items": items, "server_now": now}
 
 
 @app.post("/api/skus/{sku_id}/restock")
@@ -1076,10 +1121,10 @@ def api_create_order(body: OrderIn, req: Request, u=Depends(user_guard)):
     if not row:
         raise HTTPException(404, "商品不存在")
 
-    price_cents = int(row["price"])
+    now = int(time.time())
+    price_cents = resolve_sku_pricing(row, now)["effective_cents"]
     no = gen_id("VA")
     secret = secrets.token_urlsafe(24)
-    now = int(time.time())
     tag = ip_tag(req)
 
     with DB_LOCK, closing(conn()) as c:
@@ -1269,6 +1314,8 @@ class SkuIn(BaseModel):
     detail: str = ""
     notice: str = ""
     price: float
+    promo_price: float | None = None
+    promo_ends_at: int | None = None
     badge: str = ""
     sort: int | None = None
     active: int | None = None
@@ -1293,6 +1340,13 @@ class StockEditIn(BaseModel):
 
 class StockBatchDeleteIn(BaseModel):
     ids: list[int]
+
+
+class StockManualDispatchIn(BaseModel):
+    sku: str = ""
+    qty: int = 0
+    ids: list[int] = []
+    note: str = ""
 
 
 class CardApproveIn(BaseModel):
@@ -1621,16 +1675,20 @@ def admin_card_link_delete(link_id: int, _: None = Depends(admin_guard)):
 
 @app.get("/api/admin/skus")
 def admin_skus(_: None = Depends(admin_guard)):
+    now = int(time.time())
     rows = q(
-        """SELECT s.id, s.title, s.subtitle, s.detail, s.notice, s.price, s.badge, s.active, s.sort,
+        """SELECT s.id, s.title, s.subtitle, s.detail, s.notice, s.price, s.promo_price, s.promo_ends_at,
+                  s.badge, s.active, s.sort,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='available') AS avail,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='locked') AS locked,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='sold') AS sold,
                   (SELECT COUNT(*) FROM restock_requests r WHERE r.sku_id=s.id) AS restock_count
            FROM sku s ORDER BY s.sort ASC, s.id ASC"""
     )
-    return {
-        "items": [
+    items = []
+    for r in rows:
+        pr = resolve_sku_pricing(r, now)
+        items.append(
             {
                 "id": r["id"],
                 "title": r["title"],
@@ -1638,6 +1696,10 @@ def admin_skus(_: None = Depends(admin_guard)):
                 "detail": r["detail"] or "",
                 "notice": r["notice"] or "",
                 "price": r["price"] / 100,
+                "effective_price": pr["effective_cents"] / 100,
+                "promo_price": (pr["promo_cents"] / 100) if pr["promo_cents"] is not None else None,
+                "promo_ends_at": pr["promo_ends_at"],
+                "promo_active": pr["promo_active"],
                 "badge": r["badge"],
                 "active": bool(r["active"]),
                 "sort": r["sort"],
@@ -1646,9 +1708,8 @@ def admin_skus(_: None = Depends(admin_guard)):
                 "sold": r["sold"],
                 "restock_count": r["restock_count"],
             }
-            for r in rows
-        ]
-    }
+        )
+    return {"items": items, "server_now": now}
 
 
 @app.post("/api/admin/skus")
@@ -1668,7 +1729,17 @@ def admin_sku_upsert(body: SkuIn, _: None = Depends(admin_guard)):
                 break
     cents = int(round(body.price * 100))
     if cents <= 0:
-        raise HTTPException(400, "价格必须大于 0")
+        raise HTTPException(400, "原价必须大于 0")
+    promo_cents: int | None = None
+    promo_ends_at: int | None = None
+    if body.promo_price is not None:
+        promo_cents = int(round(body.promo_price * 100))
+        if promo_cents <= 0:
+            raise HTTPException(400, "限时价必须大于 0")
+        if promo_cents >= cents:
+            raise HTTPException(400, "限时价必须低于原价")
+        if body.promo_ends_at is not None and body.promo_ends_at > 0:
+            promo_ends_at = int(body.promo_ends_at)
     existing = q1("SELECT active, sort FROM sku WHERE id=?", (sid,))
     act = (1 if body.active else 0) if body.active is not None else (existing["active"] if existing else 1)
     if body.sort is not None:
@@ -1679,14 +1750,27 @@ def admin_sku_upsert(body: SkuIn, _: None = Depends(admin_guard)):
         mx = q1("SELECT COALESCE(MAX(sort), 0) m FROM sku")["m"]
         sort_val = int(mx) + 10
     x(
-        """INSERT INTO sku(id,title,subtitle,detail,notice,price,badge,active,sort)
-           VALUES(?,?,?,?,?,?,?,?,?)
+        """INSERT INTO sku(id,title,subtitle,detail,notice,price,promo_price,promo_ends_at,badge,active,sort)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(id) DO UPDATE SET
              title=excluded.title, subtitle=excluded.subtitle,
              detail=excluded.detail, notice=excluded.notice,
-             price=excluded.price, badge=excluded.badge,
+             price=excluded.price, promo_price=excluded.promo_price,
+             promo_ends_at=excluded.promo_ends_at, badge=excluded.badge,
              active=excluded.active, sort=excluded.sort""",
-        (sid, title, body.subtitle.strip(), body.detail.strip(), body.notice.strip(), cents, body.badge.strip(), act, sort_val),
+        (
+            sid,
+            title,
+            body.subtitle.strip(),
+            body.detail.strip(),
+            body.notice.strip(),
+            cents,
+            promo_cents,
+            promo_ends_at,
+            body.badge.strip(),
+            act,
+            sort_val,
+        ),
     )
     return {"ok": True, "id": sid}
 
@@ -1797,6 +1881,89 @@ def admin_stock_update(item_id: int, body: StockEditIn, _: None = Depends(admin_
     n = x("UPDATE stock SET payload=? WHERE id=? AND status='available'", (enc(body.payload, b"stock"), item_id))
     if not n:
         raise HTTPException(409, "不存在，或已售出无法修改")
+    return {"ok": True, "id": item_id}
+
+
+@app.post("/api/admin/stock/manual-dispatch")
+def admin_stock_manual_dispatch(body: StockManualDispatchIn, _: None = Depends(admin_guard)):
+    now = int(time.time())
+    batch_no = gen_id("MANUAL")
+    raw_ids = [int(i) for i in (body.ids or []) if int(i) > 0]
+    sku = (body.sku or "").strip()
+    qty = int(body.qty or 0)
+
+    if not raw_ids and not (sku and qty > 0):
+        raise HTTPException(400, "请指定出货数量，或勾选要出货的库存")
+    if qty > 500 or len(raw_ids) > 500:
+        raise HTTPException(400, "单次人工出货最多 500 条")
+
+    picked: list[dict[str, Any]] = []
+    with DB_LOCK, closing(conn()) as c:
+        try:
+            c.execute("BEGIN IMMEDIATE")
+            if raw_ids:
+                placeholders = ",".join("?" for _ in raw_ids)
+                rows = c.execute(
+                    f"SELECT id, sku, payload FROM stock WHERE id IN ({placeholders}) AND status='available' ORDER BY id ASC",
+                    tuple(raw_ids),
+                ).fetchall()
+                if not rows:
+                    c.execute("ROLLBACK")
+                    raise HTTPException(409, "勾选的库存中没有可用条目")
+            else:
+                if not c.execute("SELECT 1 FROM sku WHERE id=?", (sku,)).fetchone():
+                    c.execute("ROLLBACK")
+                    raise HTTPException(404, "商品不存在")
+                rows = c.execute(
+                    "SELECT id, sku, payload FROM stock WHERE sku=? AND status='available' ORDER BY id ASC LIMIT ?",
+                    (sku, qty),
+                ).fetchall()
+                if len(rows) < qty:
+                    c.execute("ROLLBACK")
+                    raise HTTPException(409, f"可用库存不足：当前仅剩 {len(rows)} 条，无法出货 {qty} 条")
+
+            sel_ids = [r["id"] for r in rows]
+            ph = ",".join("?" for _ in sel_ids)
+            c.execute(
+                f"UPDATE stock SET status='sold', locked_at=?, sold_at=?, order_no=? WHERE id IN ({ph}) AND status='available'",
+                (now, now, batch_no, *sel_ids),
+            )
+            c.execute("COMMIT")
+            for r in rows:
+                try:
+                    plain = dec(r["payload"], b"stock")
+                except Exception:
+                    plain = "[解密失败：主密钥不匹配]"
+                picked.append({"id": r["id"], "sku": r["sku"], "payload": plain})
+        except HTTPException:
+            raise
+        except Exception as e:
+            try:
+                c.execute("ROLLBACK")
+            except Exception:
+                pass
+            raise HTTPException(500, f"人工出货失败: {e}")
+
+    return {
+        "ok": True,
+        "batch_no": batch_no,
+        "count": len(picked),
+        "skipped": max(0, len(raw_ids) - len(picked)) if raw_ids else 0,
+        "items": picked,
+    }
+
+
+@app.post("/api/admin/stock/{item_id}/restore")
+def admin_stock_restore(item_id: int, _: None = Depends(admin_guard)):
+    r = q1("SELECT id, status, order_no FROM stock WHERE id=?", (item_id,))
+    if not r:
+        raise HTTPException(404, "库存不存在")
+    if r["status"] != "sold" or not str(r["order_no"] or "").startswith("MANUAL"):
+        raise HTTPException(409, "仅支持退回人工出货的库存，站内真实买家订单不可退回")
+    x(
+        "UPDATE stock SET status='available', order_no=NULL, locked_at=NULL, sold_at=NULL WHERE id=?",
+        (item_id,),
+    )
     return {"ok": True, "id": item_id}
 
 

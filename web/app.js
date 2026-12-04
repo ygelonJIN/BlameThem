@@ -1309,12 +1309,77 @@
     } catch {}
   }
 
+  let promoClockTimer = null;
+
+  function getServerNow() {
+    return Math.floor(Date.now() / 1000) + (state.serverClockOffset || 0);
+  }
+
+  function getSkuPricing(sku) {
+    const orig = Number(sku.original_price ?? sku.price ?? 0);
+    const cur = Number(sku.price ?? orig);
+    const endsAt = sku.promo_ends_at ? Number(sku.promo_ends_at) : null;
+    const active = Boolean(sku.promo_active && cur > 0 && cur < orig && (!endsAt || endsAt > getServerNow()));
+    return {
+      active,
+      price: active ? cur : orig,
+      original: orig,
+      endsAt: active ? endsAt : null,
+    };
+  }
+
+  function formatPromoRemain(endsAt) {
+    if (!endsAt) return "";
+    const left = Math.floor(endsAt - getServerNow());
+    if (left <= 0) return "";
+    const days = Math.floor(left / 86400);
+    const hrs = Math.floor((left % 86400) / 3600);
+    const mins = Math.floor((left % 3600) / 60);
+    const secs = left % 60;
+    const pad = (n) => String(n).padStart(2, "0");
+    return days > 0 ? `${days}天 ${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+  }
+
+  function startPromoClock() {
+    if (promoClockTimer) clearInterval(promoClockTimer);
+    promoClockTimer = setInterval(() => {
+      const now = getServerNow();
+      let anyExpired = false;
+      (state.skus || []).forEach((s) => {
+        if (s.promo_active && s.promo_ends_at && Number(s.promo_ends_at) <= now) {
+          s.promo_active = false;
+          s.price = Number(s.original_price ?? s.price);
+          s.promo_ends_at = null;
+          anyExpired = true;
+        }
+      });
+
+      if (anyExpired) {
+        mountCards(state.skus);
+        if (state.activeDetailSkuId && modal.classList.contains("is-open")) {
+          openSkuDetail(state.activeDetailSkuId, null);
+        }
+        loadSkus();
+        return;
+      }
+
+      $$("[data-promo-cd]").forEach((el) => {
+        const ends = Number(el.getAttribute("data-promo-cd"));
+        const rem = formatPromoRemain(ends);
+        const suffix = el.getAttribute("data-promo-suffix") || "";
+        if (rem) el.textContent = `${rem}${suffix}`;
+      });
+    }, 1000);
+  }
+
   function cardHTML(sku, idx) {
     const stock = Number(sku.stock || 0);
     const soldOut = stock <= 0;
     const restocked = soldOut && getRestockedSet().has(sku.id);
     const seq = String(idx + 1).padStart(2, "0");
-    const cls = ["card", soldOut ? "card--soldout" : "", restocked ? "card--restocked" : ""].filter(Boolean).join(" ");
+    const pr = getSkuPricing(sku);
+    const cls = ["card", soldOut ? "card--soldout" : "", restocked ? "card--restocked" : "", pr.active ? "card--promo" : ""].filter(Boolean).join(" ");
+    const rem = pr.endsAt ? formatPromoRemain(pr.endsAt) : "";
 
     return `
       <button class="${cls}" type="button" data-sku="${escapeHTML(sku.id)}" data-stock="${stock}">
@@ -1324,10 +1389,23 @@
         </div>
         <h3 class="card__title">${escapeHTML(sku.title)}</h3>
         <p class="card__desc">${escapeHTML(sku.desc || "现货直发，全套凭据一次性交付")}</p>
+        ${
+          pr.active
+            ? `<div class="card__promo-bar">
+                 <span class="card__promo-tag">限时特惠</span>
+                 ${
+                   pr.endsAt && rem
+                     ? `<span class="card__promo-cd" data-promo-cd="${pr.endsAt}" data-promo-suffix=" 后恢复原价">${rem} 后恢复原价</span>`
+                     : '<span class="card__promo-cd">特价生效中</span>'
+                 }
+               </div>`
+            : ""
+        }
         <div class="card__foot">
-          <div class="card__price">
-            <strong>${formatPriceShort(sku.price)}</strong>
+          <div class="card__price${pr.active ? " is-promo" : ""}">
+            <strong>${formatPriceShort(pr.price)}</strong>
             <span>元</span>
+            ${pr.active ? `<s class="card__price-orig">¥${formatPriceShort(pr.original)}</s>` : ""}
           </div>
           <div class="card__meta-right">
             ${
@@ -1355,6 +1433,7 @@
     if (stockCountEl) stockCountEl.textContent = `共 ${skus.length} 类 / ${totalStock} 件在库`;
 
     applyFilter(state.filter, false);
+    startPromoClock();
   }
 
   function applyFilter(mode, animate = true) {
@@ -1387,6 +1466,9 @@
       const res = await fetch("/api/skus", { cache: "no-store" });
       if (!res.ok) throw new Error("load failed");
       const data = await res.json();
+      if (typeof data.server_now === "number") {
+        state.serverClockOffset = data.server_now - Math.floor(Date.now() / 1000);
+      }
       mountCards(Array.isArray(data.items) ? data.items : []);
     } catch {
       mountCards([]);
@@ -1455,6 +1537,9 @@
     const stock = Number(sku.stock || 0);
     const soldOut = stock <= 0;
     const restocked = soldOut && getRestockedSet().has(sku.id);
+    const pr = getSkuPricing(sku);
+    const rem = pr.endsAt ? formatPromoRemain(pr.endsAt) : "";
+    state.activeDetailSkuId = sku.id;
 
     openModal();
     panelHead.textContent = `${String(sku.id).toUpperCase()} · ${soldOut ? "已售罄" : `余 ${stock} 件`}`;
@@ -1466,7 +1551,23 @@
 
     panelBody.innerHTML = `
       <div class="sku-detail-meta">
-        <div class="sku-detail-price"><strong>¥${formatPriceShort(sku.price)}</strong><span>${soldOut ? "当前无货" : `现货余 ${stock} 件`}</span></div>
+        <div class="sku-detail-price${pr.active ? " is-promo" : ""}">
+          <strong>¥${formatPriceShort(pr.price)}</strong>
+          ${pr.active ? `<s class="sku-detail-orig">¥${formatPriceShort(pr.original)}</s>` : ""}
+          <span>${soldOut ? "当前无货" : `现货余 ${stock} 件`}</span>
+        </div>
+        ${
+          pr.active
+            ? `<div class="sku-detail-promo">
+                 <span class="card__promo-tag">限时特惠</span>
+                 ${
+                   pr.endsAt && rem
+                     ? `<span class="card__promo-cd" data-promo-cd="${pr.endsAt}" data-promo-suffix=" 后恢复原价">${rem} 后恢复原价</span>`
+                     : '<span class="card__promo-cd">特价生效中</span>'
+                 }
+               </div>`
+            : ""
+        }
       </div>
       ${descText ? `<p class="sku-detail-sub">${escapeHTML(descText)}</p>` : ""}
       ${
@@ -1483,7 +1584,7 @@
         ${
           soldOut
             ? `<button class="btn-solid" type="button" id="detailRestockBtn" ${restocked ? "disabled" : ""}>${restocked ? "已提醒补货 ✓" : "提醒补货"}</button>`
-            : `<button class="btn-solid" type="button" id="detailBuyBtn">立即下单（¥${formatPriceShort(sku.price)}）→</button>`
+            : `<button class="btn-solid" type="button" id="detailBuyBtn">立即下单（¥${formatPriceShort(pr.price)}）→</button>`
         }
         <button class="btn-ghost" type="button" id="detailCloseBtn">关闭</button>
       </div>
@@ -1534,6 +1635,7 @@
 
   function closeModal() {
     modal.classList.remove("is-open");
+    state.activeDetailSkuId = null;
     clearInterval(state.pollTimer);
     clearInterval(state.countdownTimer);
     syncStockCursorVisibility();
@@ -1909,7 +2011,10 @@
     }
 
     const bal = Number(state.wallet.balance || 0);
-    const price = Number(sku.price || 0);
+    const pr = getSkuPricing(sku);
+    const price = pr.price;
+    const rem = pr.endsAt ? formatPromoRemain(pr.endsAt) : "";
+    state.activeDetailSkuId = null;
     openModal();
 
     if (bal < price) {
@@ -1940,7 +2045,11 @@
     panelBody.innerHTML = `
       <dl class="kv">
         <dt>商品售价</dt>
-        <dd><strong>¥${formatMoney(price)}</strong></dd>
+        <dd>
+          <strong>¥${formatMoney(price)}</strong>
+          ${pr.active ? `<s class="sku-detail-orig" style="margin-left:8px">原价 ¥${formatMoney(pr.original)}</s>` : ""}
+          ${pr.active && pr.endsAt && rem ? `<span class="card__promo-cd" style="margin-left:8px" data-promo-cd="${pr.endsAt}" data-promo-suffix=" 后恢复原价">${rem} 后恢复原价</span>` : ""}
+        </dd>
         <dt>当前钱包余额</dt>
         <dd>¥${formatMoney(bal)}</dd>
         <dt>扣款后剩余</dt>

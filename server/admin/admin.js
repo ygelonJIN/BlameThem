@@ -435,16 +435,16 @@
         .map(
           (c) => `
         <div class="card-row">
-          <div>
-            <div class="num">${esc(c.sub_no)}</div>
-            <div class="mono-dim" style="font-size:11px">${fmtTime(c.created_at)}</div>
+          <div class="card-row__id">
+            <div class="num card-row__no">${esc(c.sub_no)}</div>
+            <div class="mono-dim card-row__time">${fmtTime(c.created_at)}</div>
           </div>
-          <div class="num">${esc(c.username)}</div>
-          <div class="num">${esc(c.card_mask)}</div>
-          <div><span class="tag ${esc(c.status)}">${esc(CARD_STATUS_TEXT[c.status] || c.status)}</span></div>
-          <div class="num">${c.real_face > 0 ? fmtMoney(c.real_face) : (c.claimed_face > 0 ? `<span class="mono-dim">申报 ${fmtMoney(c.claimed_face)}</span>` : "—")}</div>
-          <div class="mono-dim" style="font-size:12px">${esc(c.reject_reason || (c.verify_mode === "recycler_api" ? "回收商通道" : "人工绑卡"))}</div>
-          <div style="text-align:right">
+          <div class="num card-row__user"><span class="card-row__k">买家</span>${esc(c.username)}</div>
+          <div class="num card-row__code"><span class="card-row__k">卡密</span>${esc(c.card_mask)}</div>
+          <div class="card-row__status"><span class="tag ${esc(c.status)}">${esc(CARD_STATUS_TEXT[c.status] || c.status)}</span></div>
+          <div class="num card-row__amount"><span class="card-row__k">金额</span>${c.real_face > 0 ? fmtMoney(c.real_face) : (c.claimed_face > 0 ? `<span class="mono-dim">申报 ${fmtMoney(c.claimed_face)}</span>` : "—")}</div>
+          <div class="mono-dim card-row__note">${esc(c.reject_reason || (c.verify_mode === "recycler_api" ? "回收商通道" : "人工绑卡"))}</div>
+          <div class="card-row__act">
             ${
               c.status === "pending" || c.status === "verifying"
                 ? `<button type="button" class="btn-solid btn-sm" data-card-inspect="${esc(c.sub_no)}">核验 / 入账</button>`
@@ -575,6 +575,76 @@
   /* =========================================================================
      03 仓库（商品 + 库存合一）
      ========================================================================= */
+  let adminPromoTimer = null;
+
+  function toDatetimeLocal(ts) {
+    if (!ts) return "";
+    const d = new Date(ts * 1000);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function fmtPromoCountdown(endsAt) {
+    const left = Math.floor(endsAt - Date.now() / 1000);
+    if (left <= 0) return "已恢复原价";
+    const days = Math.floor(left / 86400);
+    const hrs = Math.floor((left % 86400) / 3600);
+    const mins = Math.floor((left % 3600) / 60);
+    const secs = left % 60;
+    const pad = (n) => String(n).padStart(2, "0");
+    return days > 0
+      ? `剩 ${days}天 ${pad(hrs)}:${pad(mins)}:${pad(secs)}`
+      : `剩 ${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+  }
+
+  function renderAdminSkuPrice(s) {
+    const now = Math.floor(Date.now() / 1000);
+    const active = Boolean(s.promo_price != null && s.promo_price > 0 && s.promo_price < s.price && (!s.promo_ends_at || s.promo_ends_at > now));
+    if (active) {
+      const tag = s.promo_ends_at
+        ? `<span class="sku-price__tag is-live" data-admin-cd="${s.promo_ends_at}">${fmtPromoCountdown(s.promo_ends_at)}</span>`
+        : `<span class="sku-price__tag">长期特价</span>`;
+      return `
+        <div class="sku-price__main">
+          <span class="sku-price__now">${fmtMoney(s.promo_price)}</span>
+          <s class="sku-price__orig">${fmtMoney(s.price)}</s>
+        </div>
+        ${tag}
+      `;
+    }
+    if (s.promo_price != null && s.promo_ends_at && s.promo_ends_at <= now) {
+      return `
+        <div class="sku-price__main"><span>${fmtMoney(s.price)}</span></div>
+        <span class="sku-price__tag is-ended">限时已结束</span>
+      `;
+    }
+    return `<div class="sku-price__main"><span>${fmtMoney(s.price)}</span></div>`;
+  }
+
+  function startAdminPromoTick() {
+    if (adminPromoTimer) clearInterval(adminPromoTimer);
+    adminPromoTimer = setInterval(() => {
+      const nodes = document.querySelectorAll("[data-admin-cd]");
+      if (!nodes.length) return;
+      let expired = false;
+      nodes.forEach((node) => {
+        const ends = Number(node.getAttribute("data-admin-cd"));
+        const left = Math.floor(ends - Date.now() / 1000);
+        if (left <= 0) {
+          expired = true;
+          node.textContent = "已恢复原价";
+          node.classList.remove("is-live");
+          node.classList.add("is-ended");
+        } else {
+          node.textContent = fmtPromoCountdown(ends);
+        }
+      });
+      if (expired && state.tab === "warehouse") {
+        loadWarehouse();
+      }
+    }, 1000);
+  }
+
   async function loadWarehouse() {
     const data = await api("/api/admin/skus");
     state.skus = data.items || [];
@@ -607,7 +677,7 @@
             <div class="sku-info__title">${esc(s.title)}</div>
             ${s.subtitle ? `<div class="sku-info__meta">${esc(s.subtitle)}</div>` : ""}
           </div>
-          <div class="sku-price">${fmtMoney(s.price)}</div>
+          <div class="sku-price">${renderAdminSkuPrice(s)}</div>
           <div class="sku-stock">
             ${s.available} <em>/ 已售 ${s.sold}</em>
             ${s.restock_count > 0 ? `<span class="restock-pill">催补货 ${s.restock_count}</span>` : ""}
@@ -620,6 +690,7 @@
           </div>
           <div class="sku-acts">
             <button type="button" class="btn-solid btn-sm" data-sku-stock="${esc(s.id)}">补货</button>
+            <button type="button" class="btn-ghost btn-sm" data-sku-dispatch="${esc(s.id)}">出货</button>
             <button type="button" class="btn-ghost btn-sm" data-sku-edit="${esc(s.id)}">编辑</button>
             <button type="button" class="btn-danger btn-sm" data-sku-del="${esc(s.id)}">删除</button>
           </div>
@@ -628,6 +699,7 @@
         )
         .join("")}
     `;
+    startAdminPromoTick();
 
     async function saveOrder(ids) {
       try {
@@ -708,7 +780,14 @@
     el.querySelectorAll("[data-sku-stock]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const sku = state.skus.find((x) => x.id === btn.dataset.skuStock);
-        if (sku) openStockDrawer(sku);
+        if (sku) openStockDrawer(sku, "stock");
+      });
+    });
+
+    el.querySelectorAll("[data-sku-dispatch]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sku = state.skus.find((x) => x.id === btn.dataset.skuDispatch);
+        if (sku) openStockDrawer(sku, "dispatch");
       });
     });
 
@@ -765,9 +844,27 @@
           <label for="fSkuNotice">注意事项（详情弹窗警示框，选填）</label>
           <textarea id="fSkuNotice" rows="3" placeholder="例如 建议使用对应地区干净节点登录，登录后请尽快自行接管">${esc(sku ? sku.notice || "" : "")}</textarea>
         </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="fSkuPrice">原价（元）</label>
+            <input id="fSkuPrice" type="number" step="0.01" min="0.01" value="${sku ? sku.price : ""}" placeholder="38" required>
+          </div>
+          <div class="field">
+            <label for="fSkuPromoPrice">限时优惠价（元，选填）</label>
+            <input id="fSkuPromoPrice" type="number" step="0.01" min="0.01" value="${sku && sku.promo_price != null ? sku.promo_price : ""}" placeholder="留空表示无优惠">
+          </div>
+        </div>
         <div class="field">
-          <label for="fSkuPrice">售价（元）</label>
-          <input id="fSkuPrice" type="number" step="0.01" min="0.01" value="${sku ? sku.price : ""}" placeholder="38" required>
+          <label for="fSkuPromoEnd">恢复原价时间（留空 = 不限时长期特价）</label>
+          <input id="fSkuPromoEnd" type="datetime-local" value="${sku && sku.promo_ends_at ? toDatetimeLocal(sku.promo_ends_at) : ""}">
+          <div class="promo-presets" id="promoPresets">
+            <button type="button" class="promo-preset-btn" data-hours="1">+1小时</button>
+            <button type="button" class="promo-preset-btn" data-hours="3">+3小时</button>
+            <button type="button" class="promo-preset-btn" data-hours="6">+6小时</button>
+            <button type="button" class="promo-preset-btn" data-hours="24">+24小时</button>
+            <button type="button" class="promo-preset-btn" data-action="forever">不限时</button>
+            <button type="button" class="promo-preset-btn is-danger" data-action="clear">清除优惠</button>
+          </div>
         </div>
         <div class="toolbar" style="margin-top:20px">
           <button type="submit" class="btn-solid">保存商品</button>
@@ -779,9 +876,44 @@
 
     $("fSkuTitle").focus();
     $("btnCancelSku").addEventListener("click", closeDrawer);
+    $("promoPresets")?.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("button");
+      if (!btn) return;
+      const hrs = Number(btn.getAttribute("data-hours") || 0);
+      const act = btn.getAttribute("data-action");
+      if (hrs > 0) {
+        const targetTs = Math.floor(Date.now() / 1000) + hrs * 3600;
+        $("fSkuPromoEnd").value = toDatetimeLocal(targetTs);
+      } else if (act === "forever") {
+        $("fSkuPromoEnd").value = "";
+      } else if (act === "clear") {
+        $("fSkuPromoPrice").value = "";
+        $("fSkuPromoEnd").value = "";
+      }
+    });
     $("skuForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       try {
+        const origPrice = parseFloat($("fSkuPrice").value);
+        const promoRaw = $("fSkuPromoPrice").value.trim();
+        const endRaw = $("fSkuPromoEnd").value.trim();
+        let promoPrice = null;
+        let promoEndsAt = null;
+        if (promoRaw !== "") {
+          promoPrice = parseFloat(promoRaw);
+          if (!(promoPrice > 0) || promoPrice >= origPrice) {
+            toast("限时优惠价必须大于 0 且低于原价", true);
+            return;
+          }
+          if (endRaw !== "") {
+            const parsed = Date.parse(endRaw);
+            if (!Number.isFinite(parsed)) {
+              toast("恢复原价时间格式无效", true);
+              return;
+            }
+            promoEndsAt = Math.floor(parsed / 1000);
+          }
+        }
         await api("/api/admin/skus", {
           method: "POST",
           body: {
@@ -790,7 +922,9 @@
             subtitle: $("fSkuSub").value.trim(),
             detail: $("fSkuDetail").value.trim(),
             notice: $("fSkuNotice").value.trim(),
-            price: parseFloat($("fSkuPrice").value),
+            price: origPrice,
+            promo_price: promoPrice,
+            promo_ends_at: promoEndsAt,
             badge: "",
           },
         });
@@ -805,13 +939,13 @@
 
   $("btnNewSku").addEventListener("click", () => openSkuDrawer(null));
 
-  async function openStockDrawer(sku) {
+  async function openStockDrawer(sku, mode = "stock") {
     state.activeStockSku = sku;
     state.stockStatusFilter = "";
     state.selectedStockIds.clear();
 
     openDrawer(
-      "WAREHOUSE · STOCK",
+      mode === "dispatch" ? "WAREHOUSE · MANUAL DISPATCH" : "WAREHOUSE · STOCK",
       `${sku.title}`,
       `
       <div class="stock-compose">
@@ -825,6 +959,17 @@
         </div>
       </div>
 
+      <div class="manual-dispatch-bar${mode === "dispatch" ? " is-focus" : ""}" id="manualDispatchBar">
+        <div class="manual-dispatch-bar__left">
+          <span class="manual-dispatch-bar__label">人工批量出货</span>
+          <input id="manualQty" type="number" min="1" max="500" step="1" value="1" aria-label="人工出货数量">
+          <span class="mono-dim">条</span>
+        </div>
+        <button type="button" class="btn-solid btn-sm" id="btnManualDispatch">提取并标为已售 →</button>
+      </div>
+
+      <div id="dispatchResultBox" class="dispatch-result is-hidden"></div>
+
       <div class="stock-list-head">
         <div class="toolbar">
           <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;color:var(--dim)">
@@ -837,7 +982,10 @@
             <option value="sold">已售</option>
           </select>
         </div>
-        <button type="button" class="btn-danger btn-sm is-hidden" id="btnDrawerBatchDel">删除已选 (<span id="drawerBatchNum">0</span>)</button>
+        <div class="toolbar" style="gap:6px">
+          <button type="button" class="btn-solid btn-sm is-hidden" id="btnDrawerBatchDispatch">出货已选 (<span id="drawerBatchDispNum">0</span>)</button>
+          <button type="button" class="btn-danger btn-sm is-hidden" id="btnDrawerBatchDel">删除已选 (<span id="drawerBatchNum">0</span>)</button>
+        </div>
       </div>
 
       <div id="drawerStockList"></div>
@@ -845,7 +993,13 @@
     );
 
     const ta = $("quickPayload");
-    ta.focus();
+    if (mode === "dispatch") {
+      const qtyInput = $("manualQty");
+      qtyInput?.focus();
+      qtyInput?.select();
+    } else {
+      ta.focus();
+    }
 
     async function submitQuick() {
       const payload = ta.value;
@@ -880,6 +1034,91 @@
     });
     enhanceSelect($("drawerStatusFilter"), true);
 
+    function renderDispatchResult(res) {
+      const box = $("dispatchResultBox");
+      if (!box) return;
+      const items = res.items || [];
+      const joined = items.map((x) => x.payload).join("\n\n");
+      box.classList.remove("is-hidden");
+      box.innerHTML = `
+        <div class="dispatch-result__head">
+          <span class="mono-dim">已人工出货 <strong>${res.count}</strong> 条 · 批号 ${esc(res.batch_no)}${res.skipped ? `（跳过 ${res.skipped} 条不可用）` : ""}</span>
+          <div class="toolbar" style="gap:6px">
+            <button type="button" class="btn-solid btn-sm" id="btnCopyDispatch">一键复制全部</button>
+            <button type="button" class="btn-ghost btn-sm" id="btnDownloadDispatch">下载 .txt</button>
+            <button type="button" class="btn-ghost btn-sm" id="btnCloseDispatch">收起</button>
+          </div>
+        </div>
+        <textarea class="dispatch-result__ta" id="dispatchOutput" rows="${Math.min(12, Math.max(4, items.length * 2))}" readonly spellcheck="false"></textarea>
+      `;
+      const outEl = $("dispatchOutput");
+      outEl.value = joined;
+      $("btnCopyDispatch").addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(joined);
+          toast(`已复制 ${res.count} 条账号原文`);
+        } catch {
+          outEl.select();
+          document.execCommand("copy");
+          toast(`已复制 ${res.count} 条账号原文`);
+        }
+      });
+      $("btnDownloadDispatch").addEventListener("click", () => {
+        const blob = new Blob([joined], { type: "text/plain;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${sku.id}-${res.batch_no}.txt`;
+        a.click();
+        URL.revokeObjectURL(url);
+      });
+      $("btnCloseDispatch").addEventListener("click", () => {
+        box.classList.add("is-hidden");
+      });
+    }
+
+    async function runManualDispatch(payloadBody) {
+      try {
+        const res = await api("/api/admin/stock/manual-dispatch", { method: "POST", body: payloadBody });
+        toast(`已人工出货 ${res.count} 条并标为已售`);
+        renderDispatchResult(res);
+        await Promise.all([refreshDrawerStockList(), loadWarehouse()]);
+        const latest = state.skus.find((x) => x.id === sku.id);
+        if (latest) {
+          state.activeStockSku = latest;
+          if ($("quickHint")) $("quickHint").textContent = `可用 ${latest.available} · 已售 ${latest.sold}`;
+        }
+      } catch (err) {
+        toast(err.message, true);
+      }
+    }
+
+    $("btnManualDispatch").addEventListener("click", async () => {
+      const qty = parseInt($("manualQty").value, 10);
+      if (!(qty > 0)) return toast("请输入大于 0 的出货数量", true);
+      const ok = await confirmModal({
+        eyebrow: "MANUAL DISPATCH",
+        title: `人工出货 ${qty} 条库存？`,
+        desc: "提取后将立即标记为已售（MANUAL 批号），系统自动发货不会再重复发出。",
+        okText: `确认出货 ${qty} 条`,
+      });
+      if (!ok) return;
+      await runManualDispatch({ sku: sku.id, qty });
+    });
+
+    $("btnDrawerBatchDispatch").addEventListener("click", async () => {
+      const ids = Array.from(state.selectedStockIds);
+      if (!ids.length) return;
+      const ok = await confirmModal({
+        eyebrow: "MANUAL DISPATCH",
+        title: `人工出货已勾选的 ${ids.length} 条库存？`,
+        desc: "仅处理其中「可用」状态的条目并标为已售，自动发货不会再重复发出。",
+        okText: "确认出货",
+      });
+      if (!ok) return;
+      await runManualDispatch({ ids });
+    });
+
     $("btnDrawerBatchDel").addEventListener("click", async () => {
       const ids = Array.from(state.selectedStockIds);
       if (!ids.length) return;
@@ -907,10 +1146,16 @@
 
   function updateDrawerBatchBtn() {
     const n = state.selectedStockIds.size;
-    const btn = $("btnDrawerBatchDel");
-    if (!btn) return;
-    $("drawerBatchNum").textContent = n;
-    btn.classList.toggle("is-hidden", n === 0);
+    const btnDel = $("btnDrawerBatchDel");
+    const btnDisp = $("btnDrawerBatchDispatch");
+    if (btnDel) {
+      $("drawerBatchNum").textContent = n;
+      btnDel.classList.toggle("is-hidden", n === 0);
+    }
+    if (btnDisp) {
+      $("drawerBatchDispNum").textContent = n;
+      btnDisp.classList.toggle("is-hidden", n === 0);
+    }
   }
 
   async function refreshDrawerStockList() {
@@ -934,18 +1179,23 @@
 
     box.innerHTML = items
       .map(
-        (it) => `
+        (it) => {
+          const isManual = it.status === "sold" && String(it.order_no || "").startsWith("MANUAL");
+          const timeText = it.sold_at ? (isManual ? `人工 · ${fmtTime(it.sold_at)}` : fmtTime(it.sold_at)) : "未售";
+          return `
       <div class="stock-item">
         <div><input type="checkbox" class="chk-d-stock" value="${it.id}"></div>
         <div class="num">#${it.id}</div>
-        <div><span class="tag ${esc(it.status)}">${esc(STATUS_TEXT[it.status] || it.status)}</span></div>
-        <div class="mono-dim stock-item__time">${it.sold_at ? fmtTime(it.sold_at) : "未售"}</div>
+        <div><span class="tag ${esc(it.status)}">${isManual ? "人工已售" : esc(STATUS_TEXT[it.status] || it.status)}</span></div>
+        <div class="mono-dim stock-item__time">${timeText}</div>
         <div class="stock-item__acts">
           <button type="button" class="btn-ghost btn-sm" data-raw-id="${it.id}">原文</button>
+          ${isManual ? `<button type="button" class="btn-ghost btn-sm" data-restore-id="${it.id}">退回</button>` : ""}
           <button type="button" class="btn-danger btn-sm" data-del-id="${it.id}">删除</button>
         </div>
       </div>
-    `
+    `;
+        }
       )
       .join("");
 
@@ -973,6 +1223,28 @@
 
     box.querySelectorAll("[data-raw-id]").forEach((btn) => {
       btn.addEventListener("click", () => openRawStockDrawer(parseInt(btn.dataset.rawId, 10)));
+    });
+
+    box.querySelectorAll("[data-restore-id]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const id = parseInt(btn.dataset.restoreId, 10);
+        const ok = await confirmModal({
+          eyebrow: "RESTORE STOCK",
+          title: `退回人工出货库存 #${id}？`,
+          desc: "将重新变为「可用」状态，可再次被站内自动发货。仅在确认未发给买家时操作。",
+          okText: "确认退回可用",
+        });
+        if (!ok) return;
+        try {
+          await api(`/api/admin/stock/${id}/restore`, { method: "POST" });
+          toast(`#${id} 已退回可用库存`);
+          await Promise.all([refreshDrawerStockList(), loadWarehouse()]);
+          const latest = state.skus.find((x) => x.id === sku.id);
+          if (latest && $("quickHint")) $("quickHint").textContent = `可用 ${latest.available} · 已售 ${latest.sold}`;
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
     });
 
     box.querySelectorAll("[data-del-id]").forEach((btn) => {
