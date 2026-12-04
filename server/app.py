@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-BlameThem.shop —— 虚拟账号自动发货后端（纯电子卡充余额 + 余额秒买秒发）
-========================================================================
+BlameThem.shop —— 咸鱼暗语下单 + 站内订单号放行提货后端（方案 1B）
+===================================================================
 
 核心能力：
-  1. 极简钱包账号（用户名 + 密码，无手机/邮箱，带 IP 限流、本地防刷算术题、空号自动清理）
-  2. 后台可维护的官方电子卡购卡链接（京东E卡各面额随时增删改/启停）
-  3. 电子卡充值双核验架构：
-       - manual       ：人工自用绑卡核验（填实测面额一键入账或驳回）
-       - recycler_api ：回收商 API 自动核销（验签回调 + 主动轮询 + 异常自动转人工）
-  4. 纯余额秒买秒发：单事务扣余额 + 锁库存 + 一次性交付 + 完整证据链
-  5. 库存与卡密均采用 AES-GCM 密文落库，仅在交付/核验时按需解密
-  6. 后台物理隔离（/admin）+ 买家静态站托管（/）
+  1. 商品与暗语步骤配置：每个商品可在后台配置多步暗语及咸鱼引导，前台分步复制打勾解锁
+  2. 后台订单放行（方案 1B）：店主在咸鱼确认「确认收货 + 好评」后，将咸鱼订单号录入后台一键放行，
+     单事务自动从 AES-GCM 加密库存中扣减并绑定至该订单号
+  3. 买家免登录提货：买家凭 19 位咸鱼订单号在本站查询提货（支持随时复查），带按 IP 防爆破限流
+  4. 保留完整的仓库补货、人工出货/撤销出货、进货成本与营收净利统计（兼容历史站内订单数据）
+  5. 后台物理隔离（/admin）+ 买家静态站托管（/）
 
 注意：不记录买家明文 IP，只存加盐哈希。
 """
@@ -22,18 +20,14 @@ from __future__ import annotations
 import base64
 import csv
 import hashlib
-import hmac
 import io
 import json
 import os
-import random
 import re
 import secrets
 import sqlite3
 import threading
 import time
-import urllib.error
-import urllib.request
 from collections import defaultdict, deque
 from contextlib import closing
 from pathlib import Path
@@ -61,16 +55,14 @@ DEV = os.environ.get("DEV", "0") == "1"
 IP_SALT = os.environ.get("IP_SALT", "change-me-" + secrets.token_hex(4))
 ADMIN_DIR = BASE / "admin"
 ADMIN_COOKIE = "bt_admin_sid"
-USER_COOKIE = "bt_user_sid"
 SESSION_TTL = 30 * 86400
 ENV_ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "").strip()
-MAINT_INTERVAL = int(os.environ.get("MAINT_INTERVAL", "30"))
-ZOMBIE_USER_TTL = 24 * 3600
-ZOMBIE_CLEAN_INTERVAL = 300
-POW_BITS = max(12, min(22, int(os.environ.get("POW_BITS", "18"))))
-RECYCLER_VERIFY_TIMEOUT = 600  # 回收商接口超过 10 分钟无结果自动转人工
 
-TERMS_VER = "v2-ecard-wallet"
+DEFAULT_RULE_BANNER = "必须先在咸鱼完成【确认收货】+【好评】（两者缺一不可），店主核对放行后才可在本站凭订单号提货。"
+DEFAULT_SHOP_TIP = "请在咸鱼找到对应店铺并按上方步骤依次发送暗语；拍下后必须先确认收货并给予好评，再复制你的咸鱼订单号回到本站提货。"
+DEFAULT_MSG_NOT_FOUND = "订单暂未生效：请确认已在咸鱼完成【确认收货】+【好评】（两者缺一不可），店主核对放行后即可在此提货。"
+DEFAULT_MSG_NEED_CONFIRM = "核对状态：尚未确认收货。请先在咸鱼点击【确认收货】并提交【好评】（两者缺一不可），完成后稍等店主放行再查。"
+DEFAULT_MSG_NEED_REVIEW = "核对状态：已确认收货，但尚未好评。请先在咸鱼完成【好评】，好评后店主立即放行发货。"
 
 
 # ============================================================================
@@ -133,51 +125,24 @@ def ip_tag(req: Request) -> str:
     return hashlib.sha256((IP_SALT + ip).encode()).hexdigest()[:16]
 
 
-def normalize_card_code(raw: str) -> str:
-    """清洗京东E卡等电子卡卡密：去除空格、横杠、换行，统一转大写。"""
-    cleaned = re.sub(r"[\s\-_]+", "", (raw or "").strip()).upper()
-    if not re.fullmatch(r"[A-Z0-9]{16}", cleaned):
-        raise HTTPException(400, "卡密格式不对：应为 16 位字母或数字（可带横杠，如 XXXX-XXXX-XXXX-XXXX）")
+def normalize_xianyu_order_no(raw: str) -> str:
+    """清洗咸鱼订单号：去空格/横杠，要求 6~40 位字母或数字。"""
+    cleaned = re.sub(r"[\s\-]+", "", (raw or "").strip())
+    if not re.fullmatch(r"[A-Za-z0-9]{6,40}", cleaned):
+        raise HTTPException(400, "咸鱼订单号格式不对：请粘贴 6~40 位纯数字或字母订单号")
     return cleaned
 
 
-def mask_card_code(code: str) -> str:
-    return f"{code[:4]}-****-****-{code[-4:]}"
-
-
-def format_card_code(code: str) -> str:
-    return "-".join(code[i:i + 4] for i in range(0, len(code), 4))
-
-
-def card_hash(code: str) -> str:
-    return hmac.new(MASTER, f"ecard:{code}".encode("utf-8"), hashlib.sha256).hexdigest()
+def stock_ref_for_xianyu(order_no: str) -> str:
+    return f"XY:{order_no}"
 
 
 # ============================================================================
-# 内存滑动窗口限流 + 图形算术验证码 + 客户端 PoW（零树莓派负担）
+# 内存滑动窗口限流（防爆破扫号）
 # ============================================================================
 
 _RATE_LOCK = threading.Lock()
 _RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
-_USED_CHALLENGES_LOCK = threading.Lock()
-_USED_CHALLENGES: dict[str, int] = {}
-
-_GLYPHS: dict[str, list[list[tuple[float, float]]]] = {
-    "0": [[(2, 1), (8, 1), (9, 3), (9, 13), (8, 15), (2, 15), (1, 13), (1, 3), (2, 1)]],
-    "1": [[(3, 4), (6, 1), (6, 15)], [(3, 15), (9, 15)]],
-    "2": [[(1, 4), (3, 1), (8, 1), (9, 4), (9, 6), (1, 15), (9, 15)]],
-    "3": [[(1, 3), (3, 1), (8, 1), (9, 4), (8, 7), (4, 8)], [(4, 8), (8, 9), (9, 12), (8, 15), (3, 15), (1, 13)]],
-    "4": [[(7, 15), (7, 1), (1, 10), (9, 10)]],
-    "5": [[(9, 1), (2, 1), (1, 7), (7, 7), (9, 9), (9, 13), (7, 15), (2, 15), (1, 13)]],
-    "6": [[(8, 2), (6, 1), (3, 1), (1, 4), (1, 13), (3, 15), (7, 15), (9, 13), (9, 9), (7, 7), (1, 8)]],
-    "7": [[(1, 1), (9, 1), (4, 15)]],
-    "8": [[(3, 8), (1, 5), (2, 2), (5, 1), (8, 2), (9, 5), (7, 8), (3, 8), (1, 11), (2, 14), (5, 15), (8, 14), (9, 11), (7, 8)]],
-    "9": [[(9, 7), (7, 9), (3, 9), (1, 7), (1, 3), (3, 1), (7, 1), (9, 3), (9, 12), (7, 15), (3, 15), (2, 14)]],
-    "+": [[(5, 4), (5, 12)], [(1, 8), (9, 8)]],
-    "-": [[(2, 8), (8, 8)]],
-    "=": [[(1, 6), (9, 6)], [(1, 10), (9, 10)]],
-    "?": [[(2, 4), (3, 1), (7, 1), (9, 3), (9, 6), (5, 9), (5, 11)], [(5, 14), (5, 15)]],
-}
 
 
 def rate_limit(key: str, limit: int, window_sec: int, msg: str = "操作过于频繁，请稍后再试") -> None:
@@ -192,129 +157,25 @@ def rate_limit(key: str, limit: int, window_sec: int, msg: str = "操作过于�
         q_.append(now)
 
 
-def _has_leading_zero_bits(digest: bytes, bits: int) -> bool:
-    full_bytes, rem_bits = divmod(bits, 8)
-    for i in range(full_bytes):
-        if digest[i] != 0:
-            return False
-    if rem_bits:
-        mask = (0xFF << (8 - rem_bits)) & 0xFF
-        if (digest[full_bytes] & mask) != 0:
-            return False
-    return True
+def rate_check_only(key: str, limit: int, window_sec: int, msg: str = "操作过于频繁，请稍后再试") -> None:
+    now = time.time()
+    cutoff = now - window_sec
+    with _RATE_LOCK:
+        q_ = _RATE_BUCKETS[key]
+        while q_ and q_[0] < cutoff:
+            q_.popleft()
+        if len(q_) >= limit:
+            raise HTTPException(429, msg)
 
 
-def _render_captcha_svg(expr: str) -> str:
-    """用纯矢量 <path> 拼出干扰算术图（无 <text> 节点，零外部依赖，耗时 <0.1ms）。"""
-    w, h = 152, 44
-    parts: list[str] = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">',
-        f'<rect width="{w}" height="{h}" fill="#170b0c"/>',
-    ]
-    # 干扰曲线
-    for _ in range(5):
-        x1, y1 = random.uniform(0, 28), random.uniform(4, h - 4)
-        cx, cy = random.uniform(40, w - 40), random.uniform(2, h - 2)
-        x2, y2 = random.uniform(w - 28, w), random.uniform(4, h - 4)
-        op = random.uniform(0.22, 0.42)
-        parts.append(
-            f'<path d="M{x1:.1f},{y1:.1f} Q{cx:.1f},{cy:.1f} {x2:.1f},{y2:.1f}" '
-            f'fill="none" stroke="rgba(255,66,66,{op:.2f})" stroke-width="{random.uniform(0.9, 1.5):.1f}"/>'
-        )
-    # 干扰噪点
-    for _ in range(22):
-        parts.append(
-            f'<circle cx="{random.uniform(4, w - 4):.1f}" cy="{random.uniform(4, h - 4):.1f}" '
-            f'r="{random.uniform(0.7, 1.4):.1f}" fill="rgba(255,255,255,{random.uniform(0.16, 0.36):.2f})"/>'
-        )
-    # 字符路径
-    chars = [ch for ch in expr if ch != " "]
-    step = (w - 22) / max(len(chars), 1)
-    for idx, ch in enumerate(chars):
-        strokes = _GLYPHS.get(ch)
-        if not strokes:
-            continue
-        ox = 11 + idx * step + random.uniform(-1.5, 1.5)
-        oy = 11 + random.uniform(-3.0, 3.0)
-        rot = random.uniform(-13.0, 13.0)
-        scale = random.uniform(1.12, 1.32)
-        sw = random.uniform(1.75, 2.25)
-        path_segs: list[str] = []
-        for stroke in strokes:
-            pts = [f"{px + random.uniform(-0.65, 0.65):.1f},{py + random.uniform(-0.65, 0.65):.1f}" for px, py in stroke]
-            path_segs.append("M" + " L".join(pts))
-        d = " ".join(path_segs)
-        color = "#f6f1eb" if ch.isdigit() else "#ff5c5c"
-        parts.append(
-            f'<g transform="translate({ox:.1f},{oy:.1f}) rotate({rot:.1f} 6 8) scale({scale:.2f})">'
-            f'<path d="{d}" fill="none" stroke="{color}" stroke-width="{sw:.2f}" '
-            f'stroke-linecap="round" stroke-linejoin="round"/></g>'
-        )
-    parts.append("</svg>")
-    svg_bytes = "".join(parts).encode("utf-8")
-    return "data:image/svg+xml;base64," + base64.b64encode(svg_bytes).decode("ascii")
-
-
-def make_challenge() -> dict[str, Any]:
-    if random.random() < 0.65:
-        a = random.randint(4, 19)
-        b = random.randint(2, 15)
-        ans = a + b
-        expr = f"{a}+{b}=?"
-    else:
-        a = random.randint(11, 25)
-        b = random.randint(2, a - 1)
-        ans = a - b
-        expr = f"{a}-{b}=?"
-    exp = int(time.time()) + 300
-    nonce = secrets.token_hex(12)
-    bits = POW_BITS
-    payload = f"{ans}:{exp}:{nonce}:{bits}"
-    sig = hmac.new(MASTER, f"chg:{payload}".encode(), hashlib.sha256).hexdigest()[:24]
-    token = f"{exp}.{nonce}.{bits}.{sig}"
-    return {
-        "image": _render_captcha_svg(expr),
-        "token": token,
-        "nonce": nonce,
-        "bits": bits,
-    }
-
-
-def verify_challenge(token: str, answer: str, pow_nonce: str) -> tuple[bool, str]:
-    try:
-        exp_s, nonce, bits_s, sig = (token or "").strip().split(".", 3)
-        exp = int(exp_s)
-        bits = int(bits_s)
-        now = int(time.time())
-        if exp < now:
-            return False, "验证码已过期，请点击图片刷新"
-        if bits < 12 or bits > 24:
-            return False, "安全参数无效，请刷新重试"
-        ans = int((answer or "").strip())
-        payload = f"{ans}:{exp}:{nonce}:{bits}"
-        expected = hmac.new(MASTER, f"chg:{payload}".encode(), hashlib.sha256).hexdigest()[:24]
-        if not secrets.compare_digest(expected, sig):
-            return False, "图形算术结果不对，请重新计算"
-
-        p_str = (pow_nonce or "").strip()
-        if not p_str or len(p_str) > 32:
-            return False, "安全校验未完成，请重试"
-        digest = hashlib.sha256(f"{nonce}:{p_str}".encode("utf-8")).digest()
-        if not _has_leading_zero_bits(digest, bits):
-            return False, "安全校验未通过，请刷新重试"
-
-        # 一次性消费，防止同一道题重放
-        with _USED_CHALLENGES_LOCK:
-            if len(_USED_CHALLENGES) > 2000:
-                expired_keys = [k for k, v in _USED_CHALLENGES.items() if v < now]
-                for k in expired_keys:
-                    _USED_CHALLENGES.pop(k, None)
-            if nonce in _USED_CHALLENGES:
-                return False, "验证码已失效，请点击图片刷新"
-            _USED_CHALLENGES[nonce] = exp
-        return True, ""
-    except Exception:
-        return False, "验证码格式无效，请刷新重试"
+def rate_record(key: str, window_sec: int) -> None:
+    now = time.time()
+    cutoff = now - window_sec
+    with _RATE_LOCK:
+        q_ = _RATE_BUCKETS[key]
+        while q_ and q_[0] < cutoff:
+            q_.popleft()
+        q_.append(now)
 
 
 # ============================================================================
@@ -338,7 +199,9 @@ CREATE TABLE IF NOT EXISTS sku (
   promo_ends_at INTEGER,                   -- 限时截止 Unix 秒级时间戳（NULL=不限时）
   badge         TEXT DEFAULT '',
   active        INTEGER DEFAULT 1,
-  sort          INTEGER DEFAULT 100
+  sort          INTEGER DEFAULT 100,
+  xianyu_hint   TEXT DEFAULT '',           -- 对应咸鱼商品指引（可选）
+  secret_steps  TEXT DEFAULT '[]'          -- JSON 数组：[{"label":"...","phrase":"..."}]
 );
 
 CREATE TABLE IF NOT EXISTS stock (
@@ -346,78 +209,36 @@ CREATE TABLE IF NOT EXISTS stock (
   sku        TEXT NOT NULL,
   payload    BLOB NOT NULL,            -- AES-GCM 密文
   status     TEXT NOT NULL DEFAULT 'available',   -- available / locked / sold
-  order_no   TEXT,
+  order_no   TEXT,                     -- MANUAL* 人工出货 / XY:<咸鱼订单号> 咸鱼放行 / VA* 历史站内单
   locked_at  INTEGER,
   sold_at    INTEGER,
-  sold_price INTEGER                   -- 实际成交/出货单价（分，可空，旧数据按商品生效价回退）
+  sold_price INTEGER                   -- 实际成交/出货单价（分，可空）
 );
 CREATE INDEX IF NOT EXISTS idx_stock_pick ON stock(sku, status, id);
+CREATE INDEX IF NOT EXISTS idx_stock_order ON stock(order_no);
 
-CREATE TABLE IF NOT EXISTS users (
-  id            INTEGER PRIMARY KEY AUTOINCREMENT,
-  username      TEXT UNIQUE NOT NULL,
-  pw_hash       TEXT NOT NULL,
-  balance       INTEGER NOT NULL DEFAULT 0,       -- 单位：分
-  created_at    INTEGER NOT NULL,
-  last_login_at INTEGER,
-  ip_tag        TEXT
+CREATE TABLE IF NOT EXISTS xianyu_orders (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_no       TEXT UNIQUE NOT NULL,         -- 咸鱼订单号
+  sku            TEXT NOT NULL,
+  sku_title      TEXT NOT NULL DEFAULT '',
+  amount         INTEGER NOT NULL DEFAULT 0,   -- 成交金额（分）
+  qty            INTEGER NOT NULL DEFAULT 1,   -- 放行条数
+  note           TEXT NOT NULL DEFAULT '',
+  status         TEXT NOT NULL DEFAULT 'released',  -- released / claimed
+  created_at     INTEGER NOT NULL,             -- 放行时间
+  first_claim_at INTEGER,                      -- 首次提货时间
+  last_claim_at  INTEGER,                      -- 最近查询时间
+  claim_count    INTEGER NOT NULL DEFAULT 0,   -- 提货查询次数
+  claim_ip_tag   TEXT
 );
-
-CREATE TABLE IF NOT EXISTS user_sessions (
-  sid        TEXT PRIMARY KEY,
-  user_id    INTEGER NOT NULL,
-  created_at INTEGER NOT NULL,
-  expires_at INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_usess_uid ON user_sessions(user_id);
-
-CREATE TABLE IF NOT EXISTS wallet_logs (
-  id            INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id       INTEGER NOT NULL,
-  delta         INTEGER NOT NULL,      -- 正数充值，负数消费（分）
-  balance_after INTEGER NOT NULL,
-  kind          TEXT NOT NULL,         -- card_topup / order_pay / admin_adjust
-  ref_id        TEXT,
-  note          TEXT DEFAULT '',
-  created_at    INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_wlog_uid ON wallet_logs(user_id, id DESC);
-
-CREATE TABLE IF NOT EXISTS card_links (
-  id         INTEGER PRIMARY KEY AUTOINCREMENT,
-  title      TEXT NOT NULL,
-  face_value INTEGER NOT NULL,         -- 单位：分
-  url        TEXT NOT NULL,
-  note       TEXT DEFAULT '',
-  active     INTEGER DEFAULT 1,
-  sort       INTEGER DEFAULT 100
-);
-
-CREATE TABLE IF NOT EXISTS card_submissions (
-  id                INTEGER PRIMARY KEY AUTOINCREMENT,
-  sub_no            TEXT UNIQUE NOT NULL,
-  user_id           INTEGER NOT NULL,
-  card_hash         TEXT UNIQUE NOT NULL,
-  card_enc          BLOB NOT NULL,     -- AES-GCM 密文 (aad=b"giftcard")
-  card_mask         TEXT NOT NULL,
-  claimed_face      INTEGER DEFAULT 0, -- 单位：分，0 表示未填
-  real_face         INTEGER DEFAULT 0, -- 单位：分，核验确认后的真实面额
-  status            TEXT NOT NULL DEFAULT 'pending', -- pending / verifying / verified / rejected
-  verify_mode       TEXT NOT NULL DEFAULT 'manual',  -- manual / recycler_api
-  recycler_order_no TEXT,
-  reject_reason     TEXT DEFAULT '',
-  ip_tag            TEXT,
-  created_at        INTEGER NOT NULL,
-  verified_at       INTEGER
-);
-CREATE INDEX IF NOT EXISTS idx_cards_uid ON card_submissions(user_id, id DESC);
-CREATE INDEX IF NOT EXISTS idx_cards_status ON card_submissions(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_xy_orders_created ON xianyu_orders(created_at DESC);
 
 CREATE TABLE IF NOT EXISTS orders (
   order_no      TEXT PRIMARY KEY,
   user_id       INTEGER,
   sku           TEXT NOT NULL,
-  amount        INTEGER NOT NULL,      -- 单位：分
+  amount        INTEGER NOT NULL,
   address       TEXT DEFAULT 'WALLET',
   secret_hash   TEXT NOT NULL,
   status        TEXT NOT NULL DEFAULT 'delivered',
@@ -498,83 +319,83 @@ def set_setting(k: str, v: str) -> None:
     x("INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v))
 
 
-def cfg_verify_mode() -> str:
-    m = get_setting("verify_mode", "manual").strip().lower()
-    return m if m in ("manual", "recycler_api") else "manual"
+def cfg_xianyu_shop_name() -> str:
+    return get_setting("xianyu_shop_name", "").strip()
 
 
-def cfg_require_claimed_face() -> bool:
-    return get_setting("require_claimed_face", "0") == "1"
+def cfg_xianyu_shop_tip() -> str:
+    return get_setting("xianyu_shop_tip", DEFAULT_SHOP_TIP).strip() or DEFAULT_SHOP_TIP
 
 
-def cfg_pay_contact() -> str:
-    return get_setting("pay_contact", "").strip()
+def cfg_xianyu_rule_banner() -> str:
+    return get_setting("xianyu_rule_banner", DEFAULT_RULE_BANNER).strip() or DEFAULT_RULE_BANNER
 
 
-def cfg_recycler() -> dict[str, str]:
-    return {
-        "api_base": get_setting("recycler_api_base", "").strip().rstrip("/"),
-        "mch_id": get_setting("recycler_mch_id", "").strip(),
-        "api_key": get_setting("recycler_api_key", "").strip(),
-        "notify_url": get_setting("recycler_notify_url", "").strip(),
-        "card_type": get_setting("recycler_card_type", "JDE").strip() or "JDE",
-    }
+def cfg_msg_not_found() -> str:
+    return get_setting("msg_not_found", DEFAULT_MSG_NOT_FOUND).strip() or DEFAULT_MSG_NOT_FOUND
 
 
-def recycler_ready() -> bool:
-    rc = cfg_recycler()
-    return bool(rc["api_base"] and rc["mch_id"] and rc["api_key"])
+def cfg_msg_need_confirm() -> str:
+    return get_setting("msg_need_confirm", DEFAULT_MSG_NEED_CONFIRM).strip() or DEFAULT_MSG_NEED_CONFIRM
 
 
-ORDER_EXTRA_COLS = {
-    "user_id": "INTEGER",
-    "agreed_at": "INTEGER",
-    "agree_ver": "TEXT",
-    "delivered_sha": "TEXT",
-    "first_view_at": "INTEGER",
-    "view_ip": "TEXT",
-    "confirmed_at": "INTEGER",
-}
+def cfg_msg_need_review() -> str:
+    return get_setting("msg_need_review", DEFAULT_MSG_NEED_REVIEW).strip() or DEFAULT_MSG_NEED_REVIEW
+
+
+def parse_secret_steps(raw: Any) -> list[dict[str, str]]:
+    """安全解析商品暗语步骤 JSON。"""
+    if isinstance(raw, list):
+        arr = raw
+    else:
+        try:
+            arr = json.loads(raw or "[]")
+        except Exception:
+            arr = []
+    if not isinstance(arr, list):
+        return []
+    out: list[dict[str, str]] = []
+    for item in arr:
+        if not isinstance(item, dict):
+            continue
+        label = str(item.get("label") or "").strip()[:120]
+        phrase = str(item.get("phrase") or "").strip()[:500]
+        if phrase:
+            out.append({"label": label or f"暗语 {len(out) + 1}", "phrase": phrase})
+    return out
 
 
 def migrate() -> None:
     with DB_LOCK, closing(conn()) as c:
-        have = {r["name"] for r in c.execute("PRAGMA table_info(orders)")}
-        for col, ty in ORDER_EXTRA_COLS.items():
-            if col not in have:
-                c.execute(f"ALTER TABLE orders ADD COLUMN {col} {ty}")
         sku_cols = {r["name"] for r in c.execute("PRAGMA table_info(sku)")}
         for col, ty in (
             ("detail", "TEXT DEFAULT ''"),
             ("notice", "TEXT DEFAULT ''"),
             ("promo_price", "INTEGER"),
             ("promo_ends_at", "INTEGER"),
+            ("xianyu_hint", "TEXT DEFAULT ''"),
+            ("secret_steps", "TEXT DEFAULT '[]'"),
         ):
             if col not in sku_cols:
                 c.execute(f"ALTER TABLE sku ADD COLUMN {col} {ty}")
         stock_cols = {r["name"] for r in c.execute("PRAGMA table_info(stock)")}
         if "sold_price" not in stock_cols:
             c.execute("ALTER TABLE stock ADD COLUMN sold_price INTEGER")
-        c.execute("CREATE INDEX IF NOT EXISTS idx_orders_uid ON orders(user_id, created_at DESC)")
-        c.execute("DROP TABLE IF EXISTS addresses")
+        # 清理已废弃的京东E卡与钱包旧表（保留 sku / stock / orders / purchase_costs / settings / admin_sessions / restock_requests）
+        for old_tbl in ("addresses", "users", "user_sessions", "wallet_logs", "card_links", "card_submissions"):
+            c.execute(f"DROP TABLE IF EXISTS {old_tbl}")
+        # 清理已废弃的核卡/回收商配置键
+        for old_key in (
+            "verify_mode",
+            "require_claimed_face",
+            "recycler_api_base",
+            "recycler_mch_id",
+            "recycler_api_key",
+            "recycler_notify_url",
+            "recycler_card_type",
+        ):
+            c.execute("DELETE FROM settings WHERE k=?", (old_key,))
         c.commit()
-
-
-def seed_default_card_links() -> None:
-    if q1("SELECT COUNT(*) n FROM card_links")["n"]:
-        return
-    defaults = [
-        ("京东E卡 50元 电子卡", 5000, "https://item.m.jd.com/product/1107851.html", 10),
-        ("京东E卡 100元 电子卡", 10000, "https://item.jd.com/1107845.html", 20),
-        ("京东E卡 200元 电子卡", 20000, "https://item.jd.com/1107847.html", 30),
-        ("京东E卡 500元 电子卡", 50000, "https://item.jd.com/1107843.html", 40),
-    ]
-    note = "京东官方自营电子卡，买完复制16位卡密粘贴充值"
-    for title, face_value, url, sort in defaults:
-        x(
-            "INSERT INTO card_links(title, face_value, url, note, active, sort) VALUES(?,?,?,?,1,?)",
-            (title, face_value, url, note, sort),
-        )
 
 
 def init_db() -> None:
@@ -582,7 +403,6 @@ def init_db() -> None:
         c.executescript(SCHEMA)
         c.commit()
     migrate()
-    seed_default_card_links()
 
 
 # ============================================================================
@@ -600,598 +420,6 @@ def gen_id(prefix: str) -> str:
         n //= 32
     return f"{prefix}{s}{''.join(secrets.choice(ALPH) for _ in range(6))}"
 
-
-def secret_hash(s: str) -> str:
-    return hashlib.sha256(s.encode()).hexdigest()
-
-
-# ============================================================================
-# 电子卡核验与入账核心（统一闸门 + 回收商适配器）
-# ============================================================================
-
-def credit_card_submission(
-    sub_no: str,
-    real_face_cents: int,
-    verify_mode: str = "manual",
-    recycler_order_no: str = "",
-) -> bool:
-    """
-    唯一入账闸门：
-      - real_face_cents 必须 > 0
-      - 仅 pending / verifying 状态允许入账，严防重复回调/双击导致双倍入账
-      - 事务内同步更新卡状态、用户余额、钱包流水
-    """
-    if real_face_cents <= 0:
-        return False
-    now = int(time.time())
-    with DB_LOCK, closing(conn()) as c:
-        try:
-            c.execute("BEGIN IMMEDIATE")
-            row = c.execute(
-                "SELECT id, user_id, status FROM card_submissions WHERE sub_no=?",
-                (sub_no,),
-            ).fetchone()
-            if not row or row["status"] not in ("pending", "verifying"):
-                c.execute("ROLLBACK")
-                return False
-            uid = row["user_id"]
-            c.execute(
-                """UPDATE card_submissions
-                   SET status='verified', real_face=?, verify_mode=?,
-                       recycler_order_no=COALESCE(NULLIF(?, ''), recycler_order_no),
-                       verified_at=?, reject_reason=''
-                   WHERE sub_no=?""",
-                (real_face_cents, verify_mode, recycler_order_no, now, sub_no),
-            )
-            c.execute("UPDATE users SET balance = balance + ? WHERE id=?", (real_face_cents, uid))
-            bal = c.execute("SELECT balance FROM users WHERE id=?", (uid,)).fetchone()["balance"]
-            note = "电子卡充值入账"
-            c.execute(
-                """INSERT INTO wallet_logs(user_id, delta, balance_after, kind, ref_id, note, created_at)
-                   VALUES(?,?,?,'card_topup',?,?,?)""",
-                (uid, real_face_cents, bal, sub_no, note, now),
-            )
-            c.execute("COMMIT")
-            print(f"[+] 卡密入账 {sub_no} user={uid} +{real_face_cents / 100:.2f}元 mode={verify_mode}")
-            return True
-        except Exception as e:
-            try:
-                c.execute("ROLLBACK")
-            except Exception:
-                pass
-            print(f"[x] 卡密入账失败 {sub_no}: {e}")
-            return False
-
-
-def reject_card_submission(sub_no: str, reason: str) -> bool:
-    now = int(time.time())
-    with DB_LOCK, closing(conn()) as c:
-        c.execute("BEGIN IMMEDIATE")
-        row = c.execute("SELECT status FROM card_submissions WHERE sub_no=?", (sub_no,)).fetchone()
-        if not row or row["status"] not in ("pending", "verifying"):
-            c.execute("ROLLBACK")
-            return False
-        c.execute(
-            "UPDATE card_submissions SET status='rejected', reject_reason=?, verified_at=? WHERE sub_no=?",
-            ((reason or "卡密无效或已被使用").strip()[:200], now, sub_no),
-        )
-        c.execute("COMMIT")
-        return True
-
-
-def _recycler_sign(params: dict[str, Any], api_key: str) -> str:
-    items = [(k, str(v)) for k, v in params.items() if k != "sign" and v not in ("", None)]
-    items.sort(key=lambda kv: kv[0])
-    raw = "&".join(f"{k}={v}" for k, v in items)
-    return hmac.new(api_key.encode("utf-8"), raw.encode("utf-8"), hashlib.sha256).hexdigest()
-
-
-def recycler_submit_card(sub_no: str, card_code: str, claimed_face_cents: int = 0) -> tuple[bool, str]:
-    """
-    回收商 API 适配器（提交销卡）：
-      - 任何配置缺失、网络异常、非 2xx 响应，均返回 (False, 原因)，
-        调用方会把卡留在 pending（人工队列），绝不当作通过。
-      - 接入具体回收商时，只需按对方文档微调此处请求字段与签名函数即可。
-    """
-    rc = cfg_recycler()
-    if not (rc["api_base"] and rc["mch_id"] and rc["api_key"]):
-        return False, "回收商 API 未配置完整"
-
-    payload: dict[str, Any] = {
-        "mch_id": rc["mch_id"],
-        "out_trade_no": sub_no,
-        "card_type": rc["card_type"],
-        "card_pwd": card_code,
-        "timestamp": str(int(time.time())),
-    }
-    if claimed_face_cents > 0:
-        payload["claimed_face"] = f"{claimed_face_cents / 100:.2f}"
-    if rc["notify_url"]:
-        payload["notify_url"] = rc["notify_url"]
-    payload["sign"] = _recycler_sign(payload, rc["api_key"])
-
-    try:
-        req = urllib.request.Request(
-            f"{rc['api_base']}/submit",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json", "Accept": "application/json"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            body = json.loads(resp.read().decode("utf-8"))
-        if str(body.get("code")) in ("0", "200", "ok", "OK") or body.get("ok") is True:
-            rno = str(body.get("order_no") or body.get("trade_no") or "")
-            return True, rno
-        return False, str(body.get("message") or body.get("msg") or "回收商拒绝受理")
-    except Exception as e:
-        return False, f"回收商接口异常: {e}"
-
-
-def recycler_poll_verifying() -> None:
-    """定时轮询 verifying 中的卡：超时或异常一律退回人工核验队列。"""
-    rows = q("SELECT sub_no, created_at FROM card_submissions WHERE status='verifying'")
-    if not rows:
-        return
-    now = int(time.time())
-    rc = cfg_recycler()
-    for r in rows:
-        sub_no = r["sub_no"]
-        if now - r["created_at"] > RECYCLER_VERIFY_TIMEOUT:
-            x(
-                "UPDATE card_submissions SET status='pending', verify_mode='manual', "
-                "reject_reason='已转入常规核验队列' WHERE sub_no=? AND status='verifying'",
-                (sub_no,),
-            )
-            print(f"[!] {sub_no} 回收商核验超时，已转人工队列")
-            continue
-        if not (rc["api_base"] and rc["mch_id"] and rc["api_key"]):
-            continue
-        params = {
-            "mch_id": rc["mch_id"],
-            "out_trade_no": sub_no,
-            "timestamp": str(now),
-        }
-        params["sign"] = _recycler_sign(params, rc["api_key"])
-        try:
-            req = urllib.request.Request(
-                f"{rc['api_base']}/query",
-                data=json.dumps(params).encode("utf-8"),
-                headers={"Content-Type": "application/json", "Accept": "application/json"},
-                method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=8) as resp:
-                body = json.loads(resp.read().decode("utf-8"))
-            st = str(body.get("status") or "").lower()
-            if st in ("success", "verified", "paid"):
-                face_yuan = float(body.get("real_face") or body.get("face_value") or 0)
-                cents = int(round(face_yuan * 100))
-                if cents > 0:
-                    credit_card_submission(sub_no, cents, "recycler_api", str(body.get("order_no") or ""))
-            elif st in ("failed", "rejected", "invalid"):
-                reject_card_submission(sub_no, str(body.get("reason") or body.get("msg") or "卡密无效或已被使用"))
-        except Exception:
-            # 查询网络抖动不误判，下次继续或等超时转人工
-            pass
-
-
-def cleanup_zombies() -> None:
-    """清理过期会话和超过 24 小时无余额、无有效充值、无订单的僵尸空账号（被驳回的假卡密不保活）。"""
-    now = int(time.time())
-    cutoff = now - ZOMBIE_USER_TTL
-    with DB_LOCK, closing(conn()) as c:
-        c.execute("DELETE FROM user_sessions WHERE expires_at < ?", (now,))
-        c.execute("DELETE FROM admin_sessions WHERE expires_at < ?", (now,))
-        zombies = c.execute(
-            """SELECT id FROM users
-               WHERE balance = 0
-                 AND created_at < ?
-                 AND COALESCE(last_login_at, created_at) < ?
-                 AND NOT EXISTS (
-                   SELECT 1 FROM card_submissions s
-                   WHERE s.user_id = users.id AND s.status != 'rejected'
-                 )
-                 AND NOT EXISTS (
-                   SELECT 1 FROM orders o WHERE o.user_id = users.id
-                 )""",
-            (cutoff, cutoff),
-        ).fetchall()
-        if zombies:
-            ids = [(r["id"],) for r in zombies]
-            c.executemany("DELETE FROM user_sessions WHERE user_id = ?", ids)
-            c.executemany("DELETE FROM card_submissions WHERE user_id = ? AND status = 'rejected'", ids)
-            c.executemany("DELETE FROM users WHERE id = ?", ids)
-        c.commit()
-
-
-def maintenance_loop() -> None:
-    last_zombie_clean = 0.0
-    while True:
-        try:
-            now_mono = time.monotonic()
-            if now_mono - last_zombie_clean >= ZOMBIE_CLEAN_INTERVAL:
-                cleanup_zombies()
-                last_zombie_clean = now_mono
-            recycler_poll_verifying()
-        except Exception as e:
-            print(f"[!] 后台维护异常: {e}")
-        time.sleep(MAINT_INTERVAL)
-
-
-# ============================================================================
-# FastAPI 初始化
-# ============================================================================
-
-app = FastAPI(title="BlameThem.shop", docs_url=None, redoc_url=None)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-
-@app.on_event("startup")
-def _startup():
-    init_db()
-    threading.Thread(target=maintenance_loop, daemon=True, name="maint-loop").start()
-    print(f"[*] 服务启动 http://127.0.0.1:{PORT}  VERIFY={cfg_verify_mode()}  DEV={DEV}")
-
-
-@app.get("/api/health")
-def health():
-    return {
-        "ok": True,
-        "dev": DEV,
-        "verify_mode": cfg_verify_mode(),
-        "recycler_ready": recycler_ready(),
-        "cards_pending": q1("SELECT COUNT(*) n FROM card_submissions WHERE status='pending'")["n"],
-        "stock_available": q1("SELECT COUNT(*) n FROM stock WHERE status='available'")["n"],
-    }
-
-
-# ============================================================================
-# 买家极简账号 & 钱包鉴权
-# ============================================================================
-
-def _create_user_session(user_id: int, resp: Response) -> str:
-    sid = secrets.token_urlsafe(32)
-    now = int(time.time())
-    exp = now + SESSION_TTL
-    x("INSERT INTO user_sessions(sid, user_id, created_at, expires_at) VALUES(?,?,?,?)", (sid, user_id, now, exp))
-    x("UPDATE users SET last_login_at=? WHERE id=?", (now, user_id))
-    resp.set_cookie(
-        key=USER_COOKIE,
-        value=sid,
-        max_age=SESSION_TTL,
-        httponly=True,
-        samesite="lax",
-        path="/",
-    )
-    return sid
-
-
-def _current_user(req: Request):
-    sid = req.cookies.get(USER_COOKIE, "")
-    if not sid:
-        return None
-    row = q1(
-        """SELECT u.id, u.username, u.balance, u.created_at, s.expires_at
-           FROM user_sessions s JOIN users u ON u.id = s.user_id
-           WHERE s.sid=?""",
-        (sid,),
-    )
-    if not row:
-        return None
-    if row["expires_at"] < int(time.time()):
-        x("DELETE FROM user_sessions WHERE sid=?", (sid,))
-        return None
-    return row
-
-
-def user_guard(req: Request):
-    u = _current_user(req)
-    if not u:
-        raise HTTPException(401, "请先登录钱包账号")
-    return u
-
-
-class UserRegisterIn(BaseModel):
-    username: str
-    password: str
-    challenge_token: str
-    challenge_answer: str
-    pow_nonce: str = ""
-
-
-class UserLoginIn(BaseModel):
-    username: str
-    password: str
-
-
-class CardSubmitIn(BaseModel):
-    card_code: str
-    claimed_face: float | None = None
-
-
-class OrderIn(BaseModel):
-    sku: str
-    agree: bool = False
-
-
-@app.get("/api/auth/challenge")
-def api_auth_challenge(req: Request):
-    tag = ip_tag(req)
-    rate_limit(f"chg:{tag}", limit=30, window_sec=300, msg="刷新验证码过于频繁，请稍后再试")
-    return make_challenge()
-
-
-@app.post("/api/auth/register")
-def api_auth_register(body: UserRegisterIn, req: Request, resp: Response):
-    tag = ip_tag(req)
-    rate_limit("reg:global:min", limit=12, window_sec=60, msg="当前注册人数较多，请 1 分钟后再试")
-    rate_limit("reg:global:hour", limit=60, window_sec=3600, msg="当前注册繁忙，请稍后再试")
-    rate_limit(f"reg:{tag}", limit=3, window_sec=3600, msg="注册过于频繁，请 1 小时后再试")
-
-    username = body.username.strip()
-    if not re.fullmatch(r"[a-zA-Z0-9_\-]{3,24}", username):
-        raise HTTPException(400, "用户名仅限 3~24 位字母、数字、下划线或横杠")
-    if len(body.password) < 6 or len(body.password) > 64:
-        raise HTTPException(400, "密码长度需在 6~64 位之间")
-
-    ok, err_msg = verify_challenge(body.challenge_token, body.challenge_answer, body.pow_nonce)
-    if not ok:
-        raise HTTPException(400, err_msg)
-
-    # 先查重再算 PBKDF2，避免重复用户名消耗树莓派 CPU
-    if q1("SELECT 1 FROM users WHERE username=?", (username,)):
-        raise HTTPException(409, "该用户名已被占用")
-
-    now = int(time.time())
-    pw_h = hash_password(body.password)
-    with DB_LOCK, closing(conn()) as c:
-        try:
-            cur = c.execute(
-                "INSERT INTO users(username, pw_hash, balance, created_at, last_login_at, ip_tag) VALUES(?,?,0,?,?,?)",
-                (username, pw_h, now, now, tag),
-            )
-            c.commit()
-            uid = cur.lastrowid
-        except sqlite3.IntegrityError:
-            raise HTTPException(409, "该用户名已被占用")
-
-    _create_user_session(uid, resp)
-    return {"ok": True, "username": username, "balance": 0.0}
-
-
-@app.post("/api/auth/login")
-def api_auth_login(body: UserLoginIn, req: Request, resp: Response):
-    tag = ip_tag(req)
-    rate_limit(f"login:{tag}", limit=20, window_sec=900, msg="登录尝试过于频繁，请稍后再试")
-
-    username = body.username.strip()
-    row = q1("SELECT id, username, pw_hash, balance FROM users WHERE username=?", (username,))
-    if not row or not verify_password(body.password, row["pw_hash"]):
-        raise HTTPException(401, "用户名或密码错误")
-
-    _create_user_session(row["id"], resp)
-    return {"ok": True, "username": row["username"], "balance": row["balance"] / 100}
-
-
-@app.post("/api/auth/logout")
-def api_auth_logout(req: Request, resp: Response):
-    sid = req.cookies.get(USER_COOKIE, "")
-    if sid:
-        x("DELETE FROM user_sessions WHERE sid=?", (sid,))
-    resp.delete_cookie(USER_COOKIE, path="/")
-    return {"ok": True}
-
-
-@app.get("/api/wallet/me")
-def api_wallet_me(req: Request):
-    u = _current_user(req)
-    if not u:
-        return {"authenticated": False}
-    uid = u["id"]
-    cards = q(
-        """SELECT sub_no, card_mask, claimed_face, real_face, status, verify_mode,
-                  reject_reason, created_at, verified_at
-           FROM card_submissions WHERE user_id=? ORDER BY id DESC LIMIT 30""",
-        (uid,),
-    )
-    orders = q(
-        """SELECT o.order_no, o.sku, s.title, o.amount, o.status, o.created_at, o.viewed, o.confirmed_at
-           FROM orders o LEFT JOIN sku s ON s.id=o.sku
-           WHERE o.user_id=? ORDER BY o.created_at DESC LIMIT 30""",
-        (uid,),
-    )
-    logs = q(
-        """SELECT delta, balance_after, kind, ref_id, note, created_at
-           FROM wallet_logs WHERE user_id=? ORDER BY id DESC LIMIT 30""",
-        (uid,),
-    )
-    return {
-        "authenticated": True,
-        "username": u["username"],
-        "balance": u["balance"] / 100,
-        "cards": [
-            {
-                "sub_no": r["sub_no"],
-                "card_mask": r["card_mask"],
-                "claimed_face": r["claimed_face"] / 100,
-                "real_face": r["real_face"] / 100,
-                "status": r["status"],
-                "verify_mode": r["verify_mode"],
-                "reject_reason": r["reject_reason"],
-                "created_at": r["created_at"],
-                "verified_at": r["verified_at"],
-            }
-            for r in cards
-        ],
-        "orders": [
-            {
-                "order_no": r["order_no"],
-                "sku": r["sku"],
-                "title": r["title"] or r["sku"],
-                "amount": r["amount"] / 100,
-                "status": r["status"],
-                "created_at": r["created_at"],
-                "viewed": bool(r["viewed"]),
-                "confirmed": bool(r["confirmed_at"]),
-            }
-            for r in orders
-        ],
-        "logs": [
-            {
-                "delta": r["delta"] / 100,
-                "balance_after": r["balance_after"] / 100,
-                "kind": r["kind"],
-                "ref_id": r["ref_id"],
-                "note": r["note"],
-                "created_at": r["created_at"],
-            }
-            for r in logs
-        ],
-    }
-
-
-# ============================================================================
-# 电子卡购卡链接 & 充值提交 & 回收商回调
-# ============================================================================
-
-@app.get("/api/cards/links")
-def api_card_links():
-    rows = q(
-        "SELECT id, title, face_value, url, note FROM card_links WHERE active=1 ORDER BY sort ASC, face_value ASC, id ASC"
-    )
-    return {
-        "verify_mode": cfg_verify_mode(),
-        "require_claimed_face": cfg_require_claimed_face(),
-        "contact": cfg_pay_contact(),
-        "items": [
-            {
-                "id": r["id"],
-                "title": r["title"],
-                "face_value": r["face_value"] / 100,
-                "url": r["url"],
-                "note": r["note"],
-            }
-            for r in rows
-        ],
-    }
-
-
-@app.post("/api/cards/submit")
-def api_card_submit(body: CardSubmitIn, req: Request, u=Depends(user_guard)):
-    tag = ip_tag(req)
-    rate_limit(f"card:{tag}", limit=5, window_sec=60, msg="提交卡密过于频繁，请 1 分钟后再试")
-
-    code = normalize_card_code(body.card_code)
-    chash = card_hash(code)
-    cmask = mask_card_code(code)
-
-    claimed_cents = 0
-    if body.claimed_face is not None and body.claimed_face > 0:
-        claimed_cents = int(round(body.claimed_face * 100))
-    if cfg_require_claimed_face() and claimed_cents <= 0:
-        raise HTTPException(400, "请选择卡面金额")
-
-    sub_no = gen_id("GC")
-    now = int(time.time())
-    mode = cfg_verify_mode()
-    use_recycler = mode == "recycler_api" and recycler_ready()
-
-    with DB_LOCK, closing(conn()) as c:
-        try:
-            c.execute(
-                """INSERT INTO card_submissions(
-                     sub_no, user_id, card_hash, card_enc, card_mask, claimed_face,
-                     status, verify_mode, ip_tag, created_at
-                   ) VALUES(?,?,?,?,?,?,?, ?,?,?)""",
-                (
-                    sub_no,
-                    u["id"],
-                    chash,
-                    enc(code, b"giftcard"),
-                    cmask,
-                    claimed_cents,
-                    "verifying" if use_recycler else "pending",
-                    "recycler_api" if use_recycler else "manual",
-                    tag,
-                    now,
-                ),
-            )
-            c.commit()
-        except sqlite3.IntegrityError:
-            raise HTTPException(409, "这张卡密已经提交过了，请勿重复提交")
-
-    final_status = "pending"
-    note = "卡密已提交，核验通过后按实际面额入账，可稍后刷新查看"
-
-    if use_recycler:
-        ok, info = recycler_submit_card(sub_no, code, claimed_cents)
-        if ok:
-            if info:
-                x("UPDATE card_submissions SET recycler_order_no=? WHERE sub_no=?", (info, sub_no))
-            final_status = "verifying"
-            note = "已提交自动核验，通常几秒至 1 分钟内按实际面额自动入账"
-        else:
-            # 回收商接口异常一律自动退回人工队列，绝不当作通过
-            x(
-                "UPDATE card_submissions SET status='pending', verify_mode='manual', reject_reason=? WHERE sub_no=?",
-                ("已转入常规核验队列", sub_no),
-            )
-            final_status = "pending"
-            note = "已转入常规核验队列，核验通过后自动入账"
-
-    return {
-        "ok": True,
-        "sub_no": sub_no,
-        "card_mask": cmask,
-        "status": final_status,
-        "note": note,
-    }
-
-
-@app.post("/api/cards/recycler/callback")
-async def api_recycler_callback(req: Request):
-    """回收商异步核验回调接口：严格验签 + 幂等入账。"""
-    rc = cfg_recycler()
-    if not rc["api_key"]:
-        raise HTTPException(503, "回收商密钥未配置")
-    try:
-        data = await req.json()
-    except Exception:
-        data = dict(await req.form())
-
-    got_sign = str(data.get("sign") or "").lower()
-    expected = _recycler_sign(data, rc["api_key"]).lower()
-    if not got_sign or not secrets.compare_digest(got_sign, expected):
-        print(f"[!] 回收商回调验签失败: {data.get('out_trade_no')}")
-        return PlainTextResponse("fail", status_code=400)
-
-    sub_no = str(data.get("out_trade_no") or "").strip()
-    st = str(data.get("status") or "").lower()
-    if not sub_no:
-        return PlainTextResponse("fail", status_code=400)
-
-    if st in ("success", "verified", "paid"):
-        try:
-            real_yuan = float(data.get("real_face") or data.get("face_value") or 0)
-        except Exception:
-            real_yuan = 0.0
-        cents = int(round(real_yuan * 100))
-        if cents <= 0:
-            return PlainTextResponse("fail", status_code=400)
-        credit_card_submission(sub_no, cents, "recycler_api", str(data.get("order_no") or ""))
-    elif st in ("failed", "rejected", "invalid"):
-        reject_card_submission(sub_no, str(data.get("reason") or data.get("msg") or "卡密无效或已被使用"))
-
-    return PlainTextResponse("success")
-
-
-# ============================================================================
-# 商品列表 & 余额秒买秒发 & 一次性交付证据链
-# ============================================================================
 
 def resolve_sku_pricing(row, now: int | None = None) -> dict[str, Any]:
     now_ts = int(time.time()) if now is None else int(now)
@@ -1218,11 +446,69 @@ def resolve_sku_pricing(row, now: int | None = None) -> dict[str, Any]:
     }
 
 
+def _dispatch_type_of(status: str, order_no: str | None) -> str:
+    if status != "sold":
+        return status
+    ono = str(order_no or "")
+    if ono.startswith("MANUAL"):
+        return "manual"
+    if ono.startswith("XY:"):
+        return "xianyu"
+    return "auto"
+
+
+# ============================================================================
+# FastAPI 初始化
+# ============================================================================
+
+app = FastAPI(title="BlameThem.shop", docs_url=None, redoc_url=None)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.on_event("startup")
+def _startup():
+    init_db()
+    print(f"[*] 服务启动 http://127.0.0.1:{PORT}  MODE=xianyu_1b  DEV={DEV}")
+
+
+@app.get("/api/health")
+def health():
+    return {
+        "ok": True,
+        "dev": DEV,
+        "mode": "xianyu_1b",
+        "stock_available": q1("SELECT COUNT(*) n FROM stock WHERE status='available'")["n"],
+        "orders_released": q1("SELECT COUNT(*) n FROM xianyu_orders")["n"],
+    }
+
+
+# ============================================================================
+# 买家公开接口（免登录：配置、商品与暗语、补货登记、咸鱼订单号提货）
+# ============================================================================
+
+@app.get("/api/config")
+def api_public_config():
+    return {
+        "xianyu_shop_name": cfg_xianyu_shop_name(),
+        "xianyu_shop_tip": cfg_xianyu_shop_tip(),
+        "xianyu_rule_banner": cfg_xianyu_rule_banner(),
+        "msg_not_found": cfg_msg_not_found(),
+        "msg_need_confirm": cfg_msg_need_confirm(),
+        "msg_need_review": cfg_msg_need_review(),
+    }
+
+
 @app.get("/api/skus")
 def api_skus():
     now = int(time.time())
     rows = q(
-        """SELECT s.id, s.title, s.subtitle, s.detail, s.notice, s.price, s.promo_price, s.promo_ends_at, s.badge,
+        """SELECT s.id, s.title, s.subtitle, s.detail, s.notice, s.price, s.promo_price, s.promo_ends_at,
+                  s.badge, s.xianyu_hint, s.secret_steps,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku = s.id AND k.status='available') AS stock
            FROM sku s WHERE s.active=1 ORDER BY s.sort, s.id"""
     )
@@ -1242,6 +528,8 @@ def api_skus():
                 "promo_ends_at": pr["promo_ends_at"] if pr["promo_active"] else None,
                 "badge": r["badge"],
                 "stock": r["stock"],
+                "xianyu_hint": r["xianyu_hint"] or "",
+                "secret_steps": parse_secret_steps(r["secret_steps"]),
             }
         )
     return {"items": items, "server_now": now}
@@ -1268,142 +556,84 @@ def api_restock_request(sku_id: str, req: Request):
     return {"ok": True, "already_requested": added == 0}
 
 
-@app.post("/api/orders")
-def api_create_order(body: OrderIn, req: Request, u=Depends(user_guard)):
-    if not body.agree:
-        raise HTTPException(400, "请先阅读并同意交易条款")
+class ClaimIn(BaseModel):
+    order_no: str
 
-    sku = body.sku.strip()
-    row = q1("SELECT * FROM sku WHERE id=? AND active=1", (sku,))
+
+@app.post("/api/claim")
+def api_claim_order(body: ClaimIn, req: Request):
+    """买家凭咸鱼订单号免登录提货（支持随时复查，按 IP 防爆破限流）。"""
+    tag = ip_tag(req)
+    rate_limit(f"claim:req:{tag}", limit=25, window_sec=300, msg="查询过于频繁，请 5 分钟后再试")
+    rate_check_only(f"claim:miss:{tag}", limit=6, window_sec=600, msg="连续多次未查到订单，请 10 分钟后再试")
+
+    order_no = normalize_xianyu_order_no(body.order_no)
+    row = q1("SELECT * FROM xianyu_orders WHERE order_no=?", (order_no,))
     if not row:
-        raise HTTPException(404, "商品不存在")
+        rate_record(f"claim:miss:{tag}", window_sec=600)
+        return {
+            "found": False,
+            "state": "not_found",
+            "order_no": order_no,
+            "message": cfg_msg_not_found(),
+        }
+
+    if row["status"] == "need_confirm":
+        return {
+            "found": False,
+            "state": "need_confirm",
+            "order_no": row["order_no"],
+            "sku_title": row["sku_title"] or row["sku"],
+            "message": cfg_msg_need_confirm(),
+        }
+
+    if row["status"] == "need_review":
+        return {
+            "found": False,
+            "state": "need_review",
+            "order_no": row["order_no"],
+            "sku_title": row["sku_title"] or row["sku"],
+            "message": cfg_msg_need_review(),
+        }
+
+    ref = stock_ref_for_xianyu(order_no)
+    st_rows = q("SELECT id, payload FROM stock WHERE order_no=? AND status='sold' ORDER BY id ASC", (ref,))
+    items: list[str] = []
+    for sr in st_rows:
+        try:
+            items.append(dec(sr["payload"], b"stock"))
+        except Exception:
+            items.append("[解密失败，请联系店主核对]")
 
     now = int(time.time())
-    price_cents = resolve_sku_pricing(row, now)["effective_cents"]
-    no = gen_id("VA")
-    secret = secrets.token_urlsafe(24)
-    tag = ip_tag(req)
-
-    with DB_LOCK, closing(conn()) as c:
-        try:
-            c.execute("BEGIN IMMEDIATE")
-            cur_u = c.execute("SELECT balance FROM users WHERE id=?", (u["id"],)).fetchone()
-            if not cur_u or cur_u["balance"] < price_cents:
-                c.execute("ROLLBACK")
-                need = (price_cents - (cur_u["balance"] if cur_u else 0)) / 100
-                raise HTTPException(402, f"余额不足，还差 ¥{need:.2f}，请先用电子卡充值")
-
-            cur_st = c.execute(
-                """UPDATE stock SET status='sold', locked_at=?, sold_at=?, order_no=?
-                   WHERE id = (SELECT id FROM stock WHERE sku=? AND status='available' ORDER BY id LIMIT 1)
-                     AND status='available'""",
-                (now, now, no, sku),
-            )
-            if cur_st.rowcount != 1:
-                c.execute("ROLLBACK")
-                raise HTTPException(409, "该商品已售罄")
-
-            cur_ded = c.execute(
-                "UPDATE users SET balance = balance - ? WHERE id=? AND balance >= ?",
-                (price_cents, u["id"], price_cents),
-            )
-            if cur_ded.rowcount != 1:
-                c.execute("ROLLBACK")
-                raise HTTPException(402, "余额不足")
-
-            bal_after = c.execute("SELECT balance FROM users WHERE id=?", (u["id"],)).fetchone()["balance"]
-            c.execute(
-                """INSERT INTO wallet_logs(user_id, delta, balance_after, kind, ref_id, note, created_at)
-                   VALUES(?,?,?,'order_pay',?,?,?)""",
-                (u["id"], -price_cents, bal_after, no, f"购买 {row['title']}", now),
-            )
-            c.execute(
-                """INSERT INTO orders(
-                     order_no, user_id, sku, amount, address, secret_hash, status,
-                     created_at, expires_at, paid_at, txid, ip_tag, agreed_at, agree_ver
-                   ) VALUES(?,?,?,?,'WALLET',?,'delivered',?,0,?,?,?,?,?)""",
-                (no, u["id"], sku, price_cents, secret_hash(secret), now, now, f"WALLET-{no}", tag, now, TERMS_VER),
-            )
-            c.execute("COMMIT")
-        except HTTPException:
-            raise
-        except Exception as e:
-            try:
-                c.execute("ROLLBACK")
-            except Exception:
-                pass
-            raise HTTPException(500, f"购买失败: {e}")
-
+    x(
+        """UPDATE xianyu_orders
+           SET status='claimed',
+               first_claim_at = COALESCE(first_claim_at, ?),
+               last_claim_at = ?,
+               claim_count = claim_count + 1,
+               claim_ip_tag = COALESCE(claim_ip_tag, ?)
+           WHERE order_no=?""",
+        (now, now, tag, order_no),
+    )
+    updated = q1("SELECT first_claim_at, last_claim_at, claim_count FROM xianyu_orders WHERE order_no=?", (order_no,))
     return {
-        "order_no": no,
-        "secret": secret,
-        "status": "delivered",
-        "amount": price_cents / 100,
-        "balance_after": bal_after / 100,
-    }
-
-
-@app.get("/api/orders/{no}")
-def api_order(no: str, req: Request, k: str = ""):
-    row = q1("SELECT * FROM orders WHERE order_no=?", (no,))
-    if not row:
-        raise HTTPException(404, "订单不存在")
-
-    u = _current_user(req)
-    auth_ok = (bool(k) and row["secret_hash"] == secret_hash(k)) or (u is not None and row["user_id"] == u["id"])
-    if not auth_ok:
-        raise HTTPException(404, "订单不存在")
-
-    out: dict[str, Any] = {
+        "found": True,
         "order_no": row["order_no"],
         "sku": row["sku"],
-        "status": row["status"],
+        "sku_title": row["sku_title"] or row["sku"],
+        "qty": row["qty"],
         "amount": row["amount"] / 100,
-        "delivered_at": row["paid_at"],
-        "confirmed_at": row["confirmed_at"],
+        "released_at": row["created_at"],
+        "first_claim_at": updated["first_claim_at"] if updated else now,
+        "last_claim_at": updated["last_claim_at"] if updated else now,
+        "claim_count": updated["claim_count"] if updated else 1,
+        "items": items,
     }
-
-    if row["status"] == "delivered":
-        if row["viewed"]:
-            out["payload"] = None
-            out["note"] = "已封存（一次性展示，关闭后不再提供）"
-        else:
-            st = q1("SELECT payload FROM stock WHERE order_no=? AND status='sold'", (no,))
-            if st:
-                try:
-                    plain = dec(st["payload"], b"stock")
-                    out["payload"] = plain
-                    sha = hashlib.sha256(plain.encode("utf-8")).hexdigest()
-                    x(
-                        """UPDATE orders SET viewed=1, first_view_at=?, view_ip=?,
-                           delivered_sha=COALESCE(delivered_sha, ?) WHERE order_no=?""",
-                        (int(time.time()), ip_tag(req), sha, no),
-                    )
-                except Exception:
-                    out["payload"] = None
-                    x("UPDATE orders SET viewed=1 WHERE order_no=?", (no,))
-            else:
-                x("UPDATE orders SET viewed=1 WHERE order_no=?", (no,))
-    return out
-
-
-@app.post("/api/orders/{no}/confirm")
-def api_order_confirm(no: str, req: Request, k: str = ""):
-    row = q1("SELECT * FROM orders WHERE order_no=?", (no,))
-    if not row:
-        raise HTTPException(404, "订单不存在")
-    u = _current_user(req)
-    auth_ok = (bool(k) and row["secret_hash"] == secret_hash(k)) or (u is not None and row["user_id"] == u["id"])
-    if not auth_ok:
-        raise HTTPException(404, "订单不存在")
-    if row["status"] != "delivered":
-        raise HTTPException(409, "订单还没有交付")
-    x("UPDATE orders SET confirmed_at=? WHERE order_no=? AND confirmed_at IS NULL", (int(time.time()), no))
-    return {"ok": True, "confirmed_at": q1("SELECT confirmed_at FROM orders WHERE order_no=?", (no,))["confirmed_at"]}
 
 
 # ============================================================================
-# 后台：单密码登录 + 电子卡核验 + 购卡链接管理 + 仓库 + 设置
+# 后台：单密码登录 + 订单放行（1B）+ 仓库与暗语 + 设置
 # ============================================================================
 
 ADMIN_DIR.mkdir(parents=True, exist_ok=True)
@@ -1464,6 +694,11 @@ class ChangePasswordIn(BaseModel):
     new_password: str
 
 
+class SecretStepIn(BaseModel):
+    label: str = ""
+    phrase: str = ""
+
+
 class SkuIn(BaseModel):
     id: str = ""
     title: str
@@ -1476,6 +711,8 @@ class SkuIn(BaseModel):
     badge: str = ""
     sort: int | None = None
     active: int | None = None
+    xianyu_hint: str = ""
+    secret_steps: list[SecretStepIn] | None = None
 
 
 class SkuActiveIn(BaseModel):
@@ -1518,37 +755,30 @@ class PurchaseCostIn(BaseModel):
     cost_date: str = ""
 
 
-class CardApproveIn(BaseModel):
-    real_face: float
-
-
-class CardRejectIn(BaseModel):
-    reason: str = "卡密无效或已被使用"
-
-
-class CardLinkIn(BaseModel):
-    id: int | None = None
-    title: str
-    face_value: float
-    url: str
+class XianyuReleaseIn(BaseModel):
+    order_no: str
+    sku: str
+    qty: int = 1
+    amount: float | None = None
     note: str = ""
-    sort: int = 100
-    active: bool = True
 
 
-class CardLinkActiveIn(BaseModel):
-    active: bool
+class XianyuMarkIn(BaseModel):
+    order_no: str
+    sku: str
+    status: str  # need_confirm / need_review
+    qty: int = 1
+    amount: float | None = None
+    note: str = ""
 
 
 class SettingsIn(BaseModel):
-    verify_mode: str = "manual"
-    require_claimed_face: bool = False
-    pay_contact: str = ""
-    recycler_api_base: str = ""
-    recycler_mch_id: str = ""
-    recycler_api_key: str = ""
-    recycler_notify_url: str = ""
-    recycler_card_type: str = "JDE"
+    xianyu_shop_name: str = ""
+    xianyu_shop_tip: str = ""
+    xianyu_rule_banner: str = ""
+    msg_not_found: str = ""
+    msg_need_confirm: str = ""
+    msg_need_review: str = ""
 
 
 class ResetIn(BaseModel):
@@ -1617,7 +847,7 @@ def admin_change_password(body: ChangePasswordIn, resp: Response, _: None = Depe
 
 
 # ---------------------------------------------------------------------------
-# 概览
+# 概览（完整保留历史成交 + 咸鱼放行 + 人工出货 + 进货成本）
 # ---------------------------------------------------------------------------
 
 MANUAL_PRICE_SQL = """COALESCE(
@@ -1648,27 +878,37 @@ def admin_overview(_: None = Depends(admin_guard)):
               SUM(CASE WHEN status='locked' THEN 1 ELSE 0 END) AS locked,
               SUM(CASE WHEN status='sold' THEN 1 ELSE 0 END) AS sold,
               SUM(CASE WHEN status='sold' AND COALESCE(order_no,'') LIKE 'MANUAL%' THEN 1 ELSE 0 END) AS sold_manual,
-              SUM(CASE WHEN status='sold' AND COALESCE(order_no,'') NOT LIKE 'MANUAL%' THEN 1 ELSE 0 END) AS sold_auto
+              SUM(CASE WHEN status='sold' AND COALESCE(order_no,'') LIKE 'XY:%' THEN 1 ELSE 0 END) AS sold_xianyu,
+              SUM(CASE WHEN status='sold' AND COALESCE(order_no,'') NOT LIKE 'MANUAL%' AND COALESCE(order_no,'') NOT LIKE 'XY:%' THEN 1 ELSE 0 END) AS sold_legacy
            FROM stock"""
     )
-    cards = {r["status"]: r["n"] for r in q("SELECT status, COUNT(*) n FROM card_submissions GROUP BY status")}
 
-    topup_total = q1("SELECT COALESCE(SUM(real_face),0) s, COUNT(*) n FROM card_submissions WHERE status='verified'")
-    topup_today = q1(
-        "SELECT COALESCE(SUM(real_face),0) s, COUNT(*) n FROM card_submissions WHERE status='verified' AND COALESCE(verified_at, created_at) >= ?",
+    xy_total = q1(
+        """SELECT
+                  COALESCE(SUM(CASE WHEN status IN ('released','claimed') THEN amount ELSE 0 END), 0) s,
+                  SUM(CASE WHEN status IN ('released','claimed') THEN 1 ELSE 0 END) n,
+                  COALESCE(SUM(CASE WHEN status IN ('released','claimed') THEN qty ELSE 0 END), 0) q,
+                  SUM(CASE WHEN status='claimed' THEN 1 ELSE 0 END) claimed,
+                  SUM(CASE WHEN status='released' THEN 1 ELSE 0 END) waiting,
+                  SUM(CASE WHEN status IN ('need_confirm','need_review') THEN 1 ELSE 0 END) remind
+           FROM xianyu_orders"""
+    )
+    xy_today = q1(
+        "SELECT COALESCE(SUM(amount),0) s, COUNT(*) n, COALESCE(SUM(qty),0) q FROM xianyu_orders WHERE status IN ('released','claimed') AND created_at >= ?",
         (today_start,),
     )
-    topup_week = q1(
-        "SELECT COALESCE(SUM(real_face),0) s, COUNT(*) n FROM card_submissions WHERE status='verified' AND COALESCE(verified_at, created_at) >= ?",
+    xy_week = q1(
+        "SELECT COALESCE(SUM(amount),0) s, COUNT(*) n, COALESCE(SUM(qty),0) q FROM xianyu_orders WHERE status IN ('released','claimed') AND created_at >= ?",
         (week_start,),
     )
 
-    rev_total = q1("SELECT COALESCE(SUM(amount),0) s, COUNT(*) n FROM orders WHERE status='delivered'")
-    rev_today = q1(
+    # 兼容保留历史站内成交（orders 表）
+    rev_legacy_total = q1("SELECT COALESCE(SUM(amount),0) s, COUNT(*) n FROM orders WHERE status='delivered'")
+    rev_legacy_today = q1(
         "SELECT COALESCE(SUM(amount),0) s, COUNT(*) n FROM orders WHERE status='delivered' AND COALESCE(paid_at, created_at) >= ?",
         (today_start,),
     )
-    rev_week = q1(
+    rev_legacy_week = q1(
         "SELECT COALESCE(SUM(amount),0) s, COUNT(*) n FROM orders WHERE status='delivered' AND COALESCE(paid_at, created_at) >= ?",
         (week_start,),
     )
@@ -1690,6 +930,7 @@ def admin_overview(_: None = Depends(admin_guard)):
            WHERE k.status='sold' AND COALESCE(k.order_no,'') LIKE 'MANUAL%' AND COALESCE(k.sold_at, 0) >= ?""",
         (week_start,),
     )
+
     recent_manual_rows = q(
         f"""SELECT k.order_no AS batch_no, k.sku, COALESCE(s.title, k.sku) AS sku_title,
                   COUNT(*) AS qty, COALESCE(SUM({MANUAL_PRICE_SQL}), 0) AS est,
@@ -1700,6 +941,11 @@ def admin_overview(_: None = Depends(admin_guard)):
            ORDER BY sold_at DESC LIMIT 8"""
     )
 
+    recent_xy_rows = q(
+        """SELECT order_no, sku, sku_title, qty, amount, status, created_at, first_claim_at, claim_count
+           FROM xianyu_orders ORDER BY created_at DESC LIMIT 8"""
+    )
+
     cost_total = q1("SELECT COALESCE(SUM(amount), 0) s, COUNT(*) n FROM purchase_costs")
     cost_today = q1("SELECT COALESCE(SUM(amount), 0) s, COUNT(*) n FROM purchase_costs WHERE cost_date = ?", (today_str,))
     cost_week = q1("SELECT COALESCE(SUM(amount), 0) s, COUNT(*) n FROM purchase_costs WHERE cost_date >= ?", (week_str,))
@@ -1707,12 +953,11 @@ def admin_overview(_: None = Depends(admin_guard)):
         "SELECT id, amount, note, cost_date, created_at FROM purchase_costs ORDER BY cost_date DESC, id DESC LIMIT 12"
     )
 
-    users_row = q1("SELECT COUNT(*) n, COALESCE(SUM(balance),0) b FROM users")
     restock_row = q1("SELECT COUNT(*) n, COUNT(DISTINCT sku_id) s FROM restock_requests")
 
-    total_sales_total_cents = rev_total["s"] + manual_total["est"]
-    total_sales_today_cents = rev_today["s"] + manual_today["est"]
-    total_sales_week_cents = rev_week["s"] + manual_week["est"]
+    total_sales_total_cents = xy_total["s"] + rev_legacy_total["s"] + manual_total["est"]
+    total_sales_today_cents = xy_today["s"] + rev_legacy_today["s"] + manual_today["est"]
+    total_sales_week_cents = xy_week["s"] + rev_legacy_week["s"] + manual_week["est"]
 
     return {
         "today_date": today_str,
@@ -1721,29 +966,28 @@ def admin_overview(_: None = Depends(admin_guard)):
             "locked": (stock_row["locked"] or 0) if stock_row else 0,
             "sold": (stock_row["sold"] or 0) if stock_row else 0,
             "sold_manual": (stock_row["sold_manual"] or 0) if stock_row else 0,
-            "sold_auto": (stock_row["sold_auto"] or 0) if stock_row else 0,
+            "sold_xianyu": (stock_row["sold_xianyu"] or 0) if stock_row else 0,
+            "sold_legacy": (stock_row["sold_legacy"] or 0) if stock_row else 0,
         },
-        "cards": {
-            "pending": cards.get("pending", 0),
-            "verifying": cards.get("verifying", 0),
-            "verified": cards.get("verified", 0),
-            "rejected": cards.get("rejected", 0),
+        "xianyu": {
+            "total": xy_total["s"] / 100,
+            "total_count": xy_total["n"] or 0,
+            "total_qty": xy_total["q"] or 0,
+            "claimed_count": xy_total["claimed"] or 0,
+            "waiting_count": xy_total["waiting"] or 0,
+            "remind_count": xy_total["remind"] or 0,
+            "today": xy_today["s"] / 100,
+            "today_count": xy_today["n"],
+            "week": xy_week["s"] / 100,
+            "week_count": xy_week["n"],
         },
-        "topup": {
-            "total": topup_total["s"] / 100,
-            "total_count": topup_total["n"],
-            "today": topup_today["s"] / 100,
-            "today_count": topup_today["n"],
-            "week": topup_week["s"] / 100,
-            "week_count": topup_week["n"],
-        },
-        "revenue": {
-            "total": rev_total["s"] / 100,
-            "total_count": rev_total["n"],
-            "today": rev_today["s"] / 100,
-            "today_count": rev_today["n"],
-            "week": rev_week["s"] / 100,
-            "week_count": rev_week["n"],
+        "legacy_revenue": {
+            "total": rev_legacy_total["s"] / 100,
+            "total_count": rev_legacy_total["n"],
+            "today": rev_legacy_today["s"] / 100,
+            "today_count": rev_legacy_today["n"],
+            "week": rev_legacy_week["s"] / 100,
+            "week_count": rev_legacy_week["n"],
         },
         "manual_dispatch": {
             "total_count": manual_total["n"],
@@ -1758,11 +1002,11 @@ def admin_overview(_: None = Depends(admin_guard)):
         },
         "total_sales": {
             "total": total_sales_total_cents / 100,
-            "total_count": rev_total["n"] + manual_total["n"],
+            "total_count": (xy_total["q"] or 0) + rev_legacy_total["n"] + manual_total["n"],
             "today": total_sales_today_cents / 100,
-            "today_count": rev_today["n"] + manual_today["n"],
+            "today_count": (xy_today["q"] or 0) + rev_legacy_today["n"] + manual_today["n"],
             "week": total_sales_week_cents / 100,
-            "week_count": rev_week["n"] + manual_week["n"],
+            "week_count": (xy_week["q"] or 0) + rev_legacy_week["n"] + manual_week["n"],
         },
         "cost": {
             "total": cost_total["s"] / 100,
@@ -1777,6 +1021,20 @@ def admin_overview(_: None = Depends(admin_guard)):
             "today": (total_sales_today_cents - cost_today["s"]) / 100,
             "week": (total_sales_week_cents - cost_week["s"]) / 100,
         },
+        "recent_xianyu": [
+            {
+                "order_no": r["order_no"],
+                "sku": r["sku"],
+                "sku_title": r["sku_title"] or r["sku"],
+                "qty": r["qty"],
+                "amount": r["amount"] / 100,
+                "status": r["status"],
+                "created_at": r["created_at"],
+                "first_claim_at": r["first_claim_at"],
+                "claim_count": r["claim_count"],
+            }
+            for r in recent_xy_rows
+        ],
         "recent_manual": [
             {
                 "batch_no": r["batch_no"],
@@ -1798,16 +1056,10 @@ def admin_overview(_: None = Depends(admin_guard)):
             }
             for r in recent_cost_rows
         ],
-        "users": {
-            "count": users_row["n"],
-            "total_balance": users_row["b"] / 100,
-        },
         "restock": {
             "total": restock_row["n"],
             "skus": restock_row["s"],
         },
-        "verify_mode": cfg_verify_mode(),
-        "recycler_ready": recycler_ready(),
         "dev": DEV,
     }
 
@@ -1841,151 +1093,277 @@ def admin_cost_delete(cost_id: int, _: None = Depends(admin_guard)):
 
 
 # ---------------------------------------------------------------------------
-# 电子卡核验队列
+# 咸鱼订单放行（方案 1B）
 # ---------------------------------------------------------------------------
 
-@app.get("/api/admin/cards")
-def admin_cards(status: str = "", limit: int = 100, _: None = Depends(admin_guard)):
-    where, args = ("WHERE c.status=?", (status,)) if status else ("", ())
+@app.get("/api/admin/xianyu-orders")
+def admin_xianyu_orders(q_str: str = "", status: str = "", limit: int = 120, _: None = Depends(admin_guard)):
+    conds, args = [], []
+    kw = q_str.strip()
+    if kw:
+        conds.append("(order_no LIKE ? OR sku LIKE ? OR sku_title LIKE ? OR note LIKE ?)")
+        like = f"%{kw}%"
+        args.extend([like, like, like, like])
+    st = status.strip()
+    if st in ("need_confirm", "need_review", "released", "claimed"):
+        conds.append("status=?")
+        args.append(st)
+    where = ("WHERE " + " AND ".join(conds)) if conds else ""
     rows = q(
-        f"""SELECT c.id, c.sub_no, c.user_id, u.username, c.card_mask, c.claimed_face,
-                   c.real_face, c.status, c.verify_mode, c.recycler_order_no,
-                   c.reject_reason, c.created_at, c.verified_at
-            FROM card_submissions c LEFT JOIN users u ON u.id = c.user_id
-            {where}
-            ORDER BY CASE c.status WHEN 'pending' THEN 0 WHEN 'verifying' THEN 1 ELSE 2 END, c.id DESC
-            LIMIT ?""",
-        args + (max(1, min(limit, 500)),),
+        f"""SELECT id, order_no, sku, sku_title, amount, qty, note, status,
+                   created_at, first_claim_at, last_claim_at, claim_count
+            FROM xianyu_orders {where}
+            ORDER BY id DESC LIMIT ?""",
+        tuple(args) + (max(1, min(limit, 500)),),
     )
     return {
         "items": [
             {
                 "id": r["id"],
-                "sub_no": r["sub_no"],
-                "username": r["username"] or f"UID#{r['user_id']}",
-                "card_mask": r["card_mask"],
-                "claimed_face": r["claimed_face"] / 100,
-                "real_face": r["real_face"] / 100,
-                "status": r["status"],
-                "verify_mode": r["verify_mode"],
-                "recycler_order_no": r["recycler_order_no"],
-                "reject_reason": r["reject_reason"],
-                "created_at": r["created_at"],
-                "verified_at": r["verified_at"],
-            }
-            for r in rows
-        ]
-    }
-
-
-@app.get("/api/admin/cards/{sub_no}/code")
-def admin_card_reveal(sub_no: str, _: None = Depends(admin_guard)):
-    r = q1("SELECT sub_no, card_enc, status FROM card_submissions WHERE sub_no=?", (sub_no,))
-    if not r:
-        raise HTTPException(404, "充值记录不存在")
-    try:
-        plain = dec(r["card_enc"], b"giftcard")
-    except Exception:
-        raise HTTPException(500, "解密失败：主密钥不匹配")
-    return {
-        "sub_no": r["sub_no"],
-        "code_raw": plain,
-        "code_formatted": format_card_code(plain),
-        "status": r["status"],
-    }
-
-
-@app.post("/api/admin/cards/{sub_no}/approve")
-def admin_card_approve(sub_no: str, body: CardApproveIn, _: None = Depends(admin_guard)):
-    cents = int(round(body.real_face * 100))
-    if cents <= 0:
-        raise HTTPException(400, "实测面额必须大于 0")
-    ok = credit_card_submission(sub_no, cents, "manual")
-    if not ok:
-        raise HTTPException(409, "该卡密不存在，或已核验/已驳回，无法重复入账")
-    return {"ok": True, "sub_no": sub_no, "real_face": cents / 100}
-
-
-@app.post("/api/admin/cards/{sub_no}/reject")
-def admin_card_reject(sub_no: str, body: CardRejectIn, _: None = Depends(admin_guard)):
-    ok = reject_card_submission(sub_no, body.reason)
-    if not ok:
-        raise HTTPException(409, "该卡密不存在，或已核验/已驳回")
-    return {"ok": True, "sub_no": sub_no}
-
-
-# ---------------------------------------------------------------------------
-# 购卡链接管理（可维护的京东E卡等官方面额链接）
-# ---------------------------------------------------------------------------
-
-@app.get("/api/admin/card-links")
-def admin_card_links(_: None = Depends(admin_guard)):
-    rows = q("SELECT id, title, face_value, url, note, active, sort FROM card_links ORDER BY sort ASC, face_value ASC, id ASC")
-    return {
-        "items": [
-            {
-                "id": r["id"],
-                "title": r["title"],
-                "face_value": r["face_value"] / 100,
-                "url": r["url"],
+                "order_no": r["order_no"],
+                "sku": r["sku"],
+                "sku_title": r["sku_title"] or r["sku"],
+                "amount": r["amount"] / 100,
+                "qty": r["qty"],
                 "note": r["note"],
-                "active": bool(r["active"]),
-                "sort": r["sort"],
+                "status": r["status"],
+                "created_at": r["created_at"],
+                "first_claim_at": r["first_claim_at"],
+                "last_claim_at": r["last_claim_at"],
+                "claim_count": r["claim_count"],
             }
             for r in rows
         ]
     }
 
 
-@app.post("/api/admin/card-links")
-def admin_card_link_upsert(body: CardLinkIn, _: None = Depends(admin_guard)):
-    title = body.title.strip()
-    url = body.url.strip()
-    cents = int(round(body.face_value * 100))
-    if not title:
-        raise HTTPException(400, "链接名称必填")
-    if cents <= 0:
-        raise HTTPException(400, "面额必须大于 0")
-    if not re.match(r"^https?://", url, re.I):
-        raise HTTPException(400, "链接必须以 http:// 或 https:// 开头")
+@app.post("/api/admin/xianyu-orders/release")
+def admin_xianyu_release(body: XianyuReleaseIn, _: None = Depends(admin_guard)):
+    order_no = normalize_xianyu_order_no(body.order_no)
+    sku_id = body.sku.strip()
+    qty = int(body.qty or 1)
+    if qty < 1 or qty > 20:
+        raise HTTPException(400, "单笔放行数量须在 1~20 之间")
+    note = (body.note or "").strip()[:200]
+    now = int(time.time())
+    ref = stock_ref_for_xianyu(order_no)
 
-    act = 1 if body.active else 0
-    if body.id:
-        n = x(
-            "UPDATE card_links SET title=?, face_value=?, url=?, note=?, active=?, sort=? WHERE id=?",
-            (title, cents, url, body.note.strip(), act, body.sort, body.id),
-        )
-        if not n:
-            raise HTTPException(404, "链接不存在")
-        return {"ok": True, "id": body.id}
+    custom_total_cents: int | None = None
+    if body.amount is not None:
+        if body.amount < 0:
+            raise HTTPException(400, "成交金额不能为负数")
+        custom_total_cents = int(round(float(body.amount) * 100))
+
+    picked_plain: list[str] = []
+    with DB_LOCK, closing(conn()) as c:
+        try:
+            c.execute("BEGIN IMMEDIATE")
+            existing_xy = c.execute("SELECT id, status FROM xianyu_orders WHERE order_no=?", (order_no,)).fetchone()
+            if existing_xy and existing_xy["status"] in ("released", "claimed"):
+                c.execute("ROLLBACK")
+                raise HTTPException(409, f"咸鱼订单号 {order_no} 已经放行过了，请勿重复放行")
+
+            srow = c.execute("SELECT id, title, price, promo_price, promo_ends_at FROM sku WHERE id=?", (sku_id,)).fetchone()
+            if not srow:
+                c.execute("ROLLBACK")
+                raise HTTPException(404, "商品不存在")
+
+            st_rows = c.execute(
+                "SELECT id, payload FROM stock WHERE sku=? AND status='available' ORDER BY id ASC LIMIT ?",
+                (sku_id, qty),
+            ).fetchall()
+            if len(st_rows) < qty:
+                c.execute("ROLLBACK")
+                raise HTTPException(409, f"可用库存不足：当前仅剩 {len(st_rows)} 条，无法放行 {qty} 条")
+
+            eff_unit_cents = resolve_sku_pricing(srow, now)["effective_cents"]
+            total_cents = custom_total_cents if custom_total_cents is not None else eff_unit_cents * qty
+            unit_cents = int(round(total_cents / qty))
+
+            for sr in st_rows:
+                cur = c.execute(
+                    "UPDATE stock SET status='sold', locked_at=?, sold_at=?, order_no=?, sold_price=? WHERE id=? AND status='available'",
+                    (now, now, ref, unit_cents, sr["id"]),
+                )
+                if cur.rowcount != 1:
+                    c.execute("ROLLBACK")
+                    raise HTTPException(409, "库存状态刚刚发生变化，请重试")
+
+            if existing_xy:
+                c.execute(
+                    """UPDATE xianyu_orders
+                       SET sku=?, sku_title=?, amount=?, qty=?, note=?, status='released', created_at=?
+                       WHERE order_no=?""",
+                    (sku_id, srow["title"], total_cents, qty, note, now, order_no),
+                )
+            else:
+                c.execute(
+                    """INSERT INTO xianyu_orders(
+                         order_no, sku, sku_title, amount, qty, note, status, created_at
+                       ) VALUES(?,?,?,?,?,?,'released',?)""",
+                    (order_no, sku_id, srow["title"], total_cents, qty, note, now),
+                )
+            c.execute("COMMIT")
+
+            for sr in st_rows:
+                try:
+                    picked_plain.append(dec(sr["payload"], b"stock"))
+                except Exception:
+                    picked_plain.append("[解密失败：主密钥不匹配]")
+        except HTTPException:
+            raise
+        except Exception as e:
+            try:
+                c.execute("ROLLBACK")
+            except Exception:
+                pass
+            raise HTTPException(500, f"放行失败: {e}")
+
+    return {
+        "ok": True,
+        "order_no": order_no,
+        "sku": sku_id,
+        "sku_title": srow["title"],
+        "qty": qty,
+        "amount": total_cents / 100,
+        "items": picked_plain,
+    }
+
+
+@app.get("/api/admin/xianyu-orders/{order_no}/detail")
+def admin_xianyu_order_detail(order_no: str, _: None = Depends(admin_guard)):
+    ono = normalize_xianyu_order_no(order_no)
+    row = q1("SELECT * FROM xianyu_orders WHERE order_no=?", (ono,))
+    if not row:
+        raise HTTPException(404, "该咸鱼放行记录不存在")
+    ref = stock_ref_for_xianyu(ono)
+    st_rows = q("SELECT id, payload, sold_at FROM stock WHERE order_no=? AND status='sold' ORDER BY id ASC", (ref,))
+    items = []
+    for sr in st_rows:
+        try:
+            plain = dec(sr["payload"], b"stock")
+        except Exception:
+            plain = "[解密失败：主密钥不匹配]"
+        items.append({"id": sr["id"], "payload": plain, "sold_at": sr["sold_at"]})
+    return {
+        "ok": True,
+        "order_no": row["order_no"],
+        "sku": row["sku"],
+        "sku_title": row["sku_title"] or row["sku"],
+        "qty": row["qty"],
+        "amount": row["amount"] / 100,
+        "note": row["note"],
+        "status": row["status"],
+        "created_at": row["created_at"],
+        "first_claim_at": row["first_claim_at"],
+        "last_claim_at": row["last_claim_at"],
+        "claim_count": row["claim_count"],
+        "items": items,
+    }
+
+
+@app.post("/api/admin/xianyu-orders/mark")
+def admin_xianyu_mark(body: XianyuMarkIn, _: None = Depends(admin_guard)):
+    """仅标记订单为「未确认收货」或「未好评」（不扣库存），供买家回本站查询时看到精准提醒。"""
+    order_no = normalize_xianyu_order_no(body.order_no)
+    st = (body.status or "").strip()
+    if st not in ("need_confirm", "need_review"):
+        raise HTTPException(400, "提醒状态只能是 need_confirm 或 need_review")
+    sku_id = body.sku.strip()
+    qty = max(1, min(20, int(body.qty or 1)))
+    note = (body.note or "").strip()[:200]
+    now = int(time.time())
+
+    srow = q1("SELECT id, title, price, promo_price, promo_ends_at FROM sku WHERE id=?", (sku_id,))
+    if not srow:
+        raise HTTPException(404, "商品不存在")
+
+    eff_unit_cents = resolve_sku_pricing(srow, now)["effective_cents"]
+    if body.amount is not None and body.amount >= 0:
+        total_cents = int(round(float(body.amount) * 100))
+    else:
+        total_cents = eff_unit_cents * qty
 
     with DB_LOCK, closing(conn()) as c:
-        cur = c.execute(
-            "INSERT INTO card_links(title, face_value, url, note, active, sort) VALUES(?,?,?,?,?,?)",
-            (title, cents, url, body.note.strip(), act, body.sort),
+        c.execute("BEGIN IMMEDIATE")
+        ex = c.execute("SELECT id, status FROM xianyu_orders WHERE order_no=?", (order_no,)).fetchone()
+        if ex and ex["status"] in ("released", "claimed"):
+            c.execute("ROLLBACK")
+            raise HTTPException(409, f"订单 {order_no} 已正式放行，不能再改为提醒状态")
+        if ex:
+            c.execute(
+                "UPDATE xianyu_orders SET sku=?, sku_title=?, amount=?, qty=?, note=?, status=?, created_at=? WHERE order_no=?",
+                (sku_id, srow["title"], total_cents, qty, note, st, now, order_no),
+            )
+        else:
+            c.execute(
+                """INSERT INTO xianyu_orders(
+                     order_no, sku, sku_title, amount, qty, note, status, created_at
+                   ) VALUES(?,?,?,?,?,?,?,?)""",
+                (order_no, sku_id, srow["title"], total_cents, qty, note, st, now),
+            )
+        c.execute("COMMIT")
+    return {"ok": True, "order_no": order_no, "status": st}
+
+
+@app.post("/api/admin/xianyu-orders/{order_no}/promote")
+def admin_xianyu_promote(order_no: str, _: None = Depends(admin_guard)):
+    """将已标记「未收货/未好评」的提醒单一键转为正式放行（自动扣库存）。"""
+    ono = normalize_xianyu_order_no(order_no)
+    row = q1("SELECT * FROM xianyu_orders WHERE order_no=?", (ono,))
+    if not row:
+        raise HTTPException(404, "订单记录不存在")
+    if row["status"] not in ("need_confirm", "need_review"):
+        raise HTTPException(409, "该订单已放行，无需重复操作")
+    return admin_xianyu_release(
+        XianyuReleaseIn(
+            order_no=ono,
+            sku=row["sku"],
+            qty=row["qty"],
+            amount=row["amount"] / 100,
+            note=row["note"],
         )
-        c.commit()
-        return {"ok": True, "id": cur.lastrowid}
+    )
 
 
-@app.patch("/api/admin/card-links/{link_id}/active")
-def admin_card_link_active(link_id: int, body: CardLinkActiveIn, _: None = Depends(admin_guard)):
-    n = x("UPDATE card_links SET active=? WHERE id=?", (1 if body.active else 0, link_id))
-    if not n:
-        raise HTTPException(404, "链接不存在")
-    return {"ok": True}
-
-
-@app.delete("/api/admin/card-links/{link_id}")
-def admin_card_link_delete(link_id: int, _: None = Depends(admin_guard)):
-    n = x("DELETE FROM card_links WHERE id=?", (link_id,))
-    if not n:
-        raise HTTPException(404, "链接不存在")
-    return {"ok": True}
+@app.post("/api/admin/xianyu-orders/{order_no}/revoke")
+def admin_xianyu_order_revoke(order_no: str, _: None = Depends(admin_guard)):
+    """删除未放行的提醒单，或撤销买家尚未提货的放行单并退回库存。"""
+    ono = normalize_xianyu_order_no(order_no)
+    ref = stock_ref_for_xianyu(ono)
+    with DB_LOCK, closing(conn()) as c:
+        try:
+            c.execute("BEGIN IMMEDIATE")
+            row = c.execute("SELECT id, status, claim_count FROM xianyu_orders WHERE order_no=?", (ono,)).fetchone()
+            if not row:
+                c.execute("ROLLBACK")
+                raise HTTPException(404, "订单记录不存在")
+            if row["status"] in ("need_confirm", "need_review"):
+                c.execute("DELETE FROM xianyu_orders WHERE order_no=?", (ono,))
+                c.execute("COMMIT")
+                return {"ok": True, "order_no": ono, "restored": 0}
+            if row["claim_count"] > 0 or row["status"] == "claimed":
+                c.execute("ROLLBACK")
+                raise HTTPException(409, "买家已经提货查看过账号，禁止撤销退回库存")
+            cur = c.execute(
+                "UPDATE stock SET status='available', order_no=NULL, locked_at=NULL, sold_at=NULL, sold_price=NULL WHERE order_no=? AND status='sold'",
+                (ref,),
+            )
+            c.execute("DELETE FROM xianyu_orders WHERE order_no=?", (ono,))
+            c.execute("COMMIT")
+            return {"ok": True, "order_no": ono, "restored": cur.rowcount}
+        except HTTPException:
+            raise
+        except Exception as e:
+            try:
+                c.execute("ROLLBACK")
+            except Exception:
+                pass
+            raise HTTPException(500, f"撤销失败: {e}")
 
 
 # ---------------------------------------------------------------------------
-# 商品与库存管理
+# 商品与库存管理（含暗语步骤配置）
 # ---------------------------------------------------------------------------
 
 @app.get("/api/admin/skus")
@@ -1993,7 +1371,7 @@ def admin_skus(_: None = Depends(admin_guard)):
     now = int(time.time())
     rows = q(
         """SELECT s.id, s.title, s.subtitle, s.detail, s.notice, s.price, s.promo_price, s.promo_ends_at,
-                  s.badge, s.active, s.sort,
+                  s.badge, s.active, s.sort, s.xianyu_hint, s.secret_steps,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='available') AS avail,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='locked') AS locked,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='sold') AS sold,
@@ -2020,6 +1398,8 @@ def admin_skus(_: None = Depends(admin_guard)):
                 "badge": r["badge"],
                 "active": bool(r["active"]),
                 "sort": r["sort"],
+                "xianyu_hint": r["xianyu_hint"] or "",
+                "secret_steps": parse_secret_steps(r["secret_steps"]),
                 "available": r["avail"],
                 "locked": r["locked"],
                 "sold": r["sold"],
@@ -2059,7 +1439,7 @@ def admin_sku_upsert(body: SkuIn, _: None = Depends(admin_guard)):
             raise HTTPException(400, "限时价必须低于原价")
         if body.promo_ends_at is not None and body.promo_ends_at > 0:
             promo_ends_at = int(body.promo_ends_at)
-    existing = q1("SELECT active, sort FROM sku WHERE id=?", (sid,))
+    existing = q1("SELECT active, sort, secret_steps FROM sku WHERE id=?", (sid,))
     act = (1 if body.active else 0) if body.active is not None else (existing["active"] if existing else 1)
     if body.sort is not None:
         sort_val = body.sort
@@ -2068,15 +1448,25 @@ def admin_sku_upsert(body: SkuIn, _: None = Depends(admin_guard)):
     else:
         mx = q1("SELECT COALESCE(MAX(sort), 0) m FROM sku")["m"]
         sort_val = int(mx) + 10
+
+    if body.secret_steps is not None:
+        clean_steps = parse_secret_steps([s.model_dump() for s in body.secret_steps])
+        steps_json = json.dumps(clean_steps, ensure_ascii=False)
+    elif existing:
+        steps_json = existing["secret_steps"] or "[]"
+    else:
+        steps_json = "[]"
+
     x(
-        """INSERT INTO sku(id,title,subtitle,detail,notice,price,promo_price,promo_ends_at,badge,active,sort)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?)
+        """INSERT INTO sku(id,title,subtitle,detail,notice,price,promo_price,promo_ends_at,badge,active,sort,xianyu_hint,secret_steps)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(id) DO UPDATE SET
              title=excluded.title, subtitle=excluded.subtitle,
              detail=excluded.detail, notice=excluded.notice,
              price=excluded.price, promo_price=excluded.promo_price,
              promo_ends_at=excluded.promo_ends_at, badge=excluded.badge,
-             active=excluded.active, sort=excluded.sort""",
+             active=excluded.active, sort=excluded.sort,
+             xianyu_hint=excluded.xianyu_hint, secret_steps=excluded.secret_steps""",
         (
             sid,
             title,
@@ -2089,6 +1479,8 @@ def admin_sku_upsert(body: SkuIn, _: None = Depends(admin_guard)):
             body.badge.strip(),
             act,
             sort_val,
+            body.xianyu_hint.strip(),
+            steps_json,
         ),
     )
     return {"ok": True, "id": sid}
@@ -2119,6 +1511,9 @@ def admin_sku_reorder(body: SkuReorderIn, _: None = Depends(admin_guard)):
 def admin_sku_purge(sid: str, _: None = Depends(admin_guard)):
     with DB_LOCK, closing(conn()) as c:
         c.execute("BEGIN IMMEDIATE")
+        if c.execute("SELECT 1 FROM stock WHERE sku=? AND status='locked' LIMIT 1", (sid,)).fetchone():
+            c.execute("ROLLBACK")
+            raise HTTPException(409, "该商品存在锁定中的库存，无法删除")
         c.execute("DELETE FROM stock WHERE sku=?", (sid,))
         c.execute("DELETE FROM restock_requests WHERE sku_id=?", (sid,))
         c.execute("DELETE FROM sku WHERE id=?", (sid,))
@@ -2189,11 +1584,6 @@ def admin_stock(sku: str = "", status: str = "", limit: int = 200, _: None = Dep
             "sold_auto": (cr["sold_auto"] or 0) if cr else 0,
         }
 
-    def _dispatch_type(r):
-        if r["status"] == "sold":
-            return "manual" if str(r["order_no"] or "").startswith("MANUAL") else "auto"
-        return r["status"]
-
     return {
         "counts": counts,
         "items": [
@@ -2202,7 +1592,7 @@ def admin_stock(sku: str = "", status: str = "", limit: int = 200, _: None = Dep
                 "sku": r["sku"],
                 "sku_title": r["sku_title"] or r["sku"],
                 "status": r["status"],
-                "dispatch_type": _dispatch_type(r),
+                "dispatch_type": _dispatch_type_of(r["status"], r["order_no"]),
                 "order_no": r["order_no"],
                 "locked_at": r["locked_at"],
                 "sold_at": r["sold_at"],
@@ -2242,16 +1632,11 @@ def admin_stock_detail(item_id: int, _: None = Depends(admin_guard)):
         plain = dec(r["payload"], b"stock")
     except Exception:
         plain = "[解密失败：主密钥不匹配]"
-    dispatch_type = (
-        ("manual" if str(r["order_no"] or "").startswith("MANUAL") else "auto")
-        if r["status"] == "sold"
-        else r["status"]
-    )
     return {
         "id": r["id"],
         "sku": r["sku"],
         "status": r["status"],
-        "dispatch_type": dispatch_type,
+        "dispatch_type": _dispatch_type_of(r["status"], r["order_no"]),
         "order_no": r["order_no"],
         "locked_at": r["locked_at"],
         "sold_at": r["sold_at"],
@@ -2374,21 +1759,15 @@ def admin_stock_batch_restore(body: StockBatchRestoreIn, _: None = Depends(admin
             if batch_no:
                 if not batch_no.startswith("MANUAL"):
                     c.execute("ROLLBACK")
-                    raise HTTPException(409, "仅支持撤销人工出货批次，站内自动出货订单不可退回")
-                rows = c.execute(
-                    "SELECT id FROM stock WHERE status='sold' AND order_no=?",
-                    (batch_no,),
-                ).fetchall()
+                    raise HTTPException(409, "仅支持撤销人工出货批次，订单出货请到「02 放行」操作")
+                rows = c.execute("SELECT id FROM stock WHERE status='sold' AND order_no=?", (batch_no,)).fetchall()
                 if not rows:
                     c.execute("ROLLBACK")
                     raise HTTPException(404, "该批次没有可撤销的人工出货库存")
                 target_ids = [r["id"] for r in rows]
             else:
                 ph = ",".join("?" for _ in raw_ids)
-                rows = c.execute(
-                    f"SELECT id, status, order_no FROM stock WHERE id IN ({ph})",
-                    tuple(raw_ids),
-                ).fetchall()
+                rows = c.execute(f"SELECT id, status, order_no FROM stock WHERE id IN ({ph})", tuple(raw_ids)).fetchall()
                 if not rows:
                     c.execute("ROLLBACK")
                     raise HTTPException(404, "未找到对应库存")
@@ -2399,7 +1778,7 @@ def admin_stock_batch_restore(body: StockBatchRestoreIn, _: None = Depends(admin
                 ]
                 if bad:
                     c.execute("ROLLBACK")
-                    raise HTTPException(409, "仅支持撤销人工出货的库存，自动出货订单或未出货条目不可撤销")
+                    raise HTTPException(409, "仅支持撤销人工出货的库存，订单出货或未出货条目不可撤销")
                 target_ids = [r["id"] for r in rows]
 
             ph = ",".join("?" for _ in target_ids)
@@ -2426,7 +1805,7 @@ def admin_stock_restore(item_id: int, _: None = Depends(admin_guard)):
     if not r:
         raise HTTPException(404, "库存不存在")
     if r["status"] != "sold" or not str(r["order_no"] or "").startswith("MANUAL"):
-        raise HTTPException(409, "仅支持退回人工出货的库存，站内真实买家订单不可退回")
+        raise HTTPException(409, "仅支持退回人工出货的库存")
     x(
         "UPDATE stock SET status='available', order_no=NULL, locked_at=NULL, sold_at=NULL, sold_price=NULL WHERE id=?",
         (item_id,),
@@ -2442,7 +1821,7 @@ def admin_stock_delete(item_id: int, _: None = Depends(admin_guard)):
     if r["status"] == "locked":
         raise HTTPException(409, "锁定中的库存无法删除")
     if r["status"] == "sold" and not str(r["order_no"] or "").startswith("MANUAL"):
-        raise HTTPException(409, "站内自动出货的订单库存不可删除，以免买家无法查看卡密")
+        raise HTTPException(409, "已关联订单的库存不可直接删除，以免买家无法查看账号")
     x("DELETE FROM stock WHERE id=?", (item_id,))
     return {"ok": True}
 
@@ -2460,77 +1839,9 @@ def admin_stock_batch_delete(body: StockBatchDeleteIn, _: None = Depends(admin_g
         if r["status"] == "locked" or (r["status"] == "sold" and not str(r["order_no"] or "").startswith("MANUAL"))
     ]
     if protected:
-        raise HTTPException(409, "包含锁定中或站内自动出货的订单库存，无法删除")
+        raise HTTPException(409, "包含锁定中或已关联订单的库存，无法删除")
     deleted = x(f"DELETE FROM stock WHERE id IN ({placeholders})", tuple(ids))
     return {"ok": True, "deleted": deleted}
-
-
-# ---------------------------------------------------------------------------
-# 订单查询与导出
-# ---------------------------------------------------------------------------
-
-@app.get("/api/admin/orders")
-def admin_orders(q_str: str = "", limit: int = 100, _: None = Depends(admin_guard)):
-    conds, args = [], []
-    kw = q_str.strip()
-    if kw:
-        conds.append("(o.order_no LIKE ? OR o.sku LIKE ? OR s.title LIKE ? OR u.username LIKE ?)")
-        like = f"%{kw}%"
-        args.extend([like, like, like, like])
-    where = ("WHERE " + " AND ".join(conds)) if conds else ""
-    rows = q(
-        f"""SELECT o.order_no, o.sku, o.amount, o.status, o.created_at, o.paid_at,
-                   o.viewed, o.agreed_at, o.delivered_sha, o.first_view_at, o.confirmed_at,
-                   s.title, u.username
-            FROM orders o
-            LEFT JOIN sku s ON s.id=o.sku
-            LEFT JOIN users u ON u.id=o.user_id
-            {where}
-            ORDER BY o.created_at DESC LIMIT ?""",
-        tuple(args) + (max(1, min(limit, 500)),),
-    )
-    return {
-        "items": [
-            {
-                "order_no": r["order_no"],
-                "username": r["username"] or "—",
-                "sku": r["sku"],
-                "title": r["title"] or r["sku"],
-                "amount": r["amount"] / 100,
-                "status": r["status"],
-                "created_at": r["created_at"],
-                "paid_at": r["paid_at"],
-                "agreed_at": r["agreed_at"],
-                "delivered_sha": r["delivered_sha"],
-                "first_view_at": r["first_view_at"],
-                "confirmed_at": r["confirmed_at"],
-                "viewed": bool(r["viewed"]),
-            }
-            for r in rows
-        ]
-    }
-
-
-@app.get("/api/admin/orders/export")
-def admin_orders_export(_: None = Depends(admin_guard)):
-    rows = q(
-        """SELECT o.order_no, u.username, o.sku, s.title, o.amount, o.status, o.created_at, o.confirmed_at
-           FROM orders o LEFT JOIN sku s ON s.id=o.sku LEFT JOIN users u ON u.id=o.user_id
-           ORDER BY o.created_at DESC LIMIT 2000"""
-    )
-    buf = io.StringIO()
-    buf.write("\ufeff")
-    w = csv.writer(buf)
-    w.writerow(["订单号", "买家用户名", "商品ID", "商品标题", "金额", "状态", "下单时间", "确认保存时间"])
-    for r in rows:
-        t_c = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(r["created_at"])) if r["created_at"] else ""
-        t_f = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(r["confirmed_at"])) if r["confirmed_at"] else ""
-        w.writerow([r["order_no"], r["username"] or "", r["sku"], r["title"] or "", f"{r['amount'] / 100:.2f}", r["status"], t_c, t_f])
-    return PlainTextResponse(
-        buf.getvalue(),
-        media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": 'attachment; filename="orders.csv"'},
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -2539,17 +1850,13 @@ def admin_orders_export(_: None = Depends(admin_guard)):
 
 @app.get("/api/admin/settings")
 def admin_get_settings(_: None = Depends(admin_guard)):
-    rc = cfg_recycler()
     return {
-        "verify_mode": cfg_verify_mode(),
-        "require_claimed_face": cfg_require_claimed_face(),
-        "pay_contact": cfg_pay_contact(),
-        "recycler_api_base": rc["api_base"],
-        "recycler_mch_id": rc["mch_id"],
-        "recycler_api_key_set": bool(rc["api_key"]),
-        "recycler_notify_url": rc["notify_url"],
-        "recycler_card_type": rc["card_type"],
-        "recycler_ready": recycler_ready(),
+        "xianyu_shop_name": cfg_xianyu_shop_name(),
+        "xianyu_shop_tip": cfg_xianyu_shop_tip(),
+        "xianyu_rule_banner": cfg_xianyu_rule_banner(),
+        "msg_not_found": cfg_msg_not_found(),
+        "msg_need_confirm": cfg_msg_need_confirm(),
+        "msg_need_review": cfg_msg_need_review(),
         "dev": DEV,
         "env_password": bool(ENV_ADMIN_PASSWORD),
     }
@@ -2557,18 +1864,12 @@ def admin_get_settings(_: None = Depends(admin_guard)):
 
 @app.post("/api/admin/settings")
 def admin_save_settings(body: SettingsIn, _: None = Depends(admin_guard)):
-    mode = body.verify_mode.strip().lower()
-    if mode not in ("manual", "recycler_api"):
-        raise HTTPException(400, "核验模式只能是 manual 或 recycler_api")
-    set_setting("verify_mode", mode)
-    set_setting("require_claimed_face", "1" if body.require_claimed_face else "0")
-    set_setting("pay_contact", body.pay_contact.strip())
-    set_setting("recycler_api_base", body.recycler_api_base.strip().rstrip("/"))
-    set_setting("recycler_mch_id", body.recycler_mch_id.strip())
-    if body.recycler_api_key.strip():
-        set_setting("recycler_api_key", body.recycler_api_key.strip())
-    set_setting("recycler_notify_url", body.recycler_notify_url.strip())
-    set_setting("recycler_card_type", body.recycler_card_type.strip() or "JDE")
+    set_setting("xianyu_shop_name", body.xianyu_shop_name.strip()[:120])
+    set_setting("xianyu_shop_tip", body.xianyu_shop_tip.strip()[:500] or DEFAULT_SHOP_TIP)
+    set_setting("xianyu_rule_banner", body.xianyu_rule_banner.strip()[:300] or DEFAULT_RULE_BANNER)
+    set_setting("msg_not_found", body.msg_not_found.strip()[:300] or DEFAULT_MSG_NOT_FOUND)
+    set_setting("msg_need_confirm", body.msg_need_confirm.strip()[:300] or DEFAULT_MSG_NEED_CONFIRM)
+    set_setting("msg_need_review", body.msg_need_review.strip()[:300] or DEFAULT_MSG_NEED_REVIEW)
     return {"ok": True}
 
 
@@ -2578,10 +1879,10 @@ def admin_reset(body: ResetIn, _: None = Depends(admin_guard)):
         raise HTTPException(400, "确认词不对，需要输入 RESET")
     with DB_LOCK, closing(conn()) as c:
         c.execute("BEGIN IMMEDIATE")
-        for t in ("stock", "orders", "sku", "restock_requests", "card_submissions", "wallet_logs", "user_sessions", "users", "purchase_costs"):
+        for t in ("stock", "xianyu_orders", "orders", "sku", "restock_requests", "purchase_costs"):
             c.execute(f"DELETE FROM {t}")
         c.execute("COMMIT")
-    return {"ok": True, "note": "商品、库存、订单、卡密与用户钱包已清空；购卡链接与后台密码保留"}
+    return {"ok": True, "note": "商品、库存、放行订单与成本记录已清空；店铺配置与后台密码保留"}
 
 
 # ---------------------------------------------------------------------------

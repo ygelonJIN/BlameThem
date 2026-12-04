@@ -14,8 +14,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&family=JetBrains+Mono:wght@400;500;700;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./tokens.css">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./tokens.css?v=20261205e">
+  <link rel="stylesheet" href="./style.css?v=20261205e">
 </head>
 <body class="is-locked">
 
@@ -82,8 +82,8 @@
 
     <div class="topbar__right">
       <button class="wallet-pill" type="button" id="guideBtn" aria-haspopup="dialog" aria-controls="guideModal">教程</button>
-      <button class="wallet-pill" type="button" id="walletBtn">
-        <span id="walletBtnText">钱包</span>
+      <button class="wallet-pill" type="button" id="claimBtn">
+        <span id="claimBtnText">提货</span>
       </button>
     </div>
   </header>
@@ -222,13 +222,13 @@
 
             <ol class="terms__list" id="termsList">
               <li class="js-term-row is-active" data-term="01"><div class="terms__hl" id="termsHighlight" aria-hidden="true"></div><span class="terms__num">01</span><p>本页所有商品均为<em>虚拟账号数据</em>，非实物、非服务，不适用七天无理由退换。</p></li>
-              <li class="js-term-row" data-term="02"><span class="terms__num">02</span><p>下单付款后系统<em>全自动发货</em>，账号、密码、绑定邮箱、辅助邮箱一次性完整交付。</p></li>
-              <li class="js-term-row" data-term="03"><span class="terms__num">03</span><p>发货信息<em>全站仅展示一次</em>，关闭页面即永久封存。未当场截图或保存导致的丢失，不补发、不查询。</p></li>
+              <li class="js-term-row" data-term="02"><span class="terms__num">02</span><p>按商品暗语前往咸鱼拍下，<em>必须先完成【确认收货】+【好评】（两者缺一不可）</em>，店主后台放行后回本站提货。</p></li>
+              <li class="js-term-row" data-term="03"><span class="terms__num">03</span><p>本站<em>免登录凭咸鱼订单号提货</em>，放行后可随时复查账号凭据；请妥善保管订单号，切勿外泄给他人。</p></li>
               <li class="js-term-row" data-term="04"><span class="terms__num">04</span><p>二手/老号客观存在<em>被原持有人找回或平台风控</em>的风险，这是本类商品的固有属性，不构成退款理由。</p></li>
               <li class="js-term-row" data-term="05"><span class="terms__num">05</span><p>购买后如何使用账号、是否违反任何平台服务条款或法律法规，一切后果<em>全部由买家自行承担</em>。</p></li>
               <li class="js-term-row" data-term="06"><span class="terms__num">06</span><p>本店为<em>个人三无卖家</em>，无营业执照、无发票、无任何担保，不提供任何形式的售后服务。</p></li>
               <li class="js-term-row" data-term="07"><span class="terms__num">07</span><p>付款即表明你<em>已完整阅读并认可</em>本页全部声明，自愿承担一切风险，放弃一切追索。</p></li>
-              <li class="js-term-row" data-term="08"><span class="terms__num">08</span><p>本站仅支持<em>电子卡（京东E卡等）充值站内余额</em>，核验后按卡内实际面额入账；余额买货秒发账号，余额不提现、不退换。</p></li>
+              <li class="js-term-row" data-term="08"><span class="terms__num">08</span><p>交易全程通过<em>咸鱼暗语下单</em>完成，<em>未确认收货或未给好评一律不予放行发货</em>，两个条件缺一不可。</p></li>
             </ol>
           </div>
         </div>
@@ -246,6 +246,7 @@
             </div>
 
             <div class="section-head__right">
+              <button class="filter-btn" type="button" id="stockClaimBtn">凭订单号提货 →</button>
               <div class="filter-bar" role="tablist" aria-label="库存筛选">
                 <button class="filter-btn is-active" type="button" data-filter="all" role="tab" aria-selected="true">全部</button>
                 <button class="filter-btn" type="button" data-filter="available" role="tab" aria-selected="false">仅有货</button>
@@ -328,7 +329,7 @@
       <div class="g-entries" role="tablist" aria-label="教程入口">
         <button class="g-entry is-active" type="button" data-guide-mode="order" role="tab" aria-selected="true">
           <span class="g-entry__name">下单与发货</span>
-          <span class="g-entry__desc">京东E卡充值 · 余额秒发</span>
+          <span class="g-entry__desc">咸鱼暗语下单 · 收货好评后本站提货</span>
         </button>
         <button class="g-entry" type="button" data-guide-mode="account" role="tab" aria-selected="false">
           <span class="g-entry__name">账号使用</span>
@@ -339,21 +340,32 @@
       <div class="g-fmt" data-guide-fmt="order">
         <span class="g-fmt__label">交易流程</span>
         <div class="g-fmt__code">
-          <b>注册钱包</b><i>→</i><b>买京东E卡</b><i>→</i><b>填16位卡密核验入账</b><i>→</i><b class="is-key">余额秒买秒发</b>
+          <b>复制商品暗语</b><i>→</i><b>咸鱼发暗语拍下</b><i>→</i><b class="is-key">确认收货 + 好评（缺一不可）</b><i>→</i><b>回本站凭订单号提货</b>
         </div>
       </div>
 
-      <div class="g-fmt" data-guide-fmt="account" hidden>
-        <span class="g-fmt__label">卡密格式</span>
-        <div class="g-fmt__code">
-          <b>Google账号</b><i>----</i><b>密码</b><i>----</i><b>辅助邮箱</b><i>----</i><b class="is-key">2FA密钥</b>
+      <div class="g-fmt g-fmt--multi" data-guide-fmt="account" hidden>
+        <span class="g-fmt__label">三种格式</span>
+        <div class="g-fmt__list">
+          <div class="g-fmt__row">
+            <span class="g-fmt__tag">格式 1</span>
+            <span class="g-fmt__code"><b>Google账号</b><i>----</i><b>密码</b><i>----</i><b class="is-key">2FA密钥</b></span>
+          </div>
+          <div class="g-fmt__row">
+            <span class="g-fmt__tag">格式 2</span>
+            <span class="g-fmt__code"><b>Google账号</b><i>----</i><b>密码</b><i>----</i><b>辅助邮箱</b><i>----</i><b class="is-key">2FA密钥</b></span>
+          </div>
+          <div class="g-fmt__row">
+            <span class="g-fmt__tag">格式 3</span>
+            <span class="g-fmt__code"><b>Google账号</b><i>----</i><b>密码</b><i>----</i><b class="is-key">辅助邮箱</b></span>
+          </div>
         </div>
       </div>
 
       <div class="g-tabs" role="tablist" aria-label="下单与发货章节" data-guide-tabs="order">
-        <button class="g-tab is-active" type="button" data-guide-tab="0" role="tab" aria-selected="true"><span>01</span>电子卡充值</button>
-        <button class="g-tab" type="button" data-guide-tab="1" role="tab" aria-selected="false"><span>02</span>下单与秒发</button>
-        <button class="g-tab" type="button" data-guide-tab="2" role="tab" aria-selected="false"><span>03</span>交易红线</button>
+        <button class="g-tab is-active" type="button" data-guide-tab="0" role="tab" aria-selected="true"><span>01</span>暗语下单</button>
+        <button class="g-tab" type="button" data-guide-tab="1" role="tab" aria-selected="false"><span>02</span>收货与提货</button>
+        <button class="g-tab" type="button" data-guide-tab="2" role="tab" aria-selected="false"><span>03</span>交易铁律</button>
       </div>
 
       <div class="g-tabs g-tabs--4col" role="tablist" aria-label="账号使用章节" data-guide-tabs="account" hidden>
@@ -365,60 +377,14 @@
 
       <div class="g-stage-wrap">
       <div class="g-stage" id="guideStage">
-        <!-- 下单与发货 · 01 电子卡充值 -->
+        <!-- 下单与发货 · 01 暗语下单 -->
         <div class="g-pane is-active" data-guide-pane-mode="order" data-guide-pane="0">
           <div class="g-step-cards g-step-cards--2col">
             <article class="g-step-card">
               <div class="g-step-card__top">
                 <div class="g-step-card__num">01</div>
-                <h4 class="g-step-card__h">注册 / 登录站内钱包</h4>
-                <p class="g-step-card__p">点击右上角 <strong>钱包</strong> 注册账号（3~24 位字母、数字、下划线或横杠）。密码无找回功能，务必自行记牢。</p>
-              </div>
-              <div class="g-step-card__foot">
-                <button class="g-ext-link g-ext-link--btn" type="button" data-guide-action="open-wallet">打开钱包 →</button>
-              </div>
-            </article>
-            <article class="g-step-card">
-              <div class="g-step-card__top">
-                <div class="g-step-card__num">02</div>
-                <h4 class="g-step-card__h">购买官方电子卡</h4>
-                <p class="g-step-card__p">在钱包「电子卡充值」页点官方渠道链接，用微信 / 支付宝购买<strong>京东 E 卡电子卡</strong>。切勿买实体卡，也不要先绑定到自己京东号，需<strong>未绑定新卡</strong>。</p>
-              </div>
-              <div class="g-step-card__foot">
-                <span class="g-step-card__meta">未绑定电子卡 · 微信 / 支付宝直购</span>
-              </div>
-            </article>
-            <article class="g-step-card">
-              <div class="g-step-card__top">
-                <div class="g-step-card__num">03</div>
-                <h4 class="g-step-card__h">复制并提交 16 位卡密</h4>
-                <p class="g-step-card__p">在购卡订单里复制 <code>16位卡密</code>（字母数字组合，带横杠或空格都支持），粘贴到钱包充值框提交；如页面要求选面额，按实购面额选即可。</p>
-              </div>
-              <div class="g-step-card__foot">
-                <span class="g-step-card__meta">单卡仅可提交一次 · 防重复核销</span>
-              </div>
-            </article>
-            <article class="g-step-card">
-              <div class="g-step-card__top">
-                <div class="g-step-card__num">04</div>
-                <h4 class="g-step-card__h">等待核验入账</h4>
-                <p class="g-step-card__p">提交后记录显示 <strong>核验中</strong>，无需守在页面，可放心关闭网页（有待核卡密的账号<strong>不会</strong>被 24 小时清理）。稍后回来点「钱包 → <strong>刷新状态</strong>」，显示「已入账」即可下单。</p>
-              </div>
-              <div class="g-step-card__foot">
-                <span class="g-step-card__meta">按卡内实际面额自动入账</span>
-              </div>
-            </article>
-          </div>
-        </div>
-
-        <!-- 下单与发货 · 02 下单与秒发 -->
-        <div class="g-pane" data-guide-pane-mode="order" data-guide-pane="1">
-          <div class="g-step-cards">
-            <article class="g-step-card">
-              <div class="g-step-card__top">
-                <div class="g-step-card__num">01</div>
                 <h4 class="g-step-card__h">挑选现货商品</h4>
-                <p class="g-step-card__p">前往第 4 页 <strong>现货清单</strong> 选择要买的账号点击购买。若当前余额不足，弹窗会提示差额并支持一键跳去充值。</p>
+                <p class="g-step-card__p">前往第 4 页 <strong>现货清单</strong> 点击你要购买的商品，打开商品专属的<strong>暗语下单引导</strong>。</p>
               </div>
               <div class="g-step-card__foot">
                 <button class="g-ext-link g-ext-link--btn" type="button" data-guide-action="goto-stock">去现货清单 →</button>
@@ -427,18 +393,64 @@
             <article class="g-step-card">
               <div class="g-step-card__top">
                 <div class="g-step-card__num">02</div>
-                <h4 class="g-step-card__h">余额确认秒发</h4>
-                <p class="g-step-card__p">核对商品价格与钱包余额后点击确认，系统立即扣款并<strong>全自动秒发</strong>，无需等待。</p>
+                <h4 class="g-step-card__h">按步复制并发送暗语</h4>
+                <p class="g-step-card__p">每款商品对应固定暗语。在引导弹窗里点<strong>复制暗语</strong>发给咸鱼卖家，每步完成后打勾解锁下一步。</p>
               </div>
               <div class="g-step-card__foot">
-                <span class="g-step-card__meta">24 小时自动出货 · 扣款即发</span>
+                <span class="g-step-card__meta">切勿在咸鱼提及敏感词或外站链接</span>
               </div>
             </article>
             <article class="g-step-card">
               <div class="g-step-card__top">
                 <div class="g-step-card__num">03</div>
-                <h4 class="g-step-card__h">当场复制保存凭据</h4>
-                <p class="g-step-card__p">发货窗口一次性交付完整卡密（<code>账号----密码----辅助邮箱----2FA密钥</code>），支持一键复制，务必当场保存妥当。</p>
+                <h4 class="g-step-card__h">咸鱼拍下对应商品</h4>
+                <p class="g-step-card__p">按引导在咸鱼店铺拍下对应商品并完成付款，全程无需在本站注册或登录任何账号。</p>
+              </div>
+              <div class="g-step-card__foot">
+                <span class="g-step-card__meta">免注册 · 免登录 · 零钱包充值</span>
+              </div>
+            </article>
+            <article class="g-step-card">
+              <div class="g-step-card__top">
+                <div class="g-step-card__num">04</div>
+                <h4 class="g-step-card__h">先确认收货 + 好评</h4>
+                <p class="g-step-card__p"><strong>必须先在咸鱼点【确认收货】并给予【好评】（两者缺一不可）</strong>，店主核对无误后立即在后台放行。</p>
+              </div>
+              <div class="g-step-card__foot">
+                <span class="g-step-card__meta">收货 + 好评缺一不可 · 否则不发货</span>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <!-- 下单与发货 · 02 收货与提货 -->
+        <div class="g-pane" data-guide-pane-mode="order" data-guide-pane="1">
+          <div class="g-step-cards">
+            <article class="g-step-card">
+              <div class="g-step-card__top">
+                <div class="g-step-card__num">01</div>
+                <h4 class="g-step-card__h">复制 19 位咸鱼订单号</h4>
+                <p class="g-step-card__p">确认收货并好评后，在咸鱼订单详情页复制你的 <strong>咸鱼订单号</strong>，返回本网站。</p>
+              </div>
+              <div class="g-step-card__foot">
+                <span class="g-step-card__meta">不在咸鱼 App 内发账号密码</span>
+              </div>
+            </article>
+            <article class="g-step-card">
+              <div class="g-step-card__top">
+                <div class="g-step-card__num">02</div>
+                <h4 class="g-step-card__h">本站输入订单号提货</h4>
+                <p class="g-step-card__p">点击右上角 <strong>提货</strong>，粘贴咸鱼订单号一键查询。店主放行后立即显示完整账号密码与一键复制按钮。</p>
+              </div>
+              <div class="g-step-card__foot">
+                <button class="g-ext-link g-ext-link--btn" type="button" data-guide-action="open-claim">打开订单提货 →</button>
+              </div>
+            </article>
+            <article class="g-step-card">
+              <div class="g-step-card__top">
+                <div class="g-step-card__num">03</div>
+                <h4 class="g-step-card__h">支持随时凭订单号复查</h4>
+                <p class="g-step-card__p">不小心关掉网页也没关系，随时回到本站「提货」输入同一个咸鱼订单号即可再次找回账号，然后去看使用教程。</p>
               </div>
               <div class="g-step-card__foot">
                 <button class="g-ext-link g-ext-link--btn" type="button" data-guide-action="switch-account">去看账号使用教程 →</button>
@@ -447,28 +459,28 @@
           </div>
         </div>
 
-        <!-- 下单与发货 · 03 交易红线 -->
+        <!-- 下单与发货 · 03 交易铁律 -->
         <div class="g-pane" data-guide-pane-mode="order" data-guide-pane="2">
           <div class="g-risk-list">
             <div class="g-risk-item">
               <span class="g-risk-item__num">01</span>
               <div class="g-risk-item__body">
-                <strong>发货凭据全站仅展示一次</strong>
-                <p>关闭发货窗口即永久封存，订单记录不再二次展示明文。未当场复制或截图导致的丢失，不补发、不查询。</p>
+                <strong>必须先「确认收货 + 好评」，两者缺一不可</strong>
+                <p>只付款不收货、或只收货不给好评，订单号均不会生效、绝不放行发货。两个条件全部完成后等待店主放行即可。</p>
               </div>
             </div>
             <div class="g-risk-item">
               <span class="g-risk-item__num">02</span>
               <div class="g-risk-item__body">
-                <strong>按卡内实测面额入账</strong>
-                <p>电子卡以核验到的实际有效面额入账；已使用、无效或错填的卡密会被驳回，可在钱包「最近充值记录」刷新查看状态。</p>
+                <strong>严禁在咸鱼聊天发敏感词或要求直接发账号</strong>
+                <p>咸鱼只按本站暗语沟通下单，所有账号凭据一律回到本网站凭咸鱼订单号提取。</p>
               </div>
             </div>
             <div class="g-risk-item">
               <span class="g-risk-item__num">03</span>
               <div class="g-risk-item__body">
-                <strong>余额不提现、不退换</strong>
-                <p>站内余额仅限购买本站现货，不支持提现或退换。拿到账号后请立刻切到 <button class="g-ext-link g-ext-link--btn" type="button" data-guide-action="switch-account">账号使用教程 →</button> 按步骤登录并做好风控。</p>
+                <strong>妥善保管订单号，切勿外泄</strong>
+                <p>咸鱼订单号即为本站提货凭证，请勿截图发给他人。提货后请立刻切到 <button class="g-ext-link g-ext-link--btn" type="button" data-guide-action="switch-account">账号使用教程 →</button> 按步骤登录与加固。</p>
               </div>
             </div>
           </div>
@@ -480,8 +492,8 @@
             <article class="g-step-card">
               <div class="g-step-card__top">
                 <div class="g-step-card__num">01</div>
-                <h4 class="g-step-card__h">获取 2FA 验证码</h4>
-                <p class="g-step-card__p">复制卡密末段的 <code>2FA密钥</code>，粘贴到工具站生成 6 位数字验证码。</p>
+                <h4 class="g-step-card__h">获取 2FA 验证码（格式 1 / 2）</h4>
+                <p class="g-step-card__p">含 <code>2FA密钥</code> 的账号，复制末段密钥粘贴到工具站生成 6 位动态码；<strong>格式 3（无 2FA）跳过本步直接登录</strong>。</p>
               </div>
               <div class="g-step-card__foot">
                 <a class="g-ext-link" href="https://2fa.live" target="_blank" rel="noopener noreferrer">2fa.live ↗</a>
@@ -492,7 +504,7 @@
               <div class="g-step-card__top">
                 <div class="g-step-card__num">02</div>
                 <h4 class="g-step-card__h">输入账密登录</h4>
-                <p class="g-step-card__p">打开 Google 登录页，输入卡密中的账号和密码，点击下一步。</p>
+                <p class="g-step-card__p">打开 Google 登录页，输入发货内容里的账号和密码，点击下一步。</p>
               </div>
               <div class="g-step-card__foot">
                 <a class="g-ext-link" href="https://accounts.google.com/" target="_blank" rel="noopener noreferrer">Google 登录页 ↗</a>
@@ -501,11 +513,11 @@
             <article class="g-step-card">
               <div class="g-step-card__top">
                 <div class="g-step-card__num">03</div>
-                <h4 class="g-step-card__h">通过两步验证</h4>
-                <p class="g-step-card__p">安全验证页选择 <strong>两步验证 / 身份验证器</strong>，填入刚才生成的 6 位验证码即可登录。</p>
+                <h4 class="g-step-card__h">通过安全验证</h4>
+                <p class="g-step-card__p"><strong>格式 1 / 2</strong> 选「两步验证 / 身份验证器」填 6 位动态码；<strong>格式 3</strong> 若提示验证，选「确认辅助邮箱」填入发货给你的辅助邮箱即可。</p>
               </div>
               <div class="g-step-card__foot">
-                <span class="g-step-card__meta">6 位动态码 · 30s 刷新</span>
+                <span class="g-step-card__meta">按所发格式对应验证</span>
               </div>
             </article>
           </div>
@@ -565,8 +577,8 @@
             <div class="g-risk-item">
               <span class="g-risk-item__num">01</span>
               <div class="g-risk-item__body">
-                <strong>立刻更换 2FA 权限</strong>
-                <p>登录后第一时间换成自己的 2FA 身份验证器并绑定个人安全信息。本站绝无售后，不换 2FA 导致被找回，后果自负。</p>
+                <strong>立刻更换或开启 2FA 权限</strong>
+                <p>登录后第一时间换成自己的 2FA 身份验证器（格式 3 无 2FA 则立刻开启）并绑定个人安全信息。本站绝无售后，不换/不开 2FA 导致被找回，后果自负。</p>
               </div>
             </div>
             <div class="g-risk-item">
@@ -638,7 +650,7 @@
       <footer class="g-foot">
         <div class="g-foot__actions">
           <button class="g-btn" type="button" id="guidePrevBtn" disabled>← 上一步</button>
-          <button class="g-btn g-btn--primary" type="button" id="guideNextBtn">下一步：下单与秒发 →</button>
+          <button class="g-btn g-btn--primary" type="button" id="guideNextBtn">下一步：收货与提货 →</button>
         </div>
       </footer>
     </div>
@@ -652,7 +664,7 @@
   <script src="./vendor/CustomEase.min.js"></script>
   <script src="./vendor/SplitText.min.js"></script>
   <script src="./vendor/Flip.min.js"></script>
-  <script src="./shaders.js"></script>
-  <script src="./app.js"></script>
+  <script src="./shaders.js?v=20261205e"></script>
+  <script src="./app.js?v=20261205e"></script>
 </body>
 </html>

@@ -20,36 +20,35 @@
   const DISPATCH_META = {
     available: { label: "未出货", cls: "available" },
     manual: { label: "人工出货", cls: "manual" },
-    auto: { label: "自动出货", cls: "auto" },
+    xianyu: { label: "咸鱼放行", cls: "xianyu" },
+    auto: { label: "历史自动", cls: "auto" },
     locked: { label: "锁定中", cls: "locked" },
   };
 
   function getDispatchType(it) {
     if (it.dispatch_type) return it.dispatch_type;
     if (it.status === "sold") {
-      return String(it.order_no || "").startsWith("MANUAL") ? "manual" : "auto";
+      const ono = String(it.order_no || "");
+      if (ono.startsWith("MANUAL")) return "manual";
+      if (ono.startsWith("XY:")) return "xianyu";
+      return "auto";
     }
     return it.status || "available";
   }
 
-  const CARD_STATUS_TEXT = {
-    pending: "待人工核验",
-    verifying: "回收商核验中",
-    verified: "已入账",
-    rejected: "已驳回",
-  };
-
-  const VERIFY_MODE_TEXT = {
-    manual: "人工自用绑卡",
-    recycler_api: "回收商 API 自动",
+  const XY_STATUS_TEXT = {
+    need_confirm: "提醒：未收货",
+    need_review: "提醒：未好评",
+    released: "待买家提货",
+    claimed: "已提货",
   };
 
   const state = {
     tab: "overview",
     skus: [],
-    cards: [],
-    cardLinks: [],
-    cardStatusFilter: "",
+    xyOrders: [],
+    xyStatusFilter: "",
+    xySearch: "",
     activeStockSku: null,
     activeStockMode: "restock",
     stockStatusFilter: "",
@@ -347,8 +346,8 @@
     toast("已刷新");
   });
 
-  function updatePendingBadge(n) {
-    const b = $("navPendingBadge");
+  function updateWaitingBadge(n) {
+    const b = $("navWaitingBadge");
     if (!b) return;
     b.textContent = String(n || 0);
     b.classList.toggle("is-hidden", !n);
@@ -357,7 +356,7 @@
   async function loadTab(tab) {
     try {
       if (tab === "overview") await loadOverview();
-      else if (tab === "cards") await loadCards();
+      else if (tab === "release") await loadRelease();
       else if (tab === "warehouse") await loadWarehouse();
       else if (tab === "settings") await loadSettings();
     } catch (err) {
@@ -370,7 +369,9 @@
      ========================================================================= */
   async function loadOverview() {
     const ov = await api("/api/admin/overview");
-    updatePendingBadge(ov.cards.pending);
+    const xy = ov.xianyu || { total: 0, total_count: 0, total_qty: 0, claimed_count: 0, waiting_count: 0, today: 0, today_count: 0, week: 0, week_count: 0 };
+    const legacy = ov.legacy_revenue || { total: 0, total_count: 0, today: 0, today_count: 0 };
+    updateWaitingBadge(xy.waiting_count);
 
     const restock = ov.restock || { total: 0, skus: 0 };
     const manual = ov.manual_dispatch || {
@@ -385,12 +386,12 @@
       week_est: 0,
     };
     const totalSales = ov.total_sales || {
-      total: (ov.revenue.total || 0) + (manual.total_est || 0),
-      total_count: (ov.revenue.total_count || 0) + (manual.total_count || 0),
-      today: (ov.revenue.today || 0) + (manual.today_est || 0),
-      today_count: (ov.revenue.today_count || 0) + (manual.today_count || 0),
-      week: (ov.revenue.week || 0) + (manual.week_est || 0),
-      week_count: (ov.revenue.week_count || 0) + (manual.week_count || 0),
+      total: xy.total + legacy.total + manual.total_est,
+      total_count: xy.total_qty + legacy.total_count + manual.total_count,
+      today: xy.today + legacy.today + manual.today_est,
+      today_count: xy.today_count + legacy.today_count + manual.today_count,
+      week: xy.week + manual.week_est,
+      week_count: xy.week_count + manual.week_count,
     };
     const cost = ov.cost || { total: 0, total_count: 0, today: 0, today_count: 0, week: 0, week_count: 0 };
     const profit = ov.profit || {
@@ -408,15 +409,15 @@
     }
 
     $("ovMeta").innerHTML = `
-      <span class="meta-pill">核验：<strong>${esc(VERIFY_MODE_TEXT[ov.verify_mode] || ov.verify_mode)}</strong></span>
-      <span class="meta-pill ${ov.cards.pending > 0 ? "is-red" : ""}">待核卡：<strong>${ov.cards.pending}</strong></span>
+      <span class="meta-pill">模式：<strong>咸鱼订单放行（1B）</strong></span>
+      <span class="meta-pill ${xy.waiting_count > 0 ? "is-red" : ""}">待提货：<strong>${xy.waiting_count}</strong></span>
       ${restock.total > 0 ? `<span class="meta-pill is-red">催补货：<strong>${restock.total}</strong></span>` : ""}
       <span class="meta-pill ${ov.dev ? "is-red" : ""}">DEV：<strong>${ov.dev ? "开启" : "关闭"}</strong></span>
     `;
 
     $("ovTotal").innerHTML = `
       <div class="hero-rev__cell">
-        <div class="hero-rev__k">总成交额（自动 + 人工）</div>
+        <div class="hero-rev__k">总成交额（咸鱼放行 + 人工 + 历史）</div>
         <div class="hero-rev__v is-red">${fmtMoney(totalSales.total)}</div>
         <div class="hero-rev__sub">今日总成交 ${fmtMoney(totalSales.today)}（${totalSales.today_count} 件）· 累计 ${totalSales.total_count} 件</div>
       </div>
@@ -429,37 +430,37 @@
 
     $("ovHero").innerHTML = `
       <div class="hero-rev__cell">
-        <div class="hero-rev__k">电子卡入账</div>
-        <div class="hero-rev__v">${fmtMoney(ov.topup.today)}</div>
-        <div class="hero-rev__sub">今日核验 ${ov.topup.today_count} 张 · 累计 ${fmtMoney(ov.topup.total)}</div>
-      </div>
-      <div class="hero-rev__cell">
-        <div class="hero-rev__k">站内自动成交</div>
-        <div class="hero-rev__v">${fmtMoney(ov.revenue.total)}</div>
-        <div class="hero-rev__sub">今日 ${fmtMoney(ov.revenue.today)}（${ov.revenue.today_count} 笔）· 累计 ${ov.revenue.total_count} 笔</div>
+        <div class="hero-rev__k">咸鱼放行成交</div>
+        <div class="hero-rev__v">${fmtMoney(xy.total)}</div>
+        <div class="hero-rev__sub">今日 ${fmtMoney(xy.today)}（${xy.today_count} 单）· 累计 ${xy.total_count} 单 / ${xy.total_qty} 件</div>
       </div>
       <div class="hero-rev__cell">
         <div class="hero-rev__k">人工出货</div>
         <div class="hero-rev__v">${fmtMoney(manual.total_est)}</div>
         <div class="hero-rev__sub">今日 ${manual.today_count} 件（${fmtMoney(manual.today_est)}）· 累计 ${manual.total_count} 件 / ${manual.total_batches} 批</div>
       </div>
+      <div class="hero-rev__cell">
+        <div class="hero-rev__k">历史站内成交（保留）</div>
+        <div class="hero-rev__v">${fmtMoney(legacy.total)}</div>
+        <div class="hero-rev__sub">累计历史订单 ${legacy.total_count} 笔</div>
+      </div>
     `;
 
     $("ovCards").innerHTML = `
       <div class="metric">
-        <div class="metric__k">待人工核验卡密</div>
-        <div class="metric__v" style="${ov.cards.pending > 0 ? "color:var(--red)" : ""}">${ov.cards.pending}</div>
-        <div class="metric__sub">回收商处理中 ${ov.cards.verifying} · 已驳回 ${ov.cards.rejected}</div>
+        <div class="metric__k">咸鱼放行单（待提货 / 已提货）</div>
+        <div class="metric__v" style="${xy.waiting_count > 0 ? "color:var(--red)" : ""}">${xy.waiting_count} / ${xy.claimed_count}</div>
+        <div class="metric__sub">近 7 天放行 ${xy.week_count} 单（${fmtMoney(xy.week)}）</div>
       </div>
       <div class="metric">
         <div class="metric__k">当前未出货库存</div>
         <div class="metric__v">${ov.stock.available}</div>
-        <div class="metric__sub">人工出货 ${ov.stock.sold_manual || 0} 件 · 自动出货 ${ov.stock.sold_auto || 0} 件</div>
+        <div class="metric__sub">咸鱼放行 ${ov.stock.sold_xianyu || 0} 件 · 人工出货 ${ov.stock.sold_manual || 0} 件</div>
       </div>
       <div class="metric">
-        <div class="metric__k">钱包账号 / 站内余款</div>
-        <div class="metric__v">${ov.users.count}</div>
-        <div class="metric__sub">买家钱包总余额 ${fmtMoney(ov.users.total_balance)}</div>
+        <div class="metric__k">累计进货成本</div>
+        <div class="metric__v">${fmtMoney(cost.total)}</div>
+        <div class="metric__sub">近 7 天成本 ${fmtMoney(cost.week)} · 共 ${cost.total_count} 笔</div>
       </div>
       <div class="metric">
         <div class="metric__k">待补货提醒</div>
@@ -598,56 +599,157 @@
   }
 
   /* =========================================================================
-     02 核卡（电子卡核验队列）
+     02 放行（咸鱼订单号放行 · 方案 1B）
      ========================================================================= */
-  $("cardStatusFilter").addEventListener("change", () => {
-    state.cardStatusFilter = $("cardStatusFilter").value;
-    loadCards();
+  $("xyStatusFilter").addEventListener("change", () => {
+    state.xyStatusFilter = $("xyStatusFilter").value;
+    loadRelease();
   });
-  enhanceSelect($("cardStatusFilter"), true);
+  enhanceSelect($("xyStatusFilter"), true);
 
-  async function loadCards() {
+  let xySearchTimer = null;
+  $("xySearch").addEventListener("input", () => {
+    clearTimeout(xySearchTimer);
+    xySearchTimer = setTimeout(() => {
+      state.xySearch = $("xySearch").value.trim();
+      loadRelease();
+    }, 220);
+  });
+
+  function syncReleaseSkuSelect() {
+    const sel = $("fXySku");
+    if (!sel) return;
+    const prev = sel.value;
+    sel.innerHTML = state.skus.length
+      ? state.skus
+          .map(
+            (s) =>
+              `<option value="${esc(s.id)}">${esc(s.title)}（余 ${s.available} · ${fmtMoney(s.effective_price)}）</option>`
+          )
+          .join("")
+      : '<option value="">请先去「仓库」上架商品</option>';
+    if (prev && state.skus.some((s) => s.id === prev)) sel.value = prev;
+    enhanceSelect(sel, false);
+  }
+
+  async function submitMarkStatus(status) {
+    const orderNo = $("fXyOrderNo").value.trim();
+    const skuId = $("fXySku").value;
+    const qty = parseInt($("fXyQty").value || "1", 10);
+    const amtRaw = $("fXyAmount").value.trim();
+    const note = $("fXyNote").value.trim();
+    if (!orderNo) return toast("请先粘贴咸鱼订单号", true);
+    if (!skuId) return toast("请选择对应商品", true);
+    const body = { order_no: orderNo, sku: skuId, status, qty };
+    if (amtRaw !== "") body.amount = parseFloat(amtRaw);
+    if (note) body.note = note;
+    try {
+      await api("/api/admin/xianyu-orders/mark", { method: "POST", body });
+      $("fXyOrderNo").value = "";
+      $("fXyQty").value = "1";
+      $("fXyAmount").value = "";
+      $("fXyNote").value = "";
+      toast(status === "need_confirm" ? "已标记为「未确认收货」（未扣库存）" : "已标记为「未好评」（未扣库存）");
+      await loadRelease();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+
+  $("btnMarkNeedConfirm")?.addEventListener("click", () => submitMarkStatus("need_confirm"));
+  $("btnMarkNeedReview")?.addEventListener("click", () => submitMarkStatus("need_review"));
+
+  $("releaseForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const orderNo = $("fXyOrderNo").value.trim();
+    const skuId = $("fXySku").value;
+    const qty = parseInt($("fXyQty").value || "1", 10);
+    const amtRaw = $("fXyAmount").value.trim();
+    const note = $("fXyNote").value.trim();
+    if (!orderNo) return toast("请粘贴咸鱼订单号", true);
+    if (!skuId) return toast("请选择对应商品", true);
+
+    const body = { order_no: orderNo, sku: skuId, qty };
+    if (amtRaw !== "") body.amount = parseFloat(amtRaw);
+    if (note) body.note = note;
+
+    try {
+      const res = await api("/api/admin/xianyu-orders/release", { method: "POST", body });
+      $("fXyOrderNo").value = "";
+      $("fXyQty").value = "1";
+      $("fXyAmount").value = "";
+      $("fXyNote").value = "";
+      toast(`已放行 ${res.order_no}（${res.qty} 件）`);
+      await loadRelease();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  async function loadRelease() {
     const qs = new URLSearchParams({ limit: "200" });
-    if (state.cardStatusFilter) qs.set("status", state.cardStatusFilter);
-    const data = await api("/api/admin/cards?" + qs.toString());
-    state.cards = data.items || [];
-    const pendingCount = state.cards.filter((c) => c.status === "pending").length;
-    if (!state.cardStatusFilter) updatePendingBadge(pendingCount);
+    if (state.xyStatusFilter) qs.set("status", state.xyStatusFilter);
+    if (state.xySearch) qs.set("q_str", state.xySearch);
+    const [skuData, ordData] = await Promise.all([
+      api("/api/admin/skus"),
+      api("/api/admin/xianyu-orders?" + qs.toString()),
+    ]);
+    state.skus = skuData.items || [];
+    state.xyOrders = ordData.items || [];
+    syncReleaseSkuSelect();
 
-    const el = $("cardList");
-    if (!state.cards.length) {
-      el.innerHTML = '<div class="empty">暂无电子卡充值记录。</div>';
+    if (!state.xyStatusFilter && !state.xySearch) {
+      updateWaitingBadge(state.xyOrders.filter((o) => o.status === "released").length);
+    }
+
+    const el = $("xyOrderList");
+    if (!state.xyOrders.length) {
+      el.innerHTML = '<div class="empty">暂无咸鱼放行记录。在上方粘贴买家已「确认收货 + 好评」的咸鱼订单号即可一键放行。</div>';
       return;
     }
 
     el.innerHTML = `
-      <div class="card-row card-row--head">
-        <div>单号 / 时间</div>
-        <div>买家账号</div>
-        <div>卡密（脱敏）</div>
-        <div>状态</div>
-        <div>实测面额</div>
+      <div class="xy-row xy-row--head">
+        <div>咸鱼订单号 / 放行时间</div>
+        <div>商品</div>
+        <div>数量</div>
+        <div>金额</div>
+        <div>提货状态</div>
         <div>备注</div>
         <div style="text-align:right">操作</div>
       </div>
-      ${state.cards
+      ${state.xyOrders
         .map(
-          (c) => `
-        <div class="card-row">
-          <div class="card-row__id">
-            <div class="num card-row__no">${esc(c.sub_no)}</div>
-            <div class="mono-dim card-row__time">${fmtTime(c.created_at)}</div>
+          (o) => `
+        <div class="xy-row">
+          <div>
+            <div class="num xy-row__no">${esc(o.order_no)}</div>
+            <div class="mono-dim xy-row__time">${fmtTime(o.created_at)}</div>
           </div>
-          <div class="num card-row__user"><span class="card-row__k">买家</span>${esc(c.username)}</div>
-          <div class="num card-row__code"><span class="card-row__k">卡密</span>${esc(c.card_mask)}</div>
-          <div class="card-row__status"><span class="tag ${esc(c.status)}">${esc(CARD_STATUS_TEXT[c.status] || c.status)}</span></div>
-          <div class="num card-row__amount"><span class="card-row__k">金额</span>${c.real_face > 0 ? fmtMoney(c.real_face) : (c.claimed_face > 0 ? `<span class="mono-dim">申报 ${fmtMoney(c.claimed_face)}</span>` : "—")}</div>
-          <div class="mono-dim card-row__note">${esc(c.reject_reason || (c.verify_mode === "recycler_api" ? "回收商通道" : "人工绑卡"))}</div>
-          <div class="card-row__act">
+          <div>${esc(o.sku_title)}</div>
+          <div class="num">${o.qty} 件</div>
+          <div class="num">${fmtMoney(o.amount)}</div>
+          <div>
+            <span class="tag ${esc(o.status)}">${esc(XY_STATUS_TEXT[o.status] || o.status)}</span>
+            ${o.claim_count > 0 ? `<div class="mono-dim" style="font-size:11px;margin-top:2px">查过 ${o.claim_count} 次</div>` : ""}
+          </div>
+          <div class="mono-dim">${esc(o.note || "—")}</div>
+          <div class="xy-row__act">
             ${
-              c.status === "pending" || c.status === "verifying"
-                ? `<button type="button" class="btn-solid btn-sm" data-card-inspect="${esc(c.sub_no)}">核验 / 入账</button>`
-                : `<button type="button" class="btn-ghost btn-sm" data-card-inspect="${esc(c.sub_no)}">查看卡密</button>`
+              o.status === "need_confirm" || o.status === "need_review"
+                ? `
+                  <button type="button" class="btn-solid btn-sm" data-xy-promote="${esc(o.order_no)}">一键放行</button>
+                  <button type="button" class="btn-ghost btn-sm" data-xy-switch="${esc(o.order_no)}" data-next-st="${o.status === "need_confirm" ? "need_review" : "need_confirm"}">${o.status === "need_confirm" ? "改标未好评" : "改标未收货"}</button>
+                  <button type="button" class="btn-danger btn-sm" data-xy-revoke="${esc(o.order_no)}">删除</button>
+                `
+                : `
+                  <button type="button" class="btn-ghost btn-sm" data-xy-detail="${esc(o.order_no)}">查看账号</button>
+                  ${
+                    o.claim_count === 0
+                      ? `<button type="button" class="btn-danger btn-sm" data-xy-revoke="${esc(o.order_no)}">撤销</button>`
+                      : ""
+                  }
+                `
             }
           </div>
         </div>
@@ -656,116 +758,93 @@
         .join("")}
     `;
 
-    el.querySelectorAll("[data-card-inspect]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const card = state.cards.find((x) => x.sub_no === btn.dataset.cardInspect);
-        if (card) openCardInspectDrawer(card);
+    el.querySelectorAll("[data-xy-promote]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const ono = btn.dataset.xyPromote;
+        const ok = await confirmModal({
+          title: `正式放行 ${ono}？`,
+          desc: "确认买家已完成「确认收货 + 好评」后，将自动扣减库存并绑定账号。",
+          okText: "确认放行",
+          danger: false,
+        });
+        if (!ok) return;
+        try {
+          await api(`/api/admin/xianyu-orders/${encodeURIComponent(ono)}/promote`, { method: "POST" });
+          toast(`已放行 ${ono}`);
+          await loadRelease();
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+    });
+    el.querySelectorAll("[data-xy-switch]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const ono = btn.dataset.xySwitch;
+        const nextSt = btn.dataset.nextSt;
+        const ord = state.xyOrders.find((x) => x.order_no === ono);
+        if (!ord) return;
+        try {
+          await api("/api/admin/xianyu-orders/mark", {
+            method: "POST",
+            body: { order_no: ono, sku: ord.sku, status: nextSt, qty: ord.qty, amount: ord.amount, note: ord.note },
+          });
+          toast(nextSt === "need_review" ? "已改标为「未好评」" : "已改标为「未确认收货」");
+          await loadRelease();
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+    });
+    el.querySelectorAll("[data-xy-detail]").forEach((btn) => {
+      btn.addEventListener("click", () => openXyDetailDrawer(btn.dataset.xyDetail));
+    });
+    el.querySelectorAll("[data-xy-revoke]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const ono = btn.dataset.xyRevoke;
+        const ok = await confirmModal({
+          title: `撤销放行 ${ono}？`,
+          desc: "买家尚未提货，撤销后该订单号将失效，对应账号会退回「未出货」库存。",
+          okText: "确认撤销",
+          danger: true,
+        });
+        if (!ok) return;
+        try {
+          await api(`/api/admin/xianyu-orders/${encodeURIComponent(ono)}/revoke`, { method: "POST" });
+          toast("已撤销放行并退回库存");
+          await loadRelease();
+        } catch (err) {
+          toast(err.message, true);
+        }
       });
     });
   }
 
-  async function openCardInspectDrawer(card) {
+  async function openXyDetailDrawer(orderNo) {
     try {
-      const secret = await api(`/api/admin/cards/${encodeURIComponent(card.sub_no)}/code`);
-      const canAct = card.status === "pending" || card.status === "verifying";
-
+      const d = await api(`/api/admin/xianyu-orders/${encodeURIComponent(orderNo)}/detail`);
+      const combined = (d.items || []).map((x) => x.payload).join("\n\n");
       openDrawer(
-        card.sub_no,
-        `买家：${card.username}`,
+        d.order_no,
+        `${d.sku_title} × ${d.qty}`,
         `
-        <div class="eyebrow" style="margin-bottom:8px">明文卡密（复制到京东 App 绑定查看真实面额）</div>
-        <div class="code-reveal">${esc(secret.code_formatted)}</div>
-        <div class="toolbar" style="margin-bottom:20px">
-          <button type="button" class="btn-ghost btn-sm" id="btnCopyCardRaw">复制 16 位纯字符</button>
-          <button type="button" class="btn-ghost btn-sm" id="btnCopyCardFmt">复制带横杠格式</button>
+        <div class="mono-dim" style="margin-bottom:16px;line-height:1.75">
+          放行时间：${fmtTime(d.created_at)}<br>
+          成交金额：<strong>${fmtMoney(d.amount)}</strong><br>
+          提货状态：<strong>${esc(XY_STATUS_TEXT[d.status] || d.status)}</strong>${d.claim_count > 0 ? `（共查询 ${d.claim_count} 次，首次 ${fmtTime(d.first_claim_at)}）` : ""}<br>
+          ${d.note ? `备注：${esc(d.note)}` : ""}
         </div>
-
-        <div class="mono-dim" style="margin-bottom:18px;line-height:1.7">
-          提交时间：${fmtTime(card.created_at)}<br>
-          当前状态：<strong>${esc(CARD_STATUS_TEXT[card.status] || card.status)}</strong>
-          ${card.claimed_face > 0 ? `<br>买家勾选面额：${fmtMoney(card.claimed_face)}（仅供参考，以你实际绑卡为准）` : ""}
-          ${card.real_face > 0 ? `<br>已入账真实面额：${fmtMoney(card.real_face)}` : ""}
-          ${card.reject_reason ? `<br>说明：${esc(card.reject_reason)}` : ""}
+        <div class="field">
+          <label>已绑定的账号原文（共 ${(d.items || []).length} 条）</label>
+          <textarea id="xyDetailPayload" rows="9" readonly spellcheck="false">${esc(combined)}</textarea>
         </div>
-
-        ${
-          canAct
-            ? `
-          <form id="approveCardForm" style="padding-top:16px;border-top:1px solid var(--line-strong)">
-            <div class="field">
-              <label for="fRealFace">实测真实面额（元，必填 > 0）</label>
-              <input id="fRealFace" type="number" step="0.01" min="0.01" value="${card.claimed_face > 0 ? card.claimed_face : ""}" placeholder="例如 50 / 100 / 200" required>
-            </div>
-            <button type="submit" class="btn-solid btn-solid--full">确认入账到买家钱包</button>
-          </form>
-
-          <form id="rejectCardForm" style="margin-top:22px;padding-top:18px;border-top:1px solid var(--line)">
-            <div class="field">
-              <label for="fRejectReason">驳回原因（卡无效/已被绑时使用）</label>
-              <input id="fRejectReason" type="text" value="卡密无效或已被使用" required>
-            </div>
-            <button type="submit" class="btn-danger">驳回此卡（不入账）</button>
-          </form>
-        `
-            : ""
-        }
+        <div class="toolbar">
+          <button type="button" class="btn-ghost" id="btnCopyXyPayload">复制全部原文</button>
+          <button type="button" class="btn-ghost" id="btnCopyXyNo">复制咸鱼订单号</button>
+        </div>
         `
       );
-
-      $("btnCopyCardRaw").addEventListener("click", () => copyText(secret.code_raw));
-      $("btnCopyCardFmt").addEventListener("click", () => copyText(secret.code_formatted));
-
-      if (canAct) {
-        $("fRealFace").focus();
-        $("approveCardForm").addEventListener("submit", async (e) => {
-          e.preventDefault();
-          const val = parseFloat($("fRealFace").value);
-          if (!val || val <= 0) return toast("请输入大于 0 的实测面额", true);
-          const ok = await confirmModal({
-            eyebrow: "APPROVE TOPUP",
-            title: `给「${card.username}」入账 ¥${val.toFixed(2)}？`,
-            desc: "确认你已在京东 App 绑定此卡并核实真实面额。入账后不可撤回。",
-            okText: "确认入账",
-            danger: false,
-          });
-          if (!ok) return;
-          try {
-            await api(`/api/admin/cards/${encodeURIComponent(card.sub_no)}/approve`, {
-              method: "POST",
-              body: { real_face: val },
-            });
-            toast(`已入账 ¥${val.toFixed(2)}`);
-            closeDrawer();
-            loadCards();
-          } catch (err) {
-            toast(err.message, true);
-          }
-        });
-
-        $("rejectCardForm").addEventListener("submit", async (e) => {
-          e.preventDefault();
-          const reason = $("fRejectReason").value.trim() || "卡密无效或已被使用";
-          const ok = await confirmModal({
-            eyebrow: "REJECT CARD",
-            title: `驳回卡密 ${card.sub_no}？`,
-            desc: `原因：${reason}`,
-            okText: "确认驳回",
-            danger: true,
-          });
-          if (!ok) return;
-          try {
-            await api(`/api/admin/cards/${encodeURIComponent(card.sub_no)}/reject`, {
-              method: "POST",
-              body: { reason },
-            });
-            toast("已驳回");
-            closeDrawer();
-            loadCards();
-          } catch (err) {
-            toast(err.message, true);
-          }
-        });
-      }
+      $("btnCopyXyPayload").addEventListener("click", () => copyText(combined));
+      $("btnCopyXyNo").addEventListener("click", () => copyText(d.order_no));
     } catch (err) {
       toast(err.message, true);
     }
@@ -1022,6 +1101,9 @@
 
   function openSkuDrawer(sku) {
     const isEdit = Boolean(sku);
+    const initSteps = (sku && Array.isArray(sku.secret_steps) && sku.secret_steps.length)
+      ? sku.secret_steps.map((s) => ({ label: s.label || "", phrase: s.phrase || "" }))
+      : [];
     openDrawer(
       "",
       isEdit ? `编辑 · ${sku.title}` : "上架新商品",
@@ -1037,11 +1119,23 @@
         </div>
         <div class="field">
           <label for="fSkuDetail">详细说明（仅点开详情展示，支持换行，选填）</label>
-          <textarea id="fSkuDetail" rows="4" placeholder="例如 发货格式：账号----密码----辅邮&#10;包含完整登录凭据，自动发货">${esc(sku ? sku.detail || "" : "")}</textarea>
+          <textarea id="fSkuDetail" rows="4" placeholder="例如 发货格式：账号----密码----辅邮&#10;凭咸鱼订单号在本站提货">${esc(sku ? sku.detail || "" : "")}</textarea>
         </div>
         <div class="field">
           <label for="fSkuNotice">注意事项（详情弹窗警示框，选填）</label>
           <textarea id="fSkuNotice" rows="3" placeholder="例如 建议使用对应地区干净节点登录，登录后请尽快自行接管">${esc(sku ? sku.notice || "" : "")}</textarea>
+        </div>
+        <div class="field">
+          <label for="fSkuXianyuHint">对应咸鱼商品指引（选填，例如拍哪个链接/规格）</label>
+          <input id="fSkuXianyuHint" type="text" value="${esc(sku ? sku.xianyu_hint || "" : "")}" placeholder="例如 拍咸鱼店内【1号商品】，做好咸鱼号后随时来填">
+        </div>
+        <div class="steps-editor">
+          <div class="steps-editor__head">
+            <span class="steps-editor__title">咸鱼暗语步骤（按商品固定配置，买家依次复制并打勾解锁）</span>
+            <button type="button" class="btn-ghost btn-sm" id="btnAddStep">+ 加一步</button>
+          </div>
+          <div id="secretStepsList"></div>
+          <div class="mono-dim" style="font-size:11.5px;margin-top:4px">还没想好暗语可以先留空，随时回来填完保存即生效。</div>
         </div>
         <div class="promo-box">
           <div class="promo-box__head">
@@ -1081,6 +1175,33 @@
 
     $("fSkuTitle").focus();
     $("btnCancelSku").addEventListener("click", closeDrawer);
+
+    const stepsBox = $("secretStepsList");
+    function addStepRow(label = "", phrase = "") {
+      const idx = stepsBox.children.length + 1;
+      const row = document.createElement("div");
+      row.className = "step-edit-row";
+      row.innerHTML = `
+        <span class="step-edit-row__idx">0${idx}</span>
+        <div class="step-edit-row__fields">
+          <input type="text" class="js-step-label" value="${esc(label)}" placeholder="步骤提示，例如：去咸鱼私信发送暗语 ${idx}">
+          <input type="text" class="js-step-phrase" value="${esc(phrase)}" placeholder="要买家复制的暗语原文，例如：你好，我想要一只小狗">
+        </div>
+        <button type="button" class="btn-danger btn-sm js-step-del">删</button>
+      `;
+      row.querySelector(".js-step-del").addEventListener("click", () => {
+        row.remove();
+        Array.from(stepsBox.children).forEach((el, i) => {
+          const idxEl = el.querySelector(".step-edit-row__idx");
+          if (idxEl) idxEl.textContent = String(i + 1).padStart(2, "0");
+        });
+      });
+      stepsBox.appendChild(row);
+    }
+    if (initSteps.length) {
+      initSteps.forEach((st) => addStepRow(st.label, st.phrase));
+    }
+    $("btnAddStep").addEventListener("click", () => addStepRow("", ""));
 
     function syncPromoSummary() {
       const sumEl = $("promoSummary");
@@ -1173,6 +1294,12 @@
             promoEndsAt = Math.floor(parsed / 1000);
           }
         }
+        const secretSteps = Array.from(stepsBox.querySelectorAll(".step-edit-row"))
+          .map((row, idx) => ({
+            label: row.querySelector(".js-step-label").value.trim() || `暗语 ${idx + 1}`,
+            phrase: row.querySelector(".js-step-phrase").value.trim(),
+          }))
+          .filter((s) => s.phrase);
         await api("/api/admin/skus", {
           method: "POST",
           body: {
@@ -1185,6 +1312,8 @@
             promo_price: promoPrice,
             promo_ends_at: promoEndsAt,
             badge: "",
+            xianyu_hint: $("fSkuXianyuHint").value.trim(),
+            secret_steps: secretSteps,
           },
         });
         toast(isEdit ? "商品已更新" : "商品已上架");
@@ -1858,167 +1987,20 @@
   }
 
   /* =========================================================================
-     04 设置（购卡链接管理 + 核验模式 + 回收商 API + 密码 + 危险区）
+     04 设置（咸鱼指引 + 交易铁律 + 密码 + 危险区）
      ========================================================================= */
   async function loadSettings() {
-    const [s, linkData] = await Promise.all([api("/api/admin/settings"), api("/api/admin/card-links")]);
-
-    $("cfgVerifyMode").value = s.verify_mode || "manual";
-    enhanceSelect($("cfgVerifyMode"), false);
-    $("cfgRequireFace").checked = Boolean(s.require_claimed_face);
-    $("cfgContact").value = s.pay_contact || "";
-    $("cfgRcBase").value = s.recycler_api_base || "";
-    $("cfgRcMch").value = s.recycler_mch_id || "";
-    $("cfgRcKey").value = "";
-    $("cfgRcKey").placeholder = s.recycler_api_key_set ? "已配置密钥（留空保持不变）" : "输入回收商 API 密钥";
-    $("cfgRcNotify").value = s.recycler_notify_url || "";
-    $("cfgRcType").value = s.recycler_card_type || "JDE";
+    const s = await api("/api/admin/settings");
+    $("cfgShopName").value = s.xianyu_shop_name || "";
+    $("cfgRuleBanner").value = s.xianyu_rule_banner || "";
+    $("cfgShopTip").value = s.xianyu_shop_tip || "";
+    $("cfgMsgNotFound").value = s.msg_not_found || "";
+    $("cfgMsgNeedConfirm").value = s.msg_need_confirm || "";
+    $("cfgMsgNeedReview").value = s.msg_need_review || "";
 
     $("pwForm").classList.toggle("is-hidden", Boolean(s.env_password));
     $("pwEnvNote").classList.toggle("is-hidden", !s.env_password);
-
-    state.cardLinks = linkData.items || [];
-    renderCardLinks();
   }
-
-  function renderCardLinks() {
-    const box = $("cardLinkList");
-    if (!state.cardLinks.length) {
-      box.innerHTML = '<div class="empty">还没有配置购卡链接，点右上角「+ 新增面额链接」添加。</div>';
-      return;
-    }
-
-    box.innerHTML = state.cardLinks
-      .map(
-        (lk) => `
-      <div class="link-row">
-        <div class="num" style="font-weight:700">${fmtMoney(lk.face_value)}</div>
-        <div>
-          <div style="font-weight:600">${esc(lk.title)}</div>
-          ${lk.note ? `<div class="mono-dim" style="font-size:11px">${esc(lk.note)}</div>` : ""}
-        </div>
-        <div class="link-row__url"><a href="${esc(lk.url)}" target="_blank" rel="noopener">${esc(lk.url)}</a></div>
-        <div>
-          <div class="switch ${lk.active ? "is-on" : ""}" data-lk-toggle="${lk.id}" data-active="${lk.active ? "1" : "0"}">
-            <span class="switch__track"><span class="switch__thumb"></span></span>
-            <span class="switch__txt">${lk.active ? "启用" : "停用"}</span>
-          </div>
-        </div>
-        <div style="display:flex;gap:6px;justify-content:flex-end">
-          <button type="button" class="btn-ghost btn-sm" data-lk-edit="${lk.id}">编辑</button>
-          <button type="button" class="btn-danger btn-sm" data-lk-del="${lk.id}">删除</button>
-        </div>
-      </div>
-    `
-      )
-      .join("");
-
-    box.querySelectorAll("[data-lk-toggle]").forEach((sw) => {
-      sw.addEventListener("click", async () => {
-        const id = parseInt(sw.dataset.lkToggle, 10);
-        const next = sw.dataset.active !== "1";
-        try {
-          await api(`/api/admin/card-links/${id}/active`, { method: "PATCH", body: { active: next } });
-          toast(next ? "链接已启用" : "链接已停用");
-          loadSettings();
-        } catch (err) {
-          toast(err.message, true);
-        }
-      });
-    });
-
-    box.querySelectorAll("[data-lk-edit]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const lk = state.cardLinks.find((x) => x.id === parseInt(btn.dataset.lkEdit, 10));
-        if (lk) openCardLinkDrawer(lk);
-      });
-    });
-
-    box.querySelectorAll("[data-lk-del]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const id = parseInt(btn.dataset.lkDel, 10);
-        const lk = state.cardLinks.find((x) => x.id === id);
-        const ok = await confirmModal({
-          eyebrow: "DELETE LINK",
-          title: `删除「${lk ? lk.title : id}」？`,
-          desc: "删除后前台充值页不再展示此面额入口。",
-          okText: "确认删除",
-          danger: true,
-        });
-        if (!ok) return;
-        try {
-          await api(`/api/admin/card-links/${id}`, { method: "DELETE" });
-          toast("已删除");
-          loadSettings();
-        } catch (err) {
-          toast(err.message, true);
-        }
-      });
-    });
-  }
-
-  function openCardLinkDrawer(lk) {
-    const isEdit = Boolean(lk);
-    openDrawer(
-      isEdit ? "EDIT BUY LINK" : "NEW BUY LINK",
-      isEdit ? `编辑 · ${lk.title}` : "新增官方购卡链接",
-      `
-      <form id="cardLinkForm" autocomplete="off">
-        <div class="field">
-          <label for="fLkTitle">显示名称</label>
-          <input id="fLkTitle" type="text" value="${esc(lk ? lk.title : "")}" placeholder="例如 京东E卡 200元 电子卡" required>
-        </div>
-        <div class="field">
-          <label for="fLkFace">面额（元）</label>
-          <input id="fLkFace" type="number" step="1" min="1" value="${lk ? lk.face_value : ""}" placeholder="例如 50 / 100 / 200 / 500" required>
-        </div>
-        <div class="field">
-          <label for="fLkUrl">官方购买链接（完整 URL）</label>
-          <input id="fLkUrl" type="url" value="${esc(lk ? lk.url : "")}" placeholder="https://item.m.jd.com/product/1107851.html" required>
-        </div>
-        <div class="field">
-          <label for="fLkNote">备注提示（选填）</label>
-          <input id="fLkNote" type="text" value="${esc(lk ? lk.note : "")}" placeholder="例如 京东自营官方电子卡">
-        </div>
-        <div class="field">
-          <label for="fLkSort">排序（数字越小越靠前）</label>
-          <input id="fLkSort" type="number" value="${lk ? lk.sort : 100}">
-        </div>
-        <div class="toolbar" style="margin-top:20px">
-          <button type="submit" class="btn-solid">保存链接</button>
-          <button type="button" class="btn-ghost" id="btnCancelLk">取消</button>
-        </div>
-      </form>
-      `
-    );
-
-    $("fLkTitle").focus();
-    $("btnCancelLk").addEventListener("click", closeDrawer);
-    $("cardLinkForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      try {
-        await api("/api/admin/card-links", {
-          method: "POST",
-          body: {
-            id: lk ? lk.id : null,
-            title: $("fLkTitle").value.trim(),
-            face_value: parseFloat($("fLkFace").value),
-            url: $("fLkUrl").value.trim(),
-            note: $("fLkNote").value.trim(),
-            sort: parseInt($("fLkSort").value || "100", 10),
-            active: lk ? lk.active : true,
-          },
-        });
-        toast(isEdit ? "链接已更新" : "链接已添加");
-        closeDrawer();
-        loadSettings();
-      } catch (err) {
-        toast(err.message, true);
-      }
-    });
-  }
-
-  $("btnNewCardLink").addEventListener("click", () => openCardLinkDrawer(null));
 
   $("settingsForm").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -2026,17 +2008,15 @@
       await api("/api/admin/settings", {
         method: "POST",
         body: {
-          verify_mode: $("cfgVerifyMode").value,
-          require_claimed_face: $("cfgRequireFace").checked,
-          pay_contact: $("cfgContact").value.trim(),
-          recycler_api_base: $("cfgRcBase").value.trim(),
-          recycler_mch_id: $("cfgRcMch").value.trim(),
-          recycler_api_key: $("cfgRcKey").value.trim(),
-          recycler_notify_url: $("cfgRcNotify").value.trim(),
-          recycler_card_type: $("cfgRcType").value.trim() || "JDE",
+          xianyu_shop_name: $("cfgShopName").value.trim(),
+          xianyu_rule_banner: $("cfgRuleBanner").value.trim(),
+          xianyu_shop_tip: $("cfgShopTip").value.trim(),
+          msg_not_found: $("cfgMsgNotFound").value.trim(),
+          msg_need_confirm: $("cfgMsgNeedConfirm").value.trim(),
+          msg_need_review: $("cfgMsgNeedReview").value.trim(),
         },
       });
-      toast("核验设置已保存并热生效");
+      toast("店铺设置已保存并立即生效");
       loadSettings();
     } catch (err) {
       toast(err.message, true);
@@ -2064,7 +2044,7 @@
     const ok = await confirmModal({
       eyebrow: "DANGER ZONE",
       title: "确认清空全部店铺数据？",
-      desc: "将删除所有商品、库存、订单、卡密与用户钱包（保留购卡链接与后台密码），不可恢复。",
+      desc: "将删除所有商品、库存、放行订单与成本记录（保留咸鱼指引配置与后台密码），不可恢复。",
       okText: "彻底清空",
       danger: true,
     });
