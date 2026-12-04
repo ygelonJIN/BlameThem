@@ -1093,16 +1093,29 @@
     }
   });
 
-  // 移动端触摸翻页
+  // 移动端触摸翻页（过滤横向滑动与多指触控，防止误翻页与双指缩放）
+  let touchStartX = 0;
   let touchStartY = 0;
-  window.addEventListener("touchstart", (e) => { touchStartY = e.touches[0]?.clientY || 0; }, { passive: true });
+  let isMultiTouch = false;
+  window.addEventListener("gesturestart", (e) => { e.preventDefault(); }, { passive: false });
+  window.addEventListener(
+    "touchstart",
+    (e) => {
+      isMultiTouch = e.touches.length > 1;
+      touchStartX = e.touches[0]?.clientX || 0;
+      touchStartY = e.touches[0]?.clientY || 0;
+    },
+    { passive: true }
+  );
   window.addEventListener(
     "touchend",
     (e) => {
-      if (isOverlayOpen()) return;
+      if (isMultiTouch || isOverlayOpen()) return;
+      const endX = e.changedTouches[0]?.clientX || 0;
       const endY = e.changedTouches[0]?.clientY || 0;
+      const diffX = touchStartX - endX;
       const diff = touchStartY - endY;
-      if (Math.abs(diff) < 48) return;
+      if (Math.abs(diff) < 48 || Math.abs(diff) < Math.abs(diffX) * 1.2) return;
 
       const curSlide = slides[state.current];
       const scroller = $(".slide__scroll", curSlide);
@@ -1565,11 +1578,10 @@
     if (!walletBtn || !walletBtnText) return;
     if (state.wallet && state.wallet.authenticated) {
       walletBtn.classList.add("is-authed");
-      walletBtnText.textContent = `${state.wallet.username} · ¥${formatMoney(state.wallet.balance)}`;
     } else {
       walletBtn.classList.remove("is-authed");
-      walletBtnText.textContent = "钱包 / 充值";
     }
+    walletBtnText.textContent = "钱包";
   }
 
   async function refreshWallet() {
