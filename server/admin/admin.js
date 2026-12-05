@@ -942,7 +942,7 @@
           <div class="num">${fmtMoney(o.amount)}</div>
           <div>
             <span class="tag ${esc(o.status)}">${esc(XY_STATUS_TEXT[o.status] || o.status)}</span>
-            ${o.claim_count > 0 ? `<div class="mono-dim" style="font-size:11px;margin-top:2px">查过 ${o.claim_count} 次</div>` : ""}
+            ${o.claim_count > 0 ? `<div class="mono-dim" style="margin-top:2px">查过 ${o.claim_count} 次</div>` : ""}
           </div>
           <div class="mono-dim">${esc(o.note || "—")}</div>
           <div class="xy-row__act">
@@ -1390,7 +1390,7 @@
             <button type="button" class="btn-ghost btn-sm" id="btnAddStep">+ 加一步</button>
           </div>
           <div id="secretStepsList"></div>
-          <div class="mono-dim" style="font-size:11.5px;margin-top:4px">还没想好暗语可以先留空，随时回来填完保存即生效。</div>
+          <div class="mono-dim" style="margin-top:4px">还没想好暗语可以先留空，随时回来填完保存即生效。</div>
         </div>
         <div class="promo-box">
           <div class="promo-box__head">
@@ -1736,7 +1736,7 @@
             <button type="button" class="compose-mode-btn ${!isBatch ? "is-active" : ""}" data-compose-mode="single">单条入库（按 Enter）</button>
             <button type="button" class="compose-mode-btn ${isBatch ? "is-active" : ""}" data-compose-mode="batch">批量导入（每行一条）</button>
           </div>
-          <span class="mono-dim" style="font-size:11.5px">原样加密保存，重复原文自动拦截</span>
+          <span class="mono-dim">原样加密保存，重复原文自动拦截</span>
         </div>
 
         <div id="composeSinglePanel" class="${isBatch ? "is-hidden" : ""}">
@@ -1751,7 +1751,7 @@
 
         <div id="composeBatchPanel" class="${isBatch ? "" : "is-hidden"}">
           <div class="batch-rule-bar">
-            <span class="mono-dim" style="font-size:11.5px">拆分方式：</span>
+            <span class="mono-dim">拆分方式：</span>
             <button type="button" class="batch-rule-btn is-active" data-split-rule="smart">智能归并（按邮箱/空行）</button>
             <button type="button" class="batch-rule-btn" data-split-rule="blank">按空行分块</button>
             <button type="button" class="batch-rule-btn" data-split-rule="line">每行一条</button>
@@ -2524,7 +2524,7 @@
     if (card) card.classList.add("is-expanded");
     if (inlineBox) {
       inlineBox.classList.remove("is-hidden");
-      inlineBox.innerHTML = `<div class="mono-dim" style="font-size:12px;padding:6px 0">正在解密原文…</div>`;
+      inlineBox.innerHTML = `<div class="mono-dim" style="padding:6px 0">正在解密原文…</div>`;
     }
     loadInlineRawStock(itemId);
   }
@@ -2589,7 +2589,7 @@
       }
     } catch (err) {
       if (state.expandedStockId === itemId) {
-        inlineBox.innerHTML = `<div class="mono-dim" style="color:var(--red);font-size:12px">加载失败：${esc(err.message)}</div>`;
+        inlineBox.innerHTML = `<div class="mono-dim" style="color:var(--red)">加载失败：${esc(err.message)}</div>`;
       }
     }
   }
@@ -2615,16 +2615,98 @@
     if (state.wbInited) return;
     state.wbInited = true;
 
-    enhanceSelect($("wbNewSiteType"), true);
-    enhanceSelect($("wbKeyType"), true);
-    enhanceSelect($("wbAccSource"), true);
+    $("btnWbManageSites").addEventListener("click", openWbSitesDrawer);
+    $("btnWbTogglePool").addEventListener("click", openWbPoolDrawer);
+    $("btnWbToggleKeyIntake").addEventListener("click", openWbKeyIntakeDrawer);
+    $("btnWbToggleAccIntake").addEventListener("click", openWbAccIntakeDrawer);
 
-    $("btnWbManageSites").addEventListener("click", () => {
-      $("wbSiteMgrBox").classList.toggle("is-hidden");
+    $("wbSearchInput").addEventListener("input", () => {
+      state.wbSearch = $("wbSearchInput").value.trim();
+      renderWbItems();
     });
-    $("btnWbTogglePool").addEventListener("click", () => {
-      $("wbPoolViewBox").classList.toggle("is-hidden");
+    $("wbChkAll").addEventListener("change", (e) => {
+      const checked = e.target.checked;
+      $("wbItemList").querySelectorAll(".wb-chk-item:not(:disabled)").forEach((c) => {
+        c.checked = checked;
+        const id = parseInt(c.value, 10);
+        if (checked) state.wbSelectedIds.add(id);
+        else state.wbSelectedIds.delete(id);
+      });
+      updateWbBatchBtn();
     });
+    $("btnWbBatchPush").addEventListener("click", () => {
+      const ids = Array.from(state.wbSelectedIds);
+      if (ids.length) openWbStockPushDrawer(ids);
+    });
+  }
+
+  async function loadWorkbench() {
+    initWorkbenchBindings();
+    const [wbData, skuData] = await Promise.all([
+      api("/api/admin/workbench"),
+      state.skus.length ? Promise.resolve(null) : api("/api/admin/skus"),
+    ]);
+    state.wbSites = wbData.sites || [];
+    state.wbKeys = wbData.keys || [];
+    state.wbItems = wbData.items || [];
+    if (skuData && skuData.items) state.skus = skuData.items;
+    state.wbSelectedIds.clear();
+    if (state.wbExpandedId != null && !state.wbItems.some((x) => x.id === state.wbExpandedId)) {
+      state.wbExpandedId = null;
+    }
+    renderWbTop();
+    renderWbViewTabs();
+    renderWbItems();
+  }
+
+  function renderWbTop() {
+    const vAvail = state.wbKeys.filter((k) => k.type === "verify" && k.assigned_item_id == null).length;
+    const pAvail = state.wbKeys.filter((k) => k.type === "pro" && k.assigned_item_id == null).length;
+    const cntEl = $("wbPoolBtnCount");
+    if (cntEl) cntEl.textContent = `(反重力 ${vAvail} / Pro ${pAvail})`;
+  }
+
+  function openWbSitesDrawer() {
+    openDrawer(
+      "",
+      "常用网址与渠道",
+      `
+      <div style="margin-bottom:10px" class="mono-dim">已保存渠道（共 ${state.wbSites.length} 个，点即可复制）</div>
+      <div id="wbSiteMgrList"></div>
+
+      <div class="wb-drawer-sep">
+        <div class="mono-dim" style="margin-bottom:10px">添加新渠道</div>
+        <div class="wb-drawer-row">
+          <div class="field">
+            <label for="wbNewSiteType">类型</label>
+            <select id="wbNewSiteType">
+              <option value="verify">反重力</option>
+              <option value="pro">Pro</option>
+              <option value="account">买号</option>
+              <option value="tool">工具</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="wbNewSiteName">渠道名称</label>
+            <input id="wbNewSiteName" type="text" placeholder="例如：A站">
+          </div>
+        </div>
+        <div class="field">
+          <label for="wbNewSiteVerifyUrl">核验 / 使用网址（输卡密查单用）</label>
+          <input id="wbNewSiteVerifyUrl" type="text" placeholder="https://...">
+        </div>
+        <div class="field">
+          <label for="wbNewSiteBuyUrl">购买卡密网址（发卡网买卡用）</label>
+          <input id="wbNewSiteBuyUrl" type="text" placeholder="https://...">
+        </div>
+        <div class="toolbar">
+          <button type="button" class="btn-solid" id="btnWbAddSite">添加渠道</button>
+        </div>
+      </div>
+      `,
+      true
+    );
+    enhanceSelect($("wbNewSiteType"), false);
 
     $("btnWbAddSite").addEventListener("click", async () => {
       const type = $("wbNewSiteType").value;
@@ -2638,106 +2720,397 @@
           method: "POST",
           body: { type, name, verify_url, buy_url },
         });
-        $("wbNewSiteName").value = "";
-        $("wbNewSiteVerifyUrl").value = "";
-        $("wbNewSiteBuyUrl").value = "";
         toast("渠道已添加");
         await loadWorkbench();
+        openWbSitesDrawer();
       } catch (err) {
         toast(err.message, true);
       }
     });
 
-    // 录入卡密面板
-    const keyPanel = $("wbKeyIntakePanel");
-    const accPanel = $("wbAccIntakePanel");
+    const mgrBox = $("wbSiteMgrList");
+    mgrBox.innerHTML = state.wbSites.length
+      ? state.wbSites
+          .map((s) => {
+            const m = WB_SITE_TYPE[s.type] || { label: "渠道", cls: "" };
+            const hasBoth = Boolean(s.buy_url && s.verify_url);
+            return `
+          <div class="wb-pool-row" data-wb-site-row="${s.id}">
+            <div class="wb-pool-row__left">
+              <span class="tag ${m.cls}">${m.label}</span>
+              <strong>${esc(s.name)}</strong>
+              ${s.verify_url ? `<div class="mono-dim" style="width:100%;word-break:break-all">核验：${esc(s.verify_url)}</div>` : ""}
+              ${s.buy_url ? `<div class="mono-dim" style="width:100%;word-break:break-all">买卡：${esc(s.buy_url)}</div>` : ""}
+            </div>
+            <div class="toolbar" style="gap:6px">
+              ${s.buy_url ? `<button type="button" class="btn-ghost btn-sm" data-wb-copy-url="${esc(s.buy_url)}">${hasBoth ? "复制买卡" : "复制网址"}</button>` : ""}
+              ${s.verify_url ? `<button type="button" class="btn-ghost btn-sm" data-wb-copy-url="${esc(s.verify_url)}">${hasBoth ? "复制核验" : "复制网址"}</button>` : ""}
+              <button type="button" class="btn-ghost btn-sm" data-wb-edit-site="${s.id}">编辑</button>
+              <button type="button" class="btn-danger btn-sm" data-wb-del-site="${s.id}">删除</button>
+            </div>
+          </div>
+        `;
+          })
+          .join("")
+      : '<div class="empty">还没有保存任何渠道，在下方添加</div>';
+
+    mgrBox.querySelectorAll("[data-wb-copy-url]").forEach((b) => {
+      b.addEventListener("click", () => copyText(b.dataset.wbCopyUrl));
+    });
+
+    mgrBox.querySelectorAll("[data-wb-edit-site]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const sid = parseInt(b.dataset.wbEditSite, 10);
+        const s = wbGetSite(sid);
+        const row = mgrBox.querySelector(`[data-wb-site-row="${sid}"]`);
+        if (!s || !row) return;
+        row.innerHTML = `
+          <div style="width:100%">
+            <div class="wb-drawer-row">
+              <div class="field">
+                <label>类型</label>
+                <select class="js-edit-stype">
+                  <option value="verify" ${s.type === "verify" ? "selected" : ""}>反重力</option>
+                  <option value="pro" ${s.type === "pro" ? "selected" : ""}>Pro</option>
+                  <option value="account" ${s.type === "account" ? "selected" : ""}>买号</option>
+                  <option value="tool" ${s.type === "tool" ? "selected" : ""}>工具</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>渠道名</label>
+                <input type="text" class="js-edit-sname" value="${esc(s.name)}">
+              </div>
+            </div>
+            <div class="field">
+              <label>核验 / 使用网址</label>
+              <input type="text" class="js-edit-vurl" value="${esc(s.verify_url)}">
+            </div>
+            <div class="field">
+              <label>购买卡密网址</label>
+              <input type="text" class="js-edit-burl" value="${esc(s.buy_url)}">
+            </div>
+            <div class="toolbar" style="gap:8px">
+              <button type="button" class="btn-solid btn-sm js-save-site">保存</button>
+              <button type="button" class="btn-ghost btn-sm js-cancel-site">取消</button>
+            </div>
+          </div>
+        `;
+        enhanceSelect(row.querySelector(".js-edit-stype"), false);
+        row.querySelector(".js-cancel-site").addEventListener("click", openWbSitesDrawer);
+        row.querySelector(".js-save-site").addEventListener("click", async () => {
+          try {
+            await api(`/api/admin/workbench/sites/${sid}`, {
+              method: "PUT",
+              body: {
+                type: row.querySelector(".js-edit-stype").value,
+                name: row.querySelector(".js-edit-sname").value.trim(),
+                verify_url: row.querySelector(".js-edit-vurl").value.trim(),
+                buy_url: row.querySelector(".js-edit-burl").value.trim(),
+              },
+            });
+            toast("渠道已更新");
+            await loadWorkbench();
+            openWbSitesDrawer();
+          } catch (err) {
+            toast(err.message, true);
+          }
+        });
+      });
+    });
+
+    mgrBox.querySelectorAll("[data-wb-del-site]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        try {
+          await api(`/api/admin/workbench/sites/${b.dataset.wbDelSite}`, { method: "DELETE" });
+          toast("渠道已删除");
+          await loadWorkbench();
+          openWbSitesDrawer();
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+    });
+  }
+
+  function openWbPoolDrawer() {
+    const vAvail = state.wbKeys.filter((k) => k.type === "verify" && k.assigned_item_id == null).length;
+    const vBusy = state.wbKeys.filter((k) => k.type === "verify" && k.assigned_item_id != null).length;
+    const pAvail = state.wbKeys.filter((k) => k.type === "pro" && k.assigned_item_id == null).length;
+    const pBusy = state.wbKeys.filter((k) => k.type === "pro" && k.assigned_item_id != null).length;
+
+    openDrawer(
+      "",
+      "卡密池",
+      `
+      <div class="wb-row-between" style="margin-bottom:16px">
+        <div class="wb-pool-stats">
+          <span class="wb-pool-stat"><span>反重力</span><strong>可用 ${vAvail}</strong><span class="mono-dim">使用中 ${vBusy}</span></span>
+          <span class="wb-pool-stat"><span>Pro</span><strong>可用 ${pAvail}</strong><span class="mono-dim">使用中 ${pBusy}</span></span>
+        </div>
+        <button type="button" class="btn-solid btn-sm" id="btnPoolToKeyIntake">+ 录入卡密</button>
+      </div>
+      <div id="wbPoolDrawerList"></div>
+      `,
+      true
+    );
+
+    $("btnPoolToKeyIntake").addEventListener("click", openWbKeyIntakeDrawer);
+    const poolBox = $("wbPoolDrawerList");
+    poolBox.innerHTML = state.wbKeys.length
+      ? state.wbKeys
+          .map((k) => {
+            const m = WB_SITE_TYPE[k.type] || { label: k.type, cls: "" };
+            const site = k.site_id ? wbGetSite(k.site_id) : null;
+            const acc = k.assigned_item_id != null ? state.wbItems.find((x) => x.id === k.assigned_item_id) : null;
+            return `
+          <div class="wb-pool-row">
+            <div class="wb-pool-row__left">
+              <span class="tag ${m.cls}">${m.label}</span>
+              ${site ? `<span class="tag">${esc(site.name)}</span>` : ""}
+              <span class="wb-code-key">${esc(k.code)}</span>
+              ${acc ? `<span class="tag is-red">使用中 ${esc(acc.preview)}</span>` : '<span class="tag is-paper">可用</span>'}
+            </div>
+            <div class="toolbar" style="gap:6px">
+              ${site && site.verify_url ? `<button type="button" class="btn-ghost btn-sm" data-wb-copy-url="${esc(site.verify_url)}">复制核验网址</button>` : ""}
+              <button type="button" class="btn-ghost btn-sm" data-wb-copy-code="${esc(k.code)}">复制卡密</button>
+              ${!acc ? `<button type="button" class="btn-danger btn-sm" data-wb-del-key="${k.id}">删除</button>` : ""}
+            </div>
+          </div>
+        `;
+          })
+          .join("")
+      : '<div class="empty">卡密池为空，点右上角「+ 录入卡密」添加</div>';
+
+    poolBox.querySelectorAll("[data-wb-copy-url]").forEach((b) => {
+      b.addEventListener("click", () => copyText(b.dataset.wbCopyUrl));
+    });
+    poolBox.querySelectorAll("[data-wb-copy-code]").forEach((b) => {
+      b.addEventListener("click", () => copyText(b.dataset.wbCopyCode));
+    });
+    poolBox.querySelectorAll("[data-wb-del-key]").forEach((b) => {
+      b.addEventListener("click", async () => {
+        try {
+          await api(`/api/admin/workbench/keys/${b.dataset.wbDelKey}`, { method: "DELETE" });
+          toast("卡密已删除");
+          await loadWorkbench();
+          openWbPoolDrawer();
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+    });
+  }
+
+  function openWbKeyIntakeDrawer() {
+    let syncOn = false;
+    openDrawer(
+      "",
+      "录入卡密到卡密池",
+      `
+      <div class="wb-drawer-row">
+        <div class="field">
+          <label for="wbKeyType">卡密类型</label>
+          <select id="wbKeyType">
+            <option value="verify">反重力</option>
+            <option value="pro">Pro</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="wbKeySite">对应渠道</label>
+          <div class="wb-site-pick-row">
+            <select id="wbKeySite"></select>
+            <button type="button" class="btn-ghost btn-sm is-hidden" id="btnWbCopySelectedBuyUrl">复制买卡</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="wbKeyTotalCost">实付总金额（元，选填）</label>
+        <input id="wbKeyTotalCost" type="number" step="0.01" min="0" placeholder="例如 22.50">
+      </div>
+
+      <button type="button" class="wb-sync-row" id="btnWbKeySyncToggle" style="width:100%">
+        <span class="wb-sync-row__text">同步记入概览成本</span>
+        <span class="wb-sync-row__pill" id="wbKeySyncPill">已关闭</span>
+      </button>
+
+      <div class="field">
+        <label for="wbKeyBatchText">卡密列表（每行一张）</label>
+        <textarea id="wbKeyBatchText" class="wb-textarea" rows="6" spellcheck="false" placeholder="每行粘贴一张卡密"></textarea>
+      </div>
+
+      <div class="wb-row-between" style="margin-top:14px">
+        <span class="mono-dim" id="wbKeyCostHint">待录入 0 张卡密</span>
+        <div class="toolbar" style="gap:8px">
+          <button type="button" class="btn-ghost btn-sm" id="btnWbKeyClear">清空</button>
+          <button type="button" class="btn-solid" id="btnWbKeySubmit" disabled>录入卡密池 (0 张) →</button>
+        </div>
+      </div>
+      `,
+      true
+    );
+
+    enhanceSelect($("wbKeyType"), false);
     const keyTa = $("wbKeyBatchText");
     const keyCost = $("wbKeyTotalCost");
-    const btnKeySub = $("btnWbKeySubmit");
+    const btnSub = $("btnWbKeySubmit");
 
-    function updateWbKeyHint() {
-      const codes = Array.from(new Set(keyTa.value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)));
-      const total = parseFloat(keyCost.value);
-      const unit = total > 0 && codes.length > 0 ? ` / 实付 ${fmtMoney(total)}（折合 ${fmtMoney(total / codes.length)}/张）` : "";
-      $("wbKeyCostHint").textContent = `待录入 ${codes.length} 张卡密${unit}`;
-      btnKeySub.disabled = codes.length === 0;
-      btnKeySub.textContent = `录入卡密池 (${codes.length} 张) →`;
-    }
-
-    $("btnWbToggleKeyIntake").addEventListener("click", () => {
-      accPanel.classList.add("is-hidden");
-      keyPanel.classList.toggle("is-hidden");
-      if (!keyPanel.classList.contains("is-hidden")) keyTa.focus();
-    });
-    $("btnWbCloseKeyIntake").addEventListener("click", () => keyPanel.classList.add("is-hidden"));
-    $("wbKeyType").addEventListener("change", syncWbKeySiteSelect);
-    $("wbKeySite").addEventListener("change", syncWbBuyUrlBtn);
-    $("btnWbCopySelectedBuyUrl").addEventListener("click", () => {
-      const sid = parseInt($("wbKeySite").value, 10);
+    function syncBuyBtn() {
+      const sid = parseInt($("wbKeySite").value || "0", 10);
       const site = wbGetSite(sid);
+      $("btnWbCopySelectedBuyUrl").classList.toggle("is-hidden", !(site && site.buy_url));
+    }
+    function syncSites() {
+      const ktype = $("wbKeyType").value;
+      const matched = state.wbSites.filter((s) => s.type === ktype);
+      const list = matched.length ? matched : state.wbSites;
+      const sel = $("wbKeySite");
+      sel.innerHTML = list.length
+        ? list.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("")
+        : '<option value="0">不绑定渠道</option>';
+      enhanceSelect(sel, false);
+      syncBuyBtn();
+    }
+    syncSites();
+
+    $("wbKeyType").addEventListener("change", syncSites);
+    $("wbKeySite").addEventListener("change", syncBuyBtn);
+    $("btnWbCopySelectedBuyUrl").addEventListener("click", () => {
+      const site = wbGetSite(parseInt($("wbKeySite").value, 10));
       if (site && site.buy_url) copyText(site.buy_url);
     });
-    keyTa.addEventListener("input", updateWbKeyHint);
-    keyCost.addEventListener("input", updateWbKeyHint);
+
+    $("btnWbKeySyncToggle").addEventListener("click", () => {
+      syncOn = !syncOn;
+      $("btnWbKeySyncToggle").classList.toggle("is-on", syncOn);
+      $("wbKeySyncPill").textContent = syncOn ? "已开启" : "已关闭";
+    });
+
+    function updateHint() {
+      const codes = Array.from(new Set(keyTa.value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)));
+      const total = parseFloat(keyCost.value);
+      const unit = total > 0 && codes.length > 0 ? ` / 折合 ${fmtMoney(total / codes.length)}/张` : "";
+      $("wbKeyCostHint").textContent = `待录入 ${codes.length} 张${unit}`;
+      btnSub.disabled = codes.length === 0;
+      btnSub.textContent = `录入卡密池 (${codes.length} 张) →`;
+    }
+    keyTa.addEventListener("input", updateHint);
+    keyCost.addEventListener("input", updateHint);
     $("btnWbKeyClear").addEventListener("click", () => {
       keyTa.value = "";
       keyCost.value = "";
-      updateWbKeyHint();
+      updateHint();
     });
-    btnKeySub.addEventListener("click", async () => {
+    btnSub.addEventListener("click", async () => {
       const codes = Array.from(new Set(keyTa.value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)));
       if (!codes.length) return;
-      const type = $("wbKeyType").value;
-      const siteVal = parseInt($("wbKeySite").value, 10);
       const total = parseFloat(keyCost.value);
-      const syncCost = $("wbKeySyncCost").checked;
+      const siteVal = parseInt($("wbKeySite").value, 10);
       try {
         const res = await api("/api/admin/workbench/keys/batch", {
           method: "POST",
           body: {
-            type,
+            type: $("wbKeyType").value,
             site_id: Number.isFinite(siteVal) && siteVal > 0 ? siteVal : null,
             codes,
             total_cost: Number.isFinite(total) && total > 0 ? total : null,
-            sync_cost: syncCost,
+            sync_cost: syncOn,
           },
         });
         const skipTxt = res.skipped > 0 ? `，跳过重复 ${res.skipped} 张` : "";
         const costTxt = res.cost_id ? "（已同步概览成本）" : "";
         toast(`已录入 ${res.inserted} 张卡密${skipTxt}${costTxt}`);
-        keyTa.value = "";
-        keyCost.value = "";
-        updateWbKeyHint();
-        keyPanel.classList.add("is-hidden");
+        closeDrawer();
         await loadWorkbench();
       } catch (err) {
         toast(err.message, true);
       }
     });
+    keyTa.focus();
+  }
 
-    // 录入账号面板（复用智能归并拆分）
+  function openWbAccIntakeDrawer() {
+    let syncOn = false;
+    state.wbAccRule = "smart";
+    state.wbAccDraft = [];
+
+    openDrawer(
+      "",
+      "录入账号到工作台",
+      `
+      <div class="wb-drawer-row">
+        <div class="field">
+          <label for="wbAccSource">来源</label>
+          <select id="wbAccSource">
+            <option value="进货">进货</option>
+            <option value="自产">自产</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="wbAccName">品名 / 备注</label>
+          <input id="wbAccName" type="text" placeholder="例如：随机老号">
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="wbAccTotalCost">实付总金额（元，选填）</label>
+        <input id="wbAccTotalCost" type="number" step="0.01" min="0" placeholder="例如 18.54">
+      </div>
+
+      <button type="button" class="wb-sync-row" id="btnWbAccSyncToggle" style="width:100%">
+        <span class="wb-sync-row__text">同步记入概览成本</span>
+        <span class="wb-sync-row__pill" id="wbAccSyncPill">已关闭</span>
+      </button>
+
+      <div class="batch-rule-bar">
+        <span class="mono-dim">拆分方式：</span>
+        <button type="button" class="batch-rule-btn is-active" data-wb-rule="smart">智能归并</button>
+        <button type="button" class="batch-rule-btn" data-wb-rule="blank">按空行分块</button>
+        <button type="button" class="batch-rule-btn" data-wb-rule="line">每行一条</button>
+      </div>
+      <textarea id="wbAccText" class="wb-textarea" rows="5" spellcheck="false" placeholder="粘贴账号原文，下方实时预览拆分"></textarea>
+      <div id="wbAccPreview" class="batch-preview is-hidden"></div>
+
+      <div class="wb-row-between" style="margin-top:14px">
+        <span class="mono-dim" id="wbAccCostHint">待录入 0 个账号</span>
+        <div class="toolbar" style="gap:8px">
+          <button type="button" class="btn-ghost btn-sm" id="btnWbAccClear">清空</button>
+          <button type="button" class="btn-solid" id="btnWbAccSubmit" disabled>录入到工作台 (0 个) →</button>
+        </div>
+      </div>
+      `,
+      true
+    );
+
+    enhanceSelect($("wbAccSource"), false);
     const accTa = $("wbAccText");
     const accCost = $("wbAccTotalCost");
     const accPreview = $("wbAccPreview");
-    const btnAccSub = $("btnWbAccSubmit");
+    const btnSub = $("btnWbAccSubmit");
 
-    function renderWbAccPreview() {
+    $("btnWbAccSyncToggle").addEventListener("click", () => {
+      syncOn = !syncOn;
+      $("btnWbAccSyncToggle").classList.toggle("is-on", syncOn);
+      $("wbAccSyncPill").textContent = syncOn ? "已开启" : "已关闭";
+    });
+
+    function renderPreview() {
       const list = state.wbAccDraft;
       const total = parseFloat(accCost.value);
-      const unit = total > 0 && list.length > 0 ? ` / 实付 ${fmtMoney(total)}（折合 ${fmtMoney(total / list.length)}/个）` : "";
-      $("wbAccCostHint").textContent = `待录入 ${list.length} 个账号${unit}`;
+      const unit = total > 0 && list.length > 0 ? ` / 折合 ${fmtMoney(total / list.length)}/个` : "";
+      $("wbAccCostHint").textContent = `待录入 ${list.length} 个${unit}`;
       if (!list.length) {
         accPreview.classList.add("is-hidden");
         accPreview.innerHTML = "";
-        btnAccSub.disabled = true;
-        btnAccSub.textContent = "录入到工作台 (0 个) →";
+        btnSub.disabled = true;
+        btnSub.textContent = "录入到工作台 (0 个) →";
         return;
       }
       accPreview.classList.remove("is-hidden");
       accPreview.innerHTML = `
         <div class="batch-preview__head">
           <span>拆分预览：共 <strong>${list.length}</strong> 个账号</span>
-          <span class="mono-dim">支持点「↑ 并入上一条」微调</span>
+          <span class="mono-dim">可点「↑ 并入上一条」微调</span>
         </div>
         <div class="batch-preview__list">
           ${list
@@ -2766,25 +3139,19 @@
           const i = parseInt(b.dataset.wbMerge, 10);
           state.wbAccDraft[i - 1] += "\n" + state.wbAccDraft[i];
           state.wbAccDraft.splice(i, 1);
-          renderWbAccPreview();
+          renderPreview();
         });
       });
       accPreview.querySelectorAll("[data-wb-rem]").forEach((b) => {
         b.addEventListener("click", () => {
           state.wbAccDraft.splice(parseInt(b.dataset.wbRem, 10), 1);
-          renderWbAccPreview();
+          renderPreview();
         });
       });
-      btnAccSub.disabled = false;
-      btnAccSub.textContent = `录入到工作台 (${list.length} 个) →`;
+      btnSub.disabled = false;
+      btnSub.textContent = `录入到工作台 (${list.length} 个) →`;
     }
 
-    $("btnWbToggleAccIntake").addEventListener("click", () => {
-      keyPanel.classList.add("is-hidden");
-      accPanel.classList.toggle("is-hidden");
-      if (!accPanel.classList.contains("is-hidden")) accTa.focus();
-    });
-    $("btnWbCloseAccIntake").addEventListener("click", () => accPanel.classList.add("is-hidden"));
     document.querySelectorAll("[data-wb-rule]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.wbAccRule = btn.dataset.wbRule;
@@ -2792,21 +3159,21 @@
           b.classList.toggle("is-active", b.dataset.wbRule === state.wbAccRule);
         });
         state.wbAccDraft = splitBatchText(accTa.value, state.wbAccRule);
-        renderWbAccPreview();
+        renderPreview();
       });
     });
     accTa.addEventListener("input", () => {
       state.wbAccDraft = splitBatchText(accTa.value, state.wbAccRule);
-      renderWbAccPreview();
+      renderPreview();
     });
-    accCost.addEventListener("input", renderWbAccPreview);
+    accCost.addEventListener("input", renderPreview);
     $("btnWbAccClear").addEventListener("click", () => {
       accTa.value = "";
       accCost.value = "";
       state.wbAccDraft = [];
-      renderWbAccPreview();
+      renderPreview();
     });
-    btnAccSub.addEventListener("click", async () => {
+    btnSub.addEventListener("click", async () => {
       if (!state.wbAccDraft.length) return;
       const total = parseFloat(accCost.value);
       try {
@@ -2817,244 +3184,19 @@
             source: $("wbAccSource").value,
             source_note: $("wbAccName").value.trim(),
             total_cost: Number.isFinite(total) && total > 0 ? total : null,
-            sync_cost: $("wbAccSyncCost").checked,
+            sync_cost: syncOn,
           },
         });
         const skipTxt = res.skipped > 0 ? `，跳过重复 ${res.skipped} 个` : "";
         const costTxt = res.cost_id ? "（已同步概览成本）" : "";
         toast(`已录入 ${res.inserted} 个账号${skipTxt}${costTxt}`);
-        accTa.value = "";
-        accCost.value = "";
-        state.wbAccDraft = [];
-        renderWbAccPreview();
-        accPanel.classList.add("is-hidden");
+        closeDrawer();
         await loadWorkbench();
       } catch (err) {
         toast(err.message, true);
       }
     });
-
-    // 列表工具
-    $("wbSearchInput").addEventListener("input", () => {
-      state.wbSearch = $("wbSearchInput").value.trim();
-      renderWbItems();
-    });
-    $("wbChkAll").addEventListener("change", (e) => {
-      const checked = e.target.checked;
-      $("wbItemList").querySelectorAll(".wb-chk-item:not(:disabled)").forEach((c) => {
-        c.checked = checked;
-        const id = parseInt(c.value, 10);
-        if (checked) state.wbSelectedIds.add(id);
-        else state.wbSelectedIds.delete(id);
-      });
-      updateWbBatchBtn();
-    });
-    $("btnWbBatchPush").addEventListener("click", () => {
-      const ids = Array.from(state.wbSelectedIds);
-      if (ids.length) openWbStockPushDrawer(ids);
-    });
-  }
-
-  function syncWbBuyUrlBtn() {
-    const sid = parseInt($("wbKeySite")?.value || "0", 10);
-    const site = wbGetSite(sid);
-    const btn = $("btnWbCopySelectedBuyUrl");
-    if (btn) btn.classList.toggle("is-hidden", !(site && site.buy_url));
-  }
-
-  function syncWbKeySiteSelect() {
-    const sel = $("wbKeySite");
-    if (!sel) return;
-    const ktype = $("wbKeyType").value;
-    const matched = state.wbSites.filter((s) => s.type === ktype);
-    const list = matched.length ? matched : state.wbSites;
-    sel.innerHTML = list.length
-      ? list.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join("")
-      : '<option value="0">不绑定渠道</option>';
-    enhanceSelect(sel, true);
-    syncWbBuyUrlBtn();
-  }
-
-  async function loadWorkbench() {
-    initWorkbenchBindings();
-    const [wbData, skuData] = await Promise.all([
-      api("/api/admin/workbench"),
-      state.skus.length ? Promise.resolve(null) : api("/api/admin/skus"),
-    ]);
-    state.wbSites = wbData.sites || [];
-    state.wbKeys = wbData.keys || [];
-    state.wbItems = wbData.items || [];
-    if (skuData && skuData.items) state.skus = skuData.items;
-    state.wbSelectedIds.clear();
-    if (state.wbExpandedId != null && !state.wbItems.some((x) => x.id === state.wbExpandedId)) {
-      state.wbExpandedId = null;
-    }
-    renderWbTop();
-    renderWbViewTabs();
-    renderWbItems();
-  }
-
-  function renderWbTop() {
-    const chipBox = $("wbUrlChipList");
-    chipBox.innerHTML = state.wbSites.length
-      ? state.wbSites
-          .map((s) => {
-            const m = WB_SITE_TYPE[s.type] || { label: "渠道", cls: "" };
-            const hasBoth = Boolean(s.buy_url && s.verify_url);
-            return `
-          <div class="wb-site-chip">
-            <span class="tag ${m.cls}">${m.label}</span>
-            <span class="wb-site-chip__name">${esc(s.name)}</span>
-            ${s.buy_url ? `<button type="button" class="btn-ghost btn-xs" data-wb-copy-url="${esc(s.buy_url)}">${hasBoth ? "复制买卡" : "复制网址"}</button>` : ""}
-            ${s.verify_url ? `<button type="button" class="btn-ghost btn-xs" data-wb-copy-url="${esc(s.verify_url)}">${hasBoth ? "复制核验" : "复制网址"}</button>` : ""}
-          </div>
-        `;
-          })
-          .join("")
-      : '<span class="mono-dim">暂无渠道网址，点右侧「管理网站」添加（可同时填核验网址与购买网址）</span>';
-
-    chipBox.querySelectorAll("[data-wb-copy-url]").forEach((b) => {
-      b.addEventListener("click", () => copyText(b.dataset.wbCopyUrl));
-    });
-
-    // 渠道管理列表（支持编辑双网址与删除）
-    const mgrBox = $("wbSiteMgrList");
-    mgrBox.innerHTML = state.wbSites.length
-      ? state.wbSites
-          .map((s) => {
-            const m = WB_SITE_TYPE[s.type] || { label: "渠道", cls: "" };
-            return `
-          <div class="wb-pool-row" data-wb-site-row="${s.id}">
-            <div class="wb-pool-row__left">
-              <span class="tag ${m.cls}">${m.label}</span>
-              <strong>${esc(s.name)}</strong>
-              ${s.verify_url ? `<span class="mono-dim">核验：${esc(s.verify_url)}</span>` : ""}
-              ${s.buy_url ? `<span class="mono-dim">买卡：${esc(s.buy_url)}</span>` : ""}
-            </div>
-            <div class="toolbar" style="gap:6px">
-              <button type="button" class="btn-ghost btn-xs" data-wb-edit-site="${s.id}">编辑</button>
-              <button type="button" class="btn-danger btn-xs" data-wb-del-site="${s.id}">删除</button>
-            </div>
-          </div>
-        `;
-          })
-          .join("")
-      : "";
-
-    mgrBox.querySelectorAll("[data-wb-edit-site]").forEach((b) => {
-      b.addEventListener("click", () => {
-        const sid = parseInt(b.dataset.wbEditSite, 10);
-        const s = wbGetSite(sid);
-        const row = mgrBox.querySelector(`[data-wb-site-row="${sid}"]`);
-        if (!s || !row) return;
-        row.innerHTML = `
-          <div class="wb-site-edit-inline">
-            <select class="js-edit-stype">
-              <option value="verify" ${s.type === "verify" ? "selected" : ""}>反重力</option>
-              <option value="pro" ${s.type === "pro" ? "selected" : ""}>Pro</option>
-              <option value="account" ${s.type === "account" ? "selected" : ""}>买号</option>
-              <option value="tool" ${s.type === "tool" ? "selected" : ""}>工具</option>
-            </select>
-            <input type="text" class="js-edit-sname" value="${esc(s.name)}" placeholder="渠道名">
-            <input type="text" class="js-edit-vurl" value="${esc(s.verify_url)}" placeholder="核验/使用网址">
-            <input type="text" class="js-edit-burl" value="${esc(s.buy_url)}" placeholder="购买卡密网址">
-            <div class="toolbar" style="gap:6px">
-              <button type="button" class="btn-solid btn-xs js-save-site">保存</button>
-              <button type="button" class="btn-ghost btn-xs js-cancel-site">取消</button>
-            </div>
-          </div>
-        `;
-        enhanceSelect(row.querySelector(".js-edit-stype"), true);
-        row.querySelector(".js-cancel-site").addEventListener("click", () => renderWbTop());
-        row.querySelector(".js-save-site").addEventListener("click", async () => {
-          try {
-            await api(`/api/admin/workbench/sites/${sid}`, {
-              method: "PUT",
-              body: {
-                type: row.querySelector(".js-edit-stype").value,
-                name: row.querySelector(".js-edit-sname").value.trim(),
-                verify_url: row.querySelector(".js-edit-vurl").value.trim(),
-                buy_url: row.querySelector(".js-edit-burl").value.trim(),
-              },
-            });
-            toast("渠道已更新");
-            await loadWorkbench();
-          } catch (err) {
-            toast(err.message, true);
-          }
-        });
-      });
-    });
-
-    mgrBox.querySelectorAll("[data-wb-del-site]").forEach((b) => {
-      b.addEventListener("click", async () => {
-        const sid = parseInt(b.dataset.wbDelSite, 10);
-        try {
-          await api(`/api/admin/workbench/sites/${sid}`, { method: "DELETE" });
-          toast("渠道已删除");
-          await loadWorkbench();
-        } catch (err) {
-          toast(err.message, true);
-        }
-      });
-    });
-
-    // 卡密池统计
-    const vAvail = state.wbKeys.filter((k) => k.type === "verify" && k.assigned_item_id == null).length;
-    const vBusy = state.wbKeys.filter((k) => k.type === "verify" && k.assigned_item_id != null).length;
-    const pAvail = state.wbKeys.filter((k) => k.type === "pro" && k.assigned_item_id == null).length;
-    const pBusy = state.wbKeys.filter((k) => k.type === "pro" && k.assigned_item_id != null).length;
-    $("wbPoolStats").innerHTML = `
-      <span class="wb-pool-stat"><span>反重力卡密</span><strong>可用 ${vAvail}</strong><span class="mono-dim">使用中 ${vBusy}</span></span>
-      <span class="wb-pool-stat"><span>Pro 卡密</span><strong>可用 ${pAvail}</strong><span class="mono-dim">使用中 ${pBusy}</span></span>
-    `;
-
-    // 卡密池明细
-    const poolBox = $("wbPoolViewBox");
-    poolBox.innerHTML = state.wbKeys.length
-      ? state.wbKeys
-          .map((k) => {
-            const m = WB_SITE_TYPE[k.type] || { label: k.type, cls: "" };
-            const site = k.site_id ? wbGetSite(k.site_id) : null;
-            const acc = k.assigned_item_id != null ? state.wbItems.find((x) => x.id === k.assigned_item_id) : null;
-            return `
-          <div class="wb-pool-row">
-            <div class="wb-pool-row__left">
-              <span class="tag ${m.cls}">${m.label}</span>
-              ${site ? `<span class="tag">${esc(site.name)}</span>` : ""}
-              <span class="wb-code-key">${esc(k.code)}</span>
-              ${acc ? `<span class="tag is-red">使用中 ${esc(acc.preview)}</span>` : '<span class="tag is-paper">可用</span>'}
-            </div>
-            <div class="toolbar" style="gap:6px">
-              ${site && site.verify_url ? `<button type="button" class="btn-ghost btn-xs" data-wb-copy-url="${esc(site.verify_url)}">复制核验网址</button>` : ""}
-              <button type="button" class="btn-ghost btn-xs" data-wb-copy-code="${esc(k.code)}">复制卡密</button>
-              ${!acc ? `<button type="button" class="btn-danger btn-xs" data-wb-del-key="${k.id}">删除</button>` : ""}
-            </div>
-          </div>
-        `;
-          })
-          .join("")
-      : '<div class="mono-dim" style="padding:6px 0">卡密池为空，点右上角「+ 录入卡密」添加</div>';
-
-    poolBox.querySelectorAll("[data-wb-copy-url]").forEach((b) => {
-      b.addEventListener("click", () => copyText(b.dataset.wbCopyUrl));
-    });
-    poolBox.querySelectorAll("[data-wb-copy-code]").forEach((b) => {
-      b.addEventListener("click", () => copyText(b.dataset.wbCopyCode));
-    });
-    poolBox.querySelectorAll("[data-wb-del-key]").forEach((b) => {
-      b.addEventListener("click", async () => {
-        try {
-          await api(`/api/admin/workbench/keys/${b.dataset.wbDelKey}`, { method: "DELETE" });
-          toast("卡密已删除");
-          await loadWorkbench();
-        } catch (err) {
-          toast(err.message, true);
-        }
-      });
-    });
-
-    syncWbKeySiteSelect();
+    accTa.focus();
   }
 
   function renderWbViewTabs() {
@@ -3266,7 +3408,7 @@
     if (c) c.classList.add("is-expanded");
     if (d) {
       d.classList.remove("is-hidden");
-      d.innerHTML = '<div class="mono-dim" style="font-size:12px">正在解密原文…</div>';
+      d.innerHTML = '<div class="mono-dim">正在解密原文…</div>';
     }
     loadWbInlineDetail(itemId);
   }
@@ -3324,7 +3466,7 @@
       });
     } catch (err) {
       if (state.wbExpandedId === itemId) {
-        d.innerHTML = `<div class="mono-dim" style="color:var(--red);font-size:12px">加载失败：${esc(err.message)}</div>`;
+        d.innerHTML = `<div class="mono-dim" style="color:var(--red)">加载失败：${esc(err.message)}</div>`;
       }
     }
   }
@@ -3371,7 +3513,7 @@
           <button type="button" class="wb-site-pick-btn" data-pick-sid="${sid}">
             <div>
               <div style="font-weight:700">${esc(site ? site.name : "未绑定渠道")}</div>
-              ${site && site.verify_url ? `<div class="mono-dim" style="font-size:11px">${esc(site.verify_url)}</div>` : ""}
+              ${site && site.verify_url ? `<div class="mono-dim">${esc(site.verify_url)}</div>` : ""}
             </div>
             <span class="tag is-paper">可用 ${list.length} 张</span>
           </button>

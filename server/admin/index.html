@@ -12,8 +12,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&family=JetBrains+Mono:wght@400;500;700;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/tokens.css?v=20261205j">
-  <link rel="stylesheet" href="/admin/assets/admin.css?v=20261205j">
+  <link rel="stylesheet" href="/tokens.css?v=20261205n">
+  <link rel="stylesheet" href="/admin/assets/admin.css?v=20261205n">
 </head>
 <body>
 
@@ -180,142 +180,17 @@
         </div>
       </section>
 
-      <!-- ==================== 工作台（渠道网址 / 卡密池 / 账号加工 / 铺货） ==================== -->
+      <!-- ==================== 工作台（极简主页 + 右侧抽屉操作） ==================== -->
       <section class="page is-hidden" id="page-workbench">
         <div class="page-head">
           <div>
             <h2 class="section-title">账号加工工作台</h2>
           </div>
           <div class="page-head__acts">
+            <button type="button" class="btn-ghost" id="btnWbManageSites">常用网址</button>
+            <button type="button" class="btn-ghost" id="btnWbTogglePool">卡密池 <span class="mono-dim" id="wbPoolBtnCount"></span></button>
             <button type="button" class="btn-ghost" id="btnWbToggleKeyIntake">+ 录入卡密</button>
             <button type="button" class="btn-solid" id="btnWbToggleAccIntake">+ 录入账号</button>
-          </div>
-        </div>
-
-        <!-- 渠道网址栏 + 卡密池概览 -->
-        <div class="block" id="wbTopBlock">
-          <div class="wb-row-between">
-            <div class="wb-url-list" id="wbUrlChipList"></div>
-            <button type="button" class="btn-ghost btn-sm" id="btnWbManageSites">管理网站</button>
-          </div>
-
-          <div class="wb-sub-panel is-hidden" id="wbSiteMgrBox">
-            <div class="wb-site-form">
-              <div class="field" style="margin-bottom:0">
-                <label for="wbNewSiteType">类型</label>
-                <select id="wbNewSiteType">
-                  <option value="verify">反重力</option>
-                  <option value="pro">Pro</option>
-                  <option value="account">买号</option>
-                  <option value="tool">工具</option>
-                </select>
-              </div>
-              <div class="field" style="margin-bottom:0">
-                <label for="wbNewSiteName">渠道名称</label>
-                <input id="wbNewSiteName" type="text" placeholder="例如：A站">
-              </div>
-              <div class="field" style="margin-bottom:0">
-                <label for="wbNewSiteVerifyUrl">核验 / 使用网址</label>
-                <input id="wbNewSiteVerifyUrl" type="text" placeholder="输卡密激活或查结果的网址">
-              </div>
-              <div class="field" style="margin-bottom:0">
-                <label for="wbNewSiteBuyUrl">购买卡密网址</label>
-                <input id="wbNewSiteBuyUrl" type="text" placeholder="发卡网买卡密的网址">
-              </div>
-              <button type="button" class="btn-solid btn-sm" id="btnWbAddSite" style="height:36px">添加渠道</button>
-            </div>
-            <div id="wbSiteMgrList"></div>
-          </div>
-
-          <div class="wb-pool-strip">
-            <div class="wb-pool-stats" id="wbPoolStats"></div>
-            <button type="button" class="btn-ghost btn-sm" id="btnWbTogglePool">查看卡密池</button>
-          </div>
-
-          <div class="wb-sub-panel is-hidden" id="wbPoolViewBox"></div>
-        </div>
-
-        <!-- 录入卡密折叠面板 -->
-        <div class="block is-hidden" id="wbKeyIntakePanel">
-          <div class="wb-row-between" style="margin-bottom:12px">
-            <strong>录入卡密到卡密池</strong>
-            <button type="button" class="btn-ghost btn-sm" id="btnWbCloseKeyIntake">收起</button>
-          </div>
-          <div class="wb-key-grid">
-            <div class="field" style="margin-bottom:0">
-              <label for="wbKeyType">卡密类型</label>
-              <select id="wbKeyType">
-                <option value="verify">反重力</option>
-                <option value="pro">Pro</option>
-              </select>
-            </div>
-            <div class="field" style="margin-bottom:0">
-              <label for="wbKeySite">对应渠道</label>
-              <div class="wb-site-pick-row">
-                <select id="wbKeySite"></select>
-                <button type="button" class="btn-ghost btn-sm is-hidden" id="btnWbCopySelectedBuyUrl">复制买卡网址</button>
-              </div>
-            </div>
-            <div class="field" style="margin-bottom:0">
-              <label for="wbKeyTotalCost">实付总金额（元，选填）</label>
-              <input id="wbKeyTotalCost" type="number" step="0.01" min="0" placeholder="例如 22.50">
-            </div>
-            <label class="chk-all-label" style="height:36px">
-              <input type="checkbox" id="wbKeySyncCost" checked>
-              <span>同步记入概览成本</span>
-            </label>
-          </div>
-          <textarea id="wbKeyBatchText" rows="4" spellcheck="false" placeholder="每行粘贴一张卡密（空行自动忽略，重复卡密自动跳过）"></textarea>
-          <div class="wb-row-between" style="margin-top:10px">
-            <span class="mono-dim" id="wbKeyCostHint">待录入 0 张卡密</span>
-            <div class="toolbar" style="gap:8px">
-              <button type="button" class="btn-ghost btn-sm" id="btnWbKeyClear">清空</button>
-              <button type="button" class="btn-solid btn-sm" id="btnWbKeySubmit" disabled>录入卡密池 (0 张) →</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- 录入账号折叠面板 -->
-        <div class="block is-hidden" id="wbAccIntakePanel">
-          <div class="wb-row-between" style="margin-bottom:12px">
-            <strong>录入账号到工作台</strong>
-            <button type="button" class="btn-ghost btn-sm" id="btnWbCloseAccIntake">收起</button>
-          </div>
-          <div class="wb-acc-grid">
-            <div class="field" style="margin-bottom:0">
-              <label for="wbAccSource">来源</label>
-              <select id="wbAccSource">
-                <option value="进货">进货</option>
-                <option value="自产">自产</option>
-              </select>
-            </div>
-            <div class="field" style="margin-bottom:0">
-              <label for="wbAccName">品名 / 备注（同步成本时作为名称）</label>
-              <input id="wbAccName" type="text" placeholder="例如：随机老号 / 美区超老号">
-            </div>
-            <div class="field" style="margin-bottom:0">
-              <label for="wbAccTotalCost">实付总金额（元，选填）</label>
-              <input id="wbAccTotalCost" type="number" step="0.01" min="0" placeholder="例如 18.54">
-            </div>
-            <label class="chk-all-label" style="height:36px">
-              <input type="checkbox" id="wbAccSyncCost" checked>
-              <span>同步记入概览成本</span>
-            </label>
-          </div>
-          <div class="batch-rule-bar" style="margin-top:10px">
-            <span class="mono-dim" style="font-size:11.5px">拆分方式：</span>
-            <button type="button" class="batch-rule-btn is-active" data-wb-rule="smart">智能归并（按邮箱/空行）</button>
-            <button type="button" class="batch-rule-btn" data-wb-rule="blank">按空行分块</button>
-            <button type="button" class="batch-rule-btn" data-wb-rule="line">每行一条</button>
-          </div>
-          <textarea id="wbAccText" rows="5" spellcheck="false" placeholder="粘贴一条或多条账号（支持 RT 换行、不规则分隔符），下方实时预览拆分结果…"></textarea>
-          <div id="wbAccPreview" class="batch-preview is-hidden"></div>
-          <div class="wb-row-between" style="margin-top:10px">
-            <span class="mono-dim" id="wbAccCostHint">待录入 0 个账号</span>
-            <div class="toolbar" style="gap:8px">
-              <button type="button" class="btn-ghost btn-sm" id="btnWbAccClear">清空</button>
-              <button type="button" class="btn-solid btn-sm" id="btnWbAccSubmit" disabled>录入到工作台 (0 个) →</button>
-            </div>
           </div>
         </div>
 
@@ -475,6 +350,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="/admin/assets/admin.js?v=20261205j"></script>
+  <script src="/admin/assets/admin.js?v=20261205n"></script>
 </body>
 </html>
