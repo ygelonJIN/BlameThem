@@ -5,6 +5,7 @@ __pycache__/
 shop.db
 shop.db-*
 *.db.bak
+shop.db.*.bak
 .master.key
 .admin.token
 run.log

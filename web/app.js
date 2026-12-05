@@ -1609,7 +1609,7 @@
   });
 
   /* --------------------------------------------------------------------------
-     9. 咸鱼暗语分步引导 & 免登录订单号提货（方案 1B）
+     9. 支付宝扫码下单 · 全自动秒发 · 免登录订单号提货（含复制留痕）
      -------------------------------------------------------------------------- */
   const modal = $("#modal");
   const panelHead = $("#panelHead");
@@ -1826,18 +1826,206 @@
     return data;
   }
 
+  const RECENT_ORDERS_KEY = "bt_recent_orders_v1";
+  let payPollTimer = null;
+  let payCountdownTimer = null;
+
+  function stopPayPolling() {
+    if (payPollTimer) {
+      clearInterval(payPollTimer);
+      payPollTimer = null;
+    }
+    if (payCountdownTimer) {
+      clearInterval(payCountdownTimer);
+      payCountdownTimer = null;
+    }
+  }
+
+  function loadRecentOrders() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(RECENT_ORDERS_KEY) || "[]");
+      return Array.isArray(raw) ? raw.slice(0, 6) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveRecentOrder(orderNo, skuTitle) {
+    if (!orderNo) return;
+    try {
+      const list = loadRecentOrders().filter((x) => x && x.order_no !== orderNo);
+      list.unshift({ order_no: orderNo, sku_title: skuTitle || "", ts: Date.now() });
+      localStorage.setItem(RECENT_ORDERS_KEY, JSON.stringify(list.slice(0, 6)));
+    } catch {}
+  }
+
+  function reportOrderCopied(orderNo) {
+    if (!orderNo) return;
+    fetch(`/api/orders/${encodeURIComponent(orderNo)}/copied`, { method: "POST" }).catch(() => {});
+  }
+
   async function loadPublicConfig() {
     try {
       state.pubCfg = await reqJSON("/api/config");
     } catch {
       state.pubCfg = {
-        xianyu_shop_name: "",
-        xianyu_shop_tip: "请在咸鱼找到对应店铺并按上方步骤依次发送暗语；拍下后必须先确认收货并给予好评，再复制你的咸鱼订单号回到本站提货。",
-        xianyu_rule_banner: "必须先在咸鱼完成【确认收货】+【好评】（两者缺一不可），店主核对放行后才可在本站凭订单号提货。",
-        contact: "",
+        merchant_name: "数字服务工作室",
+        rule_banner: "本商品为在线即时交付数字凭证，无实体快递物流，一经发出无法回收，售出不退不换、无任何售后。",
+        agree_text: "我已知晓并确认：本次购买为在线即时交付的数字凭证服务（无实体快递物流），支付成功后系统自动发放，一经发出无法回收，不支持任何理由退款、换货或售后。",
+        agree_ver: "v2026.12",
+        pay_ready: false,
       };
     }
     return state.pubCfg;
+  }
+
+  function renderDeliveredView(container, res) {
+    const items = Array.isArray(res.items) ? res.items : [];
+    const allText = items.join("\n\n");
+    const ono = res.order_no || "";
+    saveRecentOrder(ono, res.sku_title || res.sku);
+
+    container.innerHTML = `
+      <div class="status-bar is-done">
+        <span>已自动发货 · ${escapeHTML(res.sku_title || res.sku)} × ${res.qty || 1}</span>
+        <span>订单 ${escapeHTML(ono)}</span>
+      </div>
+      ${items
+        .map(
+          (plain, idx) => `
+        <div class="deliver-box" style="margin-top:12px">
+          <div class="deliver-box__head">
+            <span>账号凭据 #${idx + 1}</span>
+            <button type="button" class="copy-btn" data-claim-copy="${idx}">复制本条</button>
+          </div>
+          <pre>${escapeHTML(plain)}</pre>
+        </div>`
+        )
+        .join("")}
+      <p class="deliver-note">
+        <strong>发货时间：${fmtTimeShort(res.delivered_at || res.paid_at)}</strong> · 实付 ¥${escapeHTML(res.actual_money || formatPriceShort(res.amount))} · 累计查看 ${res.claim_count || 1} 次。<br>
+        请妥善保存账号与订单号，切勿外泄。拿到账号后建议立刻查看「教程 → 账号使用」按步骤登录与加固。
+      </p>
+      <div class="btn-row">
+        <button class="btn-solid" type="button" id="claimCopyAllBtn">一键复制全部账号</button>
+        <button class="btn-ghost" type="button" id="claimOpenAccGuideBtn">看账号使用教程 →</button>
+      </div>
+    `;
+
+    $$("[data-claim-copy]", container).forEach((b) => {
+      b.addEventListener("click", () => {
+        const txt = items[Number(b.dataset.claimCopy)] || "";
+        copyText(txt, "已复制账号凭据");
+        reportOrderCopied(ono);
+      });
+    });
+    $("#claimCopyAllBtn", container)?.addEventListener("click", () => {
+      copyText(allText, "已复制全部账号凭据");
+      reportOrderCopied(ono);
+    });
+    $("#claimOpenAccGuideBtn", container)?.addEventListener("click", () => {
+      stopPayPolling();
+      closeModal();
+      openGuideModal("account");
+    });
+  }
+
+  function renderPayQrView(ord) {
+    stopPayPolling();
+    const ono = ord.order_no;
+    saveRecentOrder(ono, ord.sku_title || ord.sku);
+
+    panelHead.textContent = `支付宝扫码支付 · ¥${ord.actual_money || formatPriceShort(ord.amount)}`;
+    panelTitle.textContent = ord.sku_title || ord.sku;
+
+    const qrContent = ord.qrcode_url || ord.pay_url || "";
+    const qrImgSrc = qrContent
+      ? `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(qrContent)}`
+      : "";
+    const jumpUrl = ord.pay_url || ord.qrcode_url || "";
+
+    panelBody.innerHTML = `
+      <div class="pay-order-bar">
+        <div>
+          <span class="pay-order-bar__lbl">本站订单号（提货凭证）</span>
+          <strong class="pay-order-bar__no">${escapeHTML(ono)}</strong>
+        </div>
+        <button type="button" class="copy-btn" id="payCopyNoBtn">复制订单号</button>
+      </div>
+
+      <div class="pay-qr-card">
+        <div class="pay-qr-card__price">
+          <span>请使用支付宝扫码支付</span>
+          <strong>¥${escapeHTML(ord.actual_money || formatPriceShort(ord.amount))}</strong>
+        </div>
+        ${
+          qrImgSrc
+            ? `<div class="pay-qr-card__img-wrap"><img src="${qrImgSrc}" alt="支付宝收款二维码" width="210" height="210"></div>`
+            : `<p class="xy-step__muted" style="text-align:center">请点击下方按钮前往支付宝收银台完成付款</p>`
+        }
+        <p class="pay-qr-card__tip">请严格按显示金额支付，付款后本页面将在 <strong>2～5 秒内自动发货</strong>，无需刷新。</p>
+        <div class="pay-qr-card__status">
+          <span class="pay-pulse"></span>
+          <span id="payStatusText">正在等待支付宝到账…</span>
+          <strong id="payCountdownText">--:--</strong>
+        </div>
+      </div>
+
+      <div class="btn-row" style="margin-top:14px">
+        ${jumpUrl ? `<a class="btn-solid" href="${escapeHTML(jumpUrl)}" target="_blank" rel="noopener noreferrer" style="text-align:center;text-decoration:none">打开支付宝付款 →</a>` : ""}
+        <button class="btn-ghost" type="button" id="payCheckNowBtn">我已付款，立即查单</button>
+      </div>
+    `;
+
+    $("#payCopyNoBtn")?.addEventListener("click", () => {
+      copyText(ono, "已复制订单号，随时可用于提货复查");
+    });
+
+    const expAt = Number(ord.expires_at || 0);
+    const cdEl = $("#payCountdownText");
+    const stEl = $("#payStatusText");
+
+    function updateCountdown() {
+      if (!cdEl || !expAt) return;
+      const left = Math.max(0, expAt - Math.floor(Date.now() / 1000));
+      const m = String(Math.floor(left / 60)).padStart(2, "0");
+      const s = String(left % 60).padStart(2, "0");
+      cdEl.textContent = `${m}:${s}`;
+      if (left <= 0) {
+        stopPayPolling();
+        if (stEl) stEl.textContent = "订单已超时关闭，请重新下单";
+      }
+    }
+    updateCountdown();
+    payCountdownTimer = setInterval(updateCountdown, 1000);
+
+    async function checkStatusOnce(manual = false) {
+      if (!modal.classList.contains("is-open")) {
+        stopPayPolling();
+        return;
+      }
+      try {
+        const res = await reqJSON(`/api/orders/${encodeURIComponent(ono)}/status`);
+        if (res.status === "delivered") {
+          stopPayPolling();
+          panelHead.textContent = "付款成功 · 已自动发货";
+          renderDeliveredView(panelBody, res);
+          loadSkus();
+          toast("付款成功，账号已自动发放！");
+        } else if (res.status === "expired") {
+          stopPayPolling();
+          if (stEl) stEl.textContent = res.message || "订单已超时关闭，请重新下单";
+          if (manual) toast("该订单已超时，请重新下单");
+        } else if (manual) {
+          toast("暂未检测到到账，请稍等 3 秒再试");
+        }
+      } catch (err) {
+        if (manual) toast(err.message || "查单失败");
+      }
+    }
+
+    $("#payCheckNowBtn")?.addEventListener("click", () => checkStatusOnce(true));
+    payPollTimer = setInterval(() => checkStatusOnce(false), 2500);
   }
 
   function createOrder(skuId) {
@@ -1850,146 +2038,113 @@
 
     const sku = state.skus.find((s) => s.id === skuId);
     if (!sku) return toast("商品信息异常，请刷新重试");
+    if ((sku.stock || 0) <= 0) return toast("该商品暂时缺货");
 
+    stopPayPolling();
     const pr = getSkuPricing(sku);
     const cfg = state.pubCfg || {};
-    const ruleBanner = cfg.xianyu_rule_banner || "必须先在咸鱼完成【确认收货】+【好评】（两者缺一不可），店主核对放行后才可在本站凭订单号提货。";
-    const shopName = (cfg.xianyu_shop_name || "").trim();
-    const shopTip = (cfg.xianyu_shop_tip || "").trim();
-    const steps = Array.isArray(sku.secret_steps) ? sku.secret_steps.filter((s) => s && s.phrase) : [];
+    const ruleBanner = cfg.rule_banner || "本商品为在线即时交付数字凭证，无实体快递物流，一经发出无法回收，售出不退不换、无任何售后。";
+    const agreeText = cfg.agree_text || "我已知晓并确认：本次购买为在线即时交付的数字凭证服务（无实体快递物流），支付成功后系统自动发放，一经发出无法回收，不支持任何理由退款、换货或售后。";
 
     state.activeDetailSkuId = null;
     openModal();
-    panelHead.textContent = `咸鱼暗语下单 · ¥${formatPriceShort(pr.price)}`;
+    panelHead.textContent = `支付宝扫码下单 · ¥${formatPriceShort(pr.price)}`;
     panelTitle.textContent = sku.title;
-
-    const totalChecks = steps.length + 1;
-    const stepsHtml = steps.length
-      ? steps
-          .map(
-            (st, idx) => `
-          <div class="xy-step ${idx === 0 ? "is-unlocked" : "is-locked"}" data-xy-step="${idx}">
-            <div class="xy-step__head">
-              <span class="xy-step__num">STEP ${String(idx + 1).padStart(2, "0")}</span>
-              <span class="xy-step__label">${escapeHTML(st.label || `发送暗语 ${idx + 1}`)}</span>
-            </div>
-            <div class="xy-step__phrase-row">
-              <code class="xy-step__phrase">${escapeHTML(st.phrase)}</code>
-              <button type="button" class="copy-btn xy-step__copy" data-xy-copy="${idx}">复制暗语</button>
-            </div>
-            <label class="xy-step__check">
-              <input type="checkbox" data-xy-chk="${idx}" ${idx === 0 ? "" : "disabled"}>
-              <span>我已复制并发送此暗语（勾选解锁下一步）</span>
-            </label>
-          </div>`
-          )
-          .join("")
-      : `<div class="xy-step is-unlocked" data-xy-step="empty">
-          <div class="xy-step__head">
-            <span class="xy-step__num">暗语待配置</span>
-            <span class="xy-step__label">店主暂未为此商品填写专属暗语</span>
-          </div>
-          <p class="xy-step__muted">请留意咸鱼店铺最新指引，或直接联系店主确认后再拍。</p>
-        </div>`;
-
-    const finalIdx = steps.length;
 
     panelBody.innerHTML = `
       <div class="xy-rule-banner">
-        <strong>铁律警告 · 缺一不可</strong>
+        <strong>交易铁律 · 确认后再付款</strong>
         <p>${escapeHTML(ruleBanner)}</p>
       </div>
 
-      ${
-        shopName || sku.xianyu_hint
-          ? `<div class="xy-shop-card">
-              ${shopName ? `<div><span>咸鱼店铺</span><strong>${escapeHTML(shopName)}</strong></div>` : ""}
-              ${sku.xianyu_hint ? `<div><span>对应拍下</span><strong>${escapeHTML(sku.xianyu_hint)}</strong></div>` : ""}
-            </div>`
-          : ""
-      }
-
-      <div class="xy-steps" id="xyStepsWrap">
-        ${stepsHtml}
-
-        <div class="xy-step xy-step--final ${finalIdx === 0 ? "is-unlocked" : "is-locked"}" data-xy-step="${finalIdx}">
-          <div class="xy-step__head">
-            <span class="xy-step__num">STEP ${String(finalIdx + 1).padStart(2, "0")}</span>
-            <span class="xy-step__label">确认收货 + 好评 → 凭订单号回本站提货</span>
-          </div>
-          <p class="xy-step__muted">
-            在咸鱼拍下付款后，<strong>必须立刻点【确认收货】并提交【好评】（两者缺一不可）</strong>，然后复制你的 19 位咸鱼订单号回到本站提货。
-            ${shopTip ? `<br>${escapeHTML(shopTip)}` : ""}
-          </p>
-          <label class="xy-step__check">
-            <input type="checkbox" data-xy-chk="${finalIdx}" ${finalIdx === 0 ? "" : "disabled"}>
-            <span>我已知晓：必须先确认收货 + 好评（两者缺一不可）才会放行发货</span>
-          </label>
-        </div>
+      <div class="pay-summary-card">
+        <div><span>购买商品</span><strong>${escapeHTML(sku.title)}</strong></div>
+        <div><span>支付方式</span><strong>支付宝（24 小时自动秒发）</strong></div>
+        <div><span>应付金额</span><strong style="color:var(--accent)">¥${formatPriceShort(pr.price)}</strong></div>
       </div>
 
-      <div class="btn-row" style="margin-top:16px">
-        <button class="btn-solid" type="button" id="xyGoClaimBtn" disabled>已完成收货与好评，去凭订单号提货 →</button>
-        <button class="btn-ghost" type="button" id="xyBackDetailBtn">返回</button>
+      <label class="pay-agree-box">
+        <input type="checkbox" id="payAgreeChk">
+        <span>${escapeHTML(agreeText)}</span>
+      </label>
+
+      <div class="w-err" id="payCreateErr" style="margin-top:8px"></div>
+
+      <div class="btn-row" style="margin-top:14px">
+        <button class="btn-solid" type="button" id="payCreateBtn" disabled>确认条款并生成支付宝付款码 →</button>
+        <button class="btn-ghost" type="button" id="payCancelBtn">返回</button>
       </div>
     `;
 
-    const goBtn = $("#xyGoClaimBtn");
+    const chk = $("#payAgreeChk");
+    const createBtn = $("#payCreateBtn");
+    const errEl = $("#payCreateErr");
 
-    function syncStepLocks() {
-      let allDone = true;
-      for (let i = 0; i < totalChecks; i++) {
-        const box = $(`[data-xy-step="${i}"]`, panelBody);
-        const chk = $(`[data-xy-chk="${i}"]`, panelBody);
-        if (!box || !chk) continue;
-        const prevDone = i === 0 ? true : Boolean($(`[data-xy-chk="${i - 1}"]`, panelBody)?.checked);
-        chk.disabled = !prevDone;
-        if (!prevDone) chk.checked = false;
-        box.classList.toggle("is-locked", !prevDone);
-        box.classList.toggle("is-unlocked", prevDone);
-        box.classList.toggle("is-done", Boolean(chk.checked));
-        if (!chk.checked) allDone = false;
+    chk?.addEventListener("change", () => {
+      if (createBtn) createBtn.disabled = !chk.checked;
+    });
+
+    $("#payCancelBtn")?.addEventListener("click", () => {
+      stopPayPolling();
+      closeModal();
+    });
+
+    createBtn?.addEventListener("click", async () => {
+      if (!chk?.checked) return;
+      errEl.textContent = "";
+      createBtn.disabled = true;
+      createBtn.textContent = "正在生成支付宝付款码…";
+      try {
+        const ord = await reqJSON("/api/orders/create", {
+          method: "POST",
+          body: { sku: sku.id, agreed: true },
+        });
+        renderPayQrView(ord);
+      } catch (err) {
+        errEl.textContent = err.message || "拉起支付失败，请稍后重试";
+        createBtn.disabled = false;
+        createBtn.textContent = "确认条款并生成支付宝付款码 →";
       }
-      if (goBtn) goBtn.disabled = !allDone;
-    }
-
-    $$("[data-xy-copy]", panelBody).forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const idx = Number(btn.dataset.xyCopy);
-        const st = steps[idx];
-        if (!st) return;
-        copyText(st.phrase, `已复制暗语 ${idx + 1}，请发给咸鱼卖家后勾选确认`);
-        btn.textContent = "已复制 ✓";
-        btn.classList.add("is-copied");
-      });
     });
-
-    $$("[data-xy-chk]", panelBody).forEach((chk) => {
-      chk.addEventListener("change", syncStepLocks);
-    });
-
-    $("#xyBackDetailBtn")?.addEventListener("click", closeModal);
-    goBtn?.addEventListener("click", () => openClaimModal());
   }
 
-  function openClaimModal(prefillOrderNo = "") {
+  function openClaimModal(prefillOrderNo = "", autoSubmit = false) {
+    stopPayPolling();
     const cfg = state.pubCfg || {};
-    const ruleBanner = cfg.xianyu_rule_banner || "必须先在咸鱼完成【确认收货】+【好评】（两者缺一不可），店主核对放行后才可在本站凭订单号提货。";
+    const ruleBanner = cfg.rule_banner || "本商品为在线即时交付数字凭证，无实体快递物流，一经发出无法回收，售出不退不换、无任何售后。";
+    const recents = loadRecentOrders();
+
     state.activeDetailSkuId = null;
     openModal();
-    panelHead.textContent = "免登录提货 · 咸鱼订单号查询";
-    panelTitle.textContent = "凭咸鱼订单号提取账号";
+    panelHead.textContent = "免登录提货 · 订单号查询";
+    panelTitle.textContent = "凭本站订单号提取账号";
+
+    const recentHtml = recents.length
+      ? `<div class="pay-recent-wrap">
+           <span class="pay-recent-wrap__lbl">本机最近订单：</span>
+           <div class="pay-recent-chips">
+             ${recents
+               .map(
+                 (r) =>
+                   `<button type="button" class="pay-recent-chip" data-recent-ono="${escapeHTML(r.order_no)}">${escapeHTML(r.order_no)}</button>`
+               )
+               .join("")}
+           </div>
+         </div>`
+      : "";
 
     panelBody.innerHTML = `
       <div class="xy-rule-banner">
-        <strong>放行前提 · 缺一不可</strong>
+        <strong>自动发货 · 随时复查</strong>
         <p>${escapeHTML(ruleBanner)}</p>
       </div>
 
+      ${recentHtml}
+
       <form class="w-form" id="claimForm" autocomplete="off" style="margin-top:14px">
         <div class="w-field">
-          <label for="claimOrderInput">咸鱼订单号（支持随时输入同一订单号复查账号）</label>
-          <input id="claimOrderInput" type="text" value="${escapeHTML(prefillOrderNo)}" placeholder="粘贴你的 19 位咸鱼订单号" spellcheck="false" required>
+          <label for="claimOrderInput">本站订单号（支持随时输入同一订单号复查账号）</label>
+          <input id="claimOrderInput" type="text" value="${escapeHTML(prefillOrderNo)}" placeholder="粘贴你的 BT 开头本站订单号" spellcheck="false" required>
         </div>
         <div class="w-err" id="claimErr"></div>
         <button class="btn-solid" id="claimSubmitBtn" type="submit">查询并提货 →</button>
@@ -2004,8 +2159,7 @@
     const submitBtn = $("#claimSubmitBtn");
     setTimeout(() => inputEl?.focus(), 60);
 
-    $("#claimForm")?.addEventListener("submit", async (e) => {
-      e.preventDefault();
+    async function doClaim() {
       errEl.textContent = "";
       const ono = (inputEl?.value || "").trim();
       if (!ono) return;
@@ -2019,64 +2173,43 @@
         if (!res.found) {
           const st = res.state || "not_found";
           const heading =
-            st === "need_confirm"
-              ? "核对未通过 · 尚未确认收货"
-              : st === "need_review"
-              ? "核对未通过 · 尚未完成好评"
-              : "订单暂未生效";
+            st === "pending"
+              ? "尚未检测到支付到账"
+              : st === "expired"
+              ? "订单已超时关闭"
+              : "未查到该订单";
           resBox.innerHTML = `
             <div class="xy-rule-banner" style="margin-bottom:0">
               <strong>${escapeHTML(heading)}</strong>
-              <p>${escapeHTML(res.message || "请确认已在咸鱼完成【确认收货】+【好评】（两者缺一不可），店主核对放行后即可在此提货。")}</p>
+              <p>${escapeHTML(res.message || "请核对订单号是否完整，付款后 3~5 秒自动到账。")}</p>
             </div>
           `;
           return;
         }
-        const items = Array.isArray(res.items) ? res.items : [];
-        const allText = items.join("\n\n");
-        resBox.innerHTML = `
-          <div class="status-bar is-done">
-            <span>已放行 · ${escapeHTML(res.sku_title || res.sku)} × ${res.qty}</span>
-            <span>累计查过 ${res.claim_count || 1} 次</span>
-          </div>
-          ${items
-            .map(
-              (plain, idx) => `
-            <div class="deliver-box" style="margin-top:12px">
-              <div class="deliver-box__head">
-                <span>账号凭据 #${idx + 1}</span>
-                <button type="button" class="copy-btn" data-claim-copy="${idx}">复制本条</button>
-              </div>
-              <pre>${escapeHTML(plain)}</pre>
-            </div>`
-            )
-            .join("")}
-          <p class="deliver-note">
-            <strong>放行时间：${fmtTimeShort(res.released_at)}</strong> · 请妥善保存账号与订单号，切勿外泄。拿到账号后建议立刻查看「教程 → 账号使用」按步骤登录与加固。
-          </p>
-          <div class="btn-row">
-            <button class="btn-solid" type="button" id="claimCopyAllBtn">复制全部账号</button>
-            <button class="btn-ghost" type="button" id="claimOpenAccGuideBtn">看账号使用教程 →</button>
-          </div>
-        `;
-        $$("[data-claim-copy]", resBox).forEach((b) => {
-          b.addEventListener("click", () => {
-            const txt = items[Number(b.dataset.claimCopy)] || "";
-            copyText(txt, "已复制账号凭据");
-          });
-        });
-        $("#claimCopyAllBtn")?.addEventListener("click", () => copyText(allText, "已复制全部账号凭据"));
-        $("#claimOpenAccGuideBtn")?.addEventListener("click", () => {
-          closeModal();
-          openGuideModal("account");
-        });
+        renderDeliveredView(resBox, res);
       } catch (err) {
         errEl.textContent = err.message;
       } finally {
         submitBtn.disabled = false;
         submitBtn.textContent = "查询并提货 →";
       }
+    }
+
+    $("#claimForm")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      doClaim();
     });
+
+    $$("[data-recent-ono]", panelBody).forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (inputEl) inputEl.value = btn.dataset.recentOno || "";
+        doClaim();
+      });
+    });
+
+    if (autoSubmit && prefillOrderNo) {
+      doClaim();
+    }
   }
 
   claimBtn?.addEventListener("click", () => openClaimModal());
@@ -2096,8 +2229,14 @@
     loadSkus();
     syncDeckUI(0);
 
-    const forceGate = new URLSearchParams(window.location.search).get("gate") === "1";
-    if (state.accepted && !forceGate) {
+    const params = new URLSearchParams(window.location.search);
+    const forceGate = params.get("gate") === "1";
+    const returnOrder = (params.get("order") || "").trim();
+    if (returnOrder) {
+      state.accepted = true;
+      closeGate(true);
+      setTimeout(() => openClaimModal(returnOrder, true), 120);
+    } else if (state.accepted && !forceGate) {
       closeGate(true);
     } else {
       openGate();

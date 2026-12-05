@@ -494,12 +494,43 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 /* ---------- 02 仓库：响应式商品行（宽屏表格式 / 窄屏自动堆叠卡） ---------- */
 .sku-row {
   display: grid;
-  grid-template-columns: 74px minmax(0, 1.8fr) 100px 120px 96px auto;
+  grid-template-columns: 58px minmax(140px, 1fr) 118px 72px 66px 254px;
   align-items: center;
-  gap: 14px;
-  padding: 16px 22px;
+  gap: 10px;
+  padding: 15px 18px;
   border-bottom: 1px solid var(--line);
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.sku-row > * { min-width: 0; }
+.sku-acts {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+.sku-acts button { white-space: nowrap; }
+.sku-stock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.sku-stock__nums {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  white-space: nowrap;
+}
+.sku-stock strong {
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--paper);
+}
+.sku-stock em {
+  font-style: normal;
+  font-size: 13px;
+  color: var(--dim);
 }
 .sku-row:last-child { border-bottom: none; }
 .sku-row:hover { background: rgba(243, 239, 231, 0.025); }
@@ -1496,6 +1527,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
+  align-items: end;
 }
 .sku-price__main {
   display: flex;
@@ -1514,10 +1546,15 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 }
 .sku-price__tag {
   display: inline-block;
-  margin-top: 4px;
-  padding: 2px 6px;
+  margin-top: 3px;
+  padding: 1px 5px;
   font-family: var(--f-mono);
-  font-size: 10.5px;
+  font-size: 10px;
+  line-height: 1.3;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   letter-spacing: 0.04em;
   border: 1px solid rgba(243, 239, 231, 0.22);
   color: var(--dim);
@@ -1880,7 +1917,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 }
 
 
-/* ---------- 02 咸鱼放行表单与列表 ---------- */
+/* ---------- 02 订单列表 ---------- */
 .release-toolbar {
   display: flex;
   align-items: center;
@@ -2007,7 +2044,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   }
 }
 
-/* ---------- 03 仓库：商品暗语步骤编辑器 ---------- */
+/* ---------- 03 仓库：辅助编辑器 ---------- */
 .steps-editor {
   margin-top: 14px;
   padding: 14px;
@@ -2120,9 +2157,19 @@ input[type="checkbox"]:disabled {
 }
 .cost-form__catnote {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
-  gap: 6px;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 8px;
   align-items: center;
+  min-width: 0;
+}
+.cost-form__catnote .ui-select,
+.cost-edit__catnote .ui-select {
+  min-width: 0;
+  width: 100%;
+}
+.cost-form.cost-form--struct .field,
+.cost-row.cost-row--struct > * {
+  min-width: 0;
 }
 .cost-form__unit {
   height: 38px;
@@ -2151,9 +2198,10 @@ input[type="checkbox"]:disabled {
 }
 .cost-edit__catnote {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
-  gap: 6px;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 8px;
   align-items: center;
+  min-width: 0;
 }
 .cost-row.is-editing input,
 .cost-edit__catnote .ui-select__trigger {
@@ -2251,13 +2299,12 @@ input[type="checkbox"]:disabled {
 
 .wb-pool-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 7px 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 0;
   border-bottom: 1px solid var(--line);
   font-size: 12px;
-  flex-wrap: wrap;
 }
 .wb-pool-row:last-child { border-bottom: none; }
 .wb-pool-row__left {
@@ -2266,6 +2313,17 @@ input[type="checkbox"]:disabled {
   gap: 8px;
   flex-wrap: wrap;
   min-width: 0;
+}
+.wb-pool-row .toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+.wb-pool-row .toolbar button {
+  white-space: nowrap;
+  flex: none;
 }
 .wb-code-key {
   font-family: var(--f-mono);
@@ -2457,10 +2515,27 @@ input[type="checkbox"]:disabled {
 .tag.is-red { color: var(--red); border-color: rgba(255, 51, 0, 0.55); }
 .tag.is-solid { background: var(--paper); color: var(--ink); border-color: var(--paper); font-weight: 700; }
 
+@media (max-width: 1080px) {
+  .cost-form.cost-form--struct {
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .cost-form.cost-form--struct > .field:nth-child(2) {
+    grid-column: 1 / -1;
+  }
+  .cost-form.cost-form--struct .cost-form__btn {
+    grid-column: 1 / -1;
+  }
+  .cost-row.cost-row--struct {
+    grid-template-columns: 1fr auto;
+    gap: 8px 12px;
+  }
+  .cost-row.cost-row--struct.cost-row--head {
+    display: none;
+  }
+}
+
 @media (max-width: 900px) {
-  .cost-form--struct { grid-template-columns: 1fr 1fr; }
-  .cost-row--struct { grid-template-columns: 1fr auto; gap: 6px 10px; }
-  .cost-row--struct.cost-row--head { display: none; }
   .wb-site-form,
   .wb-site-edit-inline,
   .wb-key-grid,
@@ -2802,3 +2877,406 @@ button.ov-stat-card:hover {
   .ov-kpi:last-child { border-bottom: none; }
 }
 
+
+/* ============================================================================
+   支付宝投诉多图申诉举证套件（纯净白底黑字，适合直接截图或打印 PDF）
+   ============================================================================ */
+.ev-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 9800;
+  background: #e5e7eb;
+  color: #111827;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.ev-modal.is-hidden {
+  display: none !important;
+}
+.ev-toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 20px;
+  background: #111827;
+  color: #f9fafb;
+  border-bottom: 1px solid #374151;
+}
+.ev-toolbar__tabs,
+.ev-toolbar__acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ev-tab {
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid #374151;
+  background: #1f2937;
+  color: #d1d5db;
+  font-size: 13px;
+  cursor: pointer;
+}
+.ev-tab.is-active {
+  background: #ffffff;
+  color: #111827;
+  border-color: #ffffff;
+  font-weight: 600;
+}
+.ev-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #d1d5db;
+  margin-right: 4px;
+  cursor: pointer;
+}
+.ev-stage {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding: 28px 20px 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+}
+.ev-sheet {
+  width: min(760px, 100%);
+  background: #ffffff;
+  color: #111827;
+  border: 1px solid #d1d5db;
+  border-radius: 10px;
+  padding: 28px 32px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.08);
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+.ev-sheet__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 16px;
+  border-bottom: 2px solid #111827;
+  margin-bottom: 18px;
+}
+.ev-sheet__title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: #111827;
+}
+.ev-sheet__sub {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #6b7280;
+}
+.ev-sheet__badge {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 4px;
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.ev-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 20px;
+  margin-bottom: 16px;
+}
+.ev-kv {
+  padding: 10px 12px;
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+}
+.ev-kv__k {
+  font-size: 11px;
+  color: #6b7280;
+  margin-bottom: 4px;
+}
+.ev-kv__v {
+  font-size: 13px;
+  font-weight: 600;
+  color: #111827;
+  word-break: break-all;
+}
+.ev-kv__v--mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.ev-agree-preview {
+  padding: 14px 16px;
+  border: 1px solid #fca5a5;
+  background: #fef2f2;
+  border-radius: 8px;
+  margin-bottom: 16px;
+}
+.ev-agree-preview__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: #7f1d1d;
+}
+.ev-agree-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  flex: none;
+  margin-top: 2px;
+}
+.ev-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 18px;
+  border-left: 2px solid #111827;
+  display: grid;
+  gap: 14px;
+}
+.ev-timeline li {
+  position: relative;
+  padding-left: 14px;
+}
+.ev-timeline li::before {
+  content: "";
+  position: absolute;
+  left: -25px;
+  top: 5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #111827;
+  border: 2px solid #ffffff;
+}
+.ev-tl__time {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: #4b5563;
+}
+.ev-tl__title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #111827;
+  margin: 2px 0;
+}
+.ev-tl__desc {
+  font-size: 12px;
+  color: #4b5563;
+  line-height: 1.55;
+  word-break: break-all;
+}
+.ev-foot {
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px dashed #d1d5db;
+  font-size: 11px;
+  color: #6b7280;
+  line-height: 1.6;
+}
+@media print {
+  body > *:not(#evidenceModal) {
+    display: none !important;
+  }
+  .ev-modal {
+    position: static;
+    background: #ffffff;
+    overflow: visible;
+  }
+  .ev-toolbar {
+    display: none !important;
+  }
+  .ev-stage {
+    padding: 0;
+    overflow: visible;
+  }
+  .ev-sheet {
+    width: 100%;
+    box-shadow: none;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    margin-bottom: 16px;
+  }
+}
+
+/* ============================================================================
+   工作台领卡后 3 行布局 & 低调悬停显著按钮
+   ============================================================================ */
+.tag.is-amber {
+  color: #f5b942;
+  border-color: rgba(245, 185, 66, 0.42);
+  background: rgba(245, 185, 66, 0.08);
+}
+.wb-site-tag {
+  color: var(--dim);
+  border-color: var(--line);
+  background: transparent;
+}
+.wb-track__code-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.wb-track__code-row .wb-code-key {
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.wb-track__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.08);
+}
+.wb-track__foot-left,
+.wb-track__foot-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+.wb-track__foot button {
+  white-space: nowrap;
+}
+.wb-act-ok,
+.wb-act-fail {
+  padding: 4px 10px;
+  font-family: var(--f-mono);
+  font-size: 11.5px;
+  line-height: 1.3;
+  letter-spacing: 0.04em;
+  border-radius: 0;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.wb-act-ok:hover,
+.wb-act-ok:active {
+  background: var(--paper);
+  border-color: var(--paper);
+  color: var(--ink);
+}
+.wb-act-fail:hover,
+.wb-act-fail:active {
+  background: var(--red);
+  border-color: var(--red);
+  color: var(--paper);
+}
+.wb-pool-row .btn-ghost.is-muted {
+  opacity: 0.55;
+  cursor: help;
+}
+
+/* ============================================================================
+   工作台大号勾选热区 & 批量处理抽屉选项
+   ============================================================================ */
+.wb-card__chk {
+  flex: none;
+  width: 44px;
+  align-self: stretch;
+  margin: -12px 0 -12px -14px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-right: 1px solid var(--line);
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+.wb-card__chk:hover {
+  background: rgba(243, 239, 231, 0.06);
+}
+.wb-card__chk input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--red, #ff3300);
+}
+.wb-batch-opts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.wb-batch-opt {
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  color: var(--dim);
+  font-family: var(--f-mono);
+  font-size: 13px;
+  text-align: center;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.wb-batch-opt.is-active {
+  background: var(--paper);
+  border-color: var(--paper);
+  color: var(--ink);
+  font-weight: 700;
+}
+.wb-batch-summary {
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 255, 255, 0.03);
+  font-size: 13px;
+  line-height: 1.7;
+  margin-bottom: 16px;
+}
+
+/* ============================================================================
+   工作台账号展开：小巧拆分快复条（窄屏自适应不乱）
+   ============================================================================ */
+.wb-quick-copy {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+.wb-qbtn {
+  padding: 3px 8px;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  line-height: 1.3;
+  letter-spacing: 0.03em;
+  border-radius: 0;
+  border: 1px solid var(--line-strong);
+  background: rgba(243, 239, 231, 0.04);
+  color: var(--paper);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.wb-qbtn:hover {
+  background: var(--paper);
+  border-color: var(--paper);
+  color: var(--ink);
+}
+.wb-qbtn.is-copied {
+  background: var(--paper);
+  border-color: var(--paper);
+  color: var(--ink);
+  font-weight: 700;
+}

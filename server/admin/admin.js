@@ -20,8 +20,7 @@
   const DISPATCH_META = {
     available: { label: "未出货", cls: "available" },
     manual: { label: "人工出货", cls: "manual" },
-    xianyu: { label: "咸鱼放行", cls: "xianyu" },
-    auto: { label: "历史自动", cls: "auto" },
+    auto: { label: "扫码自动发货", cls: "auto" },
     locked: { label: "锁定中", cls: "locked" },
   };
 
@@ -30,17 +29,15 @@
     if (it.status === "sold") {
       const ono = String(it.order_no || "");
       if (ono.startsWith("MANUAL")) return "manual";
-      if (ono.startsWith("XY:")) return "xianyu";
       return "auto";
     }
     return it.status || "available";
   }
 
-  const XY_STATUS_TEXT = {
-    need_confirm: "提醒：未收货",
-    need_review: "提醒：未好评",
-    released: "待买家提货",
-    claimed: "已提货",
+  const ORD_STATUS_TEXT = {
+    pending: "待支付",
+    delivered: "已发货",
+    expired: "已过期",
   };
 
   const COST_CAT_LABEL = {
@@ -440,9 +437,8 @@
      ========================================================================= */
   async function loadOverview() {
     const ov = await api("/api/admin/overview");
-    const xy = ov.xianyu || { total: 0, total_count: 0, total_qty: 0, claimed_count: 0, waiting_count: 0, today: 0, today_count: 0, week: 0, week_count: 0 };
-    const legacy = ov.legacy_revenue || { total: 0, total_count: 0, today: 0, today_count: 0 };
-    updateWaitingBadge(xy.waiting_count);
+    const ord = ov.orders || { total: 0, total_count: 0, total_qty: 0, pending_count: 0, viewed_count: 0, today: 0, today_count: 0, week: 0, week_count: 0 };
+    updateWaitingBadge(ord.pending_count);
 
     const restock = ov.restock || { total: 0, skus: 0 };
     const manual = ov.manual_dispatch || {
@@ -457,12 +453,12 @@
       week_est: 0,
     };
     const totalSales = ov.total_sales || {
-      total: xy.total + legacy.total + manual.total_est,
-      total_count: xy.total_qty + legacy.total_count + manual.total_count,
-      today: xy.today + legacy.today + manual.today_est,
-      today_count: xy.today_count + legacy.today_count + manual.today_count,
-      week: xy.week + manual.week_est,
-      week_count: xy.week_count + manual.week_count,
+      total: ord.total + manual.total_est,
+      total_count: ord.total_qty + manual.total_count,
+      today: ord.today + manual.today_est,
+      today_count: ord.today_count + manual.today_count,
+      week: ord.week + manual.week_est,
+      week_count: ord.week_count + manual.week_count,
     };
     const cost = ov.cost || { total: 0, total_count: 0, today: 0, today_count: 0, week: 0, week_count: 0 };
     const profit = ov.profit || {
@@ -510,11 +506,9 @@
         </div>
       `;
 
-      const xyVal = p === "today" ? xy.today : p === "week" ? xy.week : xy.total;
+      const ordVal = p === "today" ? ord.today : p === "week" ? ord.week : ord.total;
       const manVal = p === "today" ? manual.today_est : p === "week" ? manual.week_est : manual.total_est;
-      const legVal = p === "today" ? legacy.today : p === "week" ? 0 : legacy.total;
-      const splitParts = [`咸鱼 ${fmtMoney(xyVal)}`, `人工 ${fmtMoney(manVal)}`];
-      if (legVal > 0) splitParts.push(`历史 ${fmtMoney(legVal)}`);
+      const splitParts = [`扫码 ${fmtMoney(ordVal)}`, `人工 ${fmtMoney(manVal)}`];
 
       $("ovStatusStrip").innerHTML = `
         <button type="button" class="ov-stat-card" id="ovGoWarehouse">
@@ -524,12 +518,12 @@
           </div>
           <span class="ov-stat-card__go">去仓库 →</span>
         </button>
-        <button type="button" class="ov-stat-card ${xy.waiting_count > 0 ? "is-alert" : ""}" id="ovGoRelease">
+        <button type="button" class="ov-stat-card ${ord.pending_count > 0 ? "is-alert" : ""}" id="ovGoRelease">
           <div>
-            <div class="ov-stat-card__k">待买家提货</div>
-            <div class="ov-stat-card__v ${xy.waiting_count > 0 ? "is-red" : ""}">${xy.waiting_count} 单</div>
+            <div class="ov-stat-card__k">待支付订单</div>
+            <div class="ov-stat-card__v ${ord.pending_count > 0 ? "is-red" : ""}">${ord.pending_count} 单</div>
           </div>
-          <span class="ov-stat-card__go">去放行 →</span>
+          <span class="ov-stat-card__go">看订单 →</span>
         </button>
         <div class="ov-stat-card">
           <div>
@@ -537,6 +531,19 @@
             <div class="ov-stat-card__v ov-stat-card__v--text">${splitParts.join(" / ")}</div>
           </div>
         </div>
+        ${
+          !ov.pay_ready
+            ? `
+          <button type="button" class="ov-stat-card is-alert" id="ovGoPayCfg">
+            <div>
+              <div class="ov-stat-card__k">支付宝码支付</div>
+              <div class="ov-stat-card__v is-red">未配置 PID/KEY</div>
+            </div>
+            <span class="ov-stat-card__go">去设置 →</span>
+          </button>
+        `
+            : ""
+        }
         ${
           restock.total > 0
             ? `
@@ -554,6 +561,7 @@
 
       $("ovGoWarehouse")?.addEventListener("click", () => switchTab("warehouse"));
       $("ovGoRelease")?.addEventListener("click", () => switchTab("release"));
+      $("ovGoPayCfg")?.addEventListener("click", () => switchTab("settings"));
       $("ovGoRestock")?.addEventListener("click", () => switchTab("warehouse"));
     }
 
@@ -810,16 +818,16 @@
   }
 
   /* =========================================================================
-     02 放行（咸鱼订单号放行 · 方案 1B）
+     02 订单（支付宝扫码自动发货 + 查单同步 + 人工补单 + 多图申诉举证套件）
      ========================================================================= */
-  $("xyStatusFilter").addEventListener("change", () => {
+  $("xyStatusFilter")?.addEventListener("change", () => {
     state.xyStatusFilter = $("xyStatusFilter").value;
     loadRelease();
   });
-  enhanceSelect($("xyStatusFilter"), true);
+  if ($("xyStatusFilter")) enhanceSelect($("xyStatusFilter"), true);
 
   let xySearchTimer = null;
-  $("xySearch").addEventListener("input", () => {
+  $("xySearch")?.addEventListener("input", () => {
     clearTimeout(xySearchTimer);
     xySearchTimer = setTimeout(() => {
       state.xySearch = $("xySearch").value.trim();
@@ -827,139 +835,271 @@
     }, 220);
   });
 
-  function syncReleaseSkuSelect() {
-    const sel = $("fXySku");
-    if (!sel) return;
-    const prev = sel.value;
-    sel.innerHTML = state.skus.length
-      ? state.skus
-          .map(
-            (s) =>
-              `<option value="${esc(s.id)}">${esc(s.title)}（余 ${s.available} · ${fmtMoney(s.effective_price)}）</option>`
-          )
-          .join("")
-      : '<option value="">请先去「仓库」上架商品</option>';
-    if (prev && state.skus.some((s) => s.id === prev)) sel.value = prev;
-    enhanceSelect(sel, false);
+  function parseUaLabel(ua) {
+    const s = String(ua || "");
+    if (!s) return "未知设备";
+    const os = /iPhone|iPad|iOS/i.test(s)
+      ? "iPhone / iOS"
+      : /Android/i.test(s)
+      ? "Android 手机"
+      : /Mac OS X/i.test(s)
+      ? "macOS 电脑"
+      : /Windows/i.test(s)
+      ? "Windows 电脑"
+      : "其他设备";
+    const br = /AlipayClient/i.test(s)
+      ? "支付宝内置浏览器"
+      : /MicroMessenger/i.test(s)
+      ? "微信内置浏览器"
+      : /Edg\//i.test(s)
+      ? "Edge"
+      : /Chrome\//i.test(s)
+      ? "Chrome"
+      : /Safari\//i.test(s)
+      ? "Safari"
+      : "浏览器";
+    return `${os} · ${br}`;
   }
 
-  async function submitMarkStatus(status) {
-    const orderNo = $("fXyOrderNo").value.trim();
-    const skuId = $("fXySku").value;
-    const qty = parseInt($("fXyQty").value || "1", 10);
-    const amtRaw = $("fXyAmount").value.trim();
-    const note = $("fXyNote").value.trim();
-    if (!orderNo) return toast("请先粘贴咸鱼订单号", true);
-    if (!skuId) return toast("请选择对应商品", true);
-    const body = { order_no: orderNo, sku: skuId, status, qty };
-    if (amtRaw !== "") body.amount = parseFloat(amtRaw);
-    if (note) body.note = note;
+  function maskIpText(ip, doMask) {
+    const s = String(ip || "").trim();
+    if (!s) return "—";
+    if (!doMask) return s;
+    const parts = s.split(".");
+    if (parts.length === 4) return `${parts[0]}.${parts[1]}.*.*`;
+    return s.slice(0, 6) + "***";
+  }
+
+  function fmtFullTime(ts) {
+    if (!ts) return "—";
+    const d = new Date(Number(ts) * 1000);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  }
+
+  function buildAlipaySpeech(d) {
+    const agreedStr = fmtFullTime(d.agreed_at || d.created_at);
+    const paidStr = fmtFullTime(d.paid_at || d.delivered_at);
+    const delivStr = fmtFullTime(d.delivered_at || d.paid_at);
+    const viewPart = d.first_view_at
+      ? `后台日志显示买家同设备于 ${fmtFullTime(d.first_view_at)} 打开交付页查看（累计查看 ${d.claim_count || 1} 次）`
+      : "系统已完成唯一数字凭证自动发放，买家可凭订单号随时提取";
+    const copyPart = d.first_copy_at
+      ? `，并于 ${fmtFullTime(d.first_copy_at)} 点击「一键复制」完成提取（累计复制 ${d.copy_count || 1} 次）`
+      : "";
+    return `本交易为在线即时交付型数字服务（无实体快递物流）。买家于 ${agreedStr} 在本站主动勾选同意《一次性数字交付售出不退不换协议》（${d.agree_ver || "v2026.12"}）后发起支付；${paidStr} 支付宝实付 ¥${d.actual_money || Number(d.amount || 0).toFixed(2)} 到账，${delivStr} 系统已自动完成唯一数字凭证发放；${viewPart}${copyPart}。商品已完整履约且发出后不可回收，拒绝恶意退款，烦请核实驳回。`;
+  }
+
+  let currentEvidenceData = null;
+  let currentEvidenceView = "card1";
+
+  function renderEvidenceSheets() {
+    const d = currentEvidenceData;
+    const stage = $("evStage");
+    if (!d || !stage) return;
+    const doMask = Boolean($("evMaskIp")?.checked);
+    const cIp = maskIpText(d.client_ip, doMask);
+    const vIp = maskIpText(d.view_ip || d.client_ip, doMask);
+    const cpIp = maskIpText(d.copy_ip || d.view_ip || d.client_ip, doMask);
+    const uaText = parseUaLabel(d.client_ua);
+    const vUaText = parseUaLabel(d.view_ua || d.client_ua);
+    const originTxt = d.site_origin || window.location.origin;
+
+    const card1 = `
+      <section class="ev-sheet" data-ev-card="card1">
+        <div class="ev-sheet__head">
+          <div>
+            <h3 class="ev-sheet__title">图 1 · 在线数字服务买前确认凭证</h3>
+            <div class="ev-sheet__sub">商户名称：${esc(d.merchant_name)} ｜ 经营类目：${esc(d.merchant_category)} ｜ 站点：${esc(originTxt)}</div>
+          </div>
+          <span class="ev-sheet__badge">买前已勾选同意</span>
+        </div>
+        <div class="ev-agree-preview">
+          <div class="ev-agree-preview__row">
+            <span class="ev-agree-check">✓</span>
+            <div>
+              <strong>已强制勾选同意《一次性数字交付售出不退不换协议》（版本 ${esc(d.agree_ver || "v2026.12")}）</strong><br>
+              ${esc(d.agree_text || "")}
+            </div>
+          </div>
+        </div>
+        <div class="ev-grid">
+          <div class="ev-kv"><div class="ev-kv__k">本站订单号</div><div class="ev-kv__v ev-kv__v--mono">${esc(d.order_no)}</div></div>
+          <div class="ev-kv"><div class="ev-kv__k">协议勾选确认时间</div><div class="ev-kv__v ev-kv__v--mono">${esc(fmtFullTime(d.agreed_at || d.created_at))}</div></div>
+          <div class="ev-kv"><div class="ev-kv__k">确认操作 IP</div><div class="ev-kv__v ev-kv__v--mono">${esc(cIp)}</div></div>
+          <div class="ev-kv"><div class="ev-kv__k">买方设备 / 浏览器</div><div class="ev-kv__v">${esc(uaText)}</div></div>
+        </div>
+        <div class="ev-foot">说明：本系统下单接口启用后端强校验（未勾选协议无法生成支付码）。上述确认记录与时间戳在买方发起支付前自动落库留痕。</div>
+      </section>
+    `;
+
+    const card2 = `
+      <section class="ev-sheet" data-ev-card="card2">
+        <div class="ev-sheet__head">
+          <div>
+            <h3 class="ev-sheet__title">图 2 · 订单与收款交叉核对凭证</h3>
+            <div class="ev-sheet__sub">商户名称：${esc(d.merchant_name)} ｜ 经营类目：${esc(d.merchant_category)}</div>
+          </div>
+          <span class="ev-sheet__badge">已收款 · 已履约</span>
+        </div>
+        <div class="ev-grid">
+          <div class="ev-kv"><div class="ev-kv__k">中性商品名称（合规）</div><div class="ev-kv__v">${esc(d.pay_name)}</div></div>
+          <div class="ev-kv"><div class="ev-kv__k">支付方式</div><div class="ev-kv__v">支付宝（Alipay）</div></div>
+          <div class="ev-kv"><div class="ev-kv__k">本站订单号</div><div class="ev-kv__v ev-kv__v--mono">${esc(d.order_no)}</div></div>
+          <div class="ev-kv"><div class="ev-kv__k">支付平台流水号（trade_no）</div><div class="ev-kv__v ev-kv__v--mono">${esc(d.epay_trade_no || "人工核对到账")}</div></div>
+          ${d.api_trade_no ? `<div class="ev-kv"><div class="ev-kv__k">接口方交易号（api_trade_no）</div><div class="ev-kv__v ev-kv__v--mono">${esc(d.api_trade_no)}</div></div>` : ""}
+          <div class="ev-kv"><div class="ev-kv__k">标价 / 实际到账金额</div><div class="ev-kv__v ev-kv__v--mono">¥${Number(d.amount || 0).toFixed(2)} / 实付 ¥${esc(d.actual_money || Number(d.amount || 0).toFixed(2))}</div></div>
+          <div class="ev-kv"><div class="ev-kv__k">订单创建时间</div><div class="ev-kv__v ev-kv__v--mono">${esc(fmtFullTime(d.created_at))}</div></div>
+          <div class="ev-kv"><div class="ev-kv__k">支付宝到账确认时间</div><div class="ev-kv__v ev-kv__v--mono">${esc(fmtFullTime(d.paid_at || d.delivered_at))}</div></div>
+        </div>
+        <div class="ev-foot">建议搭配：请另附一张支付平台（pay.xioz.cn）后台同订单号的已支付记录截图，与本凭证的精确金额与秒级到账时间交叉印证。</div>
+      </section>
+    `;
+
+    const card3 = `
+      <section class="ev-sheet" data-ev-card="card3">
+        <div class="ev-sheet__head">
+          <div>
+            <h3 class="ev-sheet__title">图 3 · 自动交付与买方提取时间轴</h3>
+            <div class="ev-sheet__sub">订单号：${esc(d.order_no)} ｜ 累计查看：${d.claim_count || 0} 次 ｜ 一键复制：${d.copy_count || 0} 次</div>
+          </div>
+          <span class="ev-sheet__badge">${d.copy_count > 0 ? "买方已复制提取" : d.claim_count > 0 ? "买方已查看" : "系统已自动签发"}</span>
+        </div>
+        <ul class="ev-timeline">
+          <li>
+            <div class="ev-tl__time">${esc(fmtFullTime(d.agreed_at || d.created_at))}</div>
+            <div class="ev-tl__title">买方勾选同意不退不换协议并创建订单</div>
+            <div class="ev-tl__desc">IP：${esc(cIp)} ｜ 设备：${esc(uaText)} ｜ 协议版本：${esc(d.agree_ver || "v2026.12")}</div>
+          </li>
+          <li>
+            <div class="ev-tl__time">${esc(fmtFullTime(d.paid_at || d.delivered_at))}</div>
+            <div class="ev-tl__title">支付宝收款到账确认（MD5 回调验签通过）</div>
+            <div class="ev-tl__desc">实付金额：¥${esc(d.actual_money || Number(d.amount || 0).toFixed(2))} ｜ 平台单号：${esc(d.epay_trade_no || "人工核对")}</div>
+          </li>
+          <li>
+            <div class="ev-tl__time">${esc(fmtFullTime(d.delivered_at || d.paid_at))}</div>
+            <div class="ev-tl__title">系统自动签发唯一电子凭证（在线即时交付，无实体物流）</div>
+            <div class="ev-tl__desc">隐私脱敏摘要：<code>${esc(d.delivered_mask || "***")}</code> ｜ 完整性指纹 SHA-256：<code>${esc((d.delivered_sha || "").slice(0, 32) || "—")}</code></div>
+          </li>
+          ${
+            d.first_view_at
+              ? `<li>
+                  <div class="ev-tl__time">${esc(fmtFullTime(d.first_view_at))}</div>
+                  <div class="ev-tl__title">买方打开交付页查看电子凭证</div>
+                  <div class="ev-tl__desc">查看 IP：${esc(vIp)} ｜ 设备：${esc(vUaText)} ｜ 累计查看 ${d.claim_count || 1} 次（最近一次：${esc(fmtFullTime(d.last_claim_at || d.first_view_at))}）</div>
+                </li>`
+              : ""
+          }
+          ${
+            d.first_copy_at
+              ? `<li>
+                  <div class="ev-tl__time">${esc(fmtFullTime(d.first_copy_at))}</div>
+                  <div class="ev-tl__title">买方主动点击「一键复制」完成提取</div>
+                  <div class="ev-tl__desc">操作 IP：${esc(cpIp)} ｜ 累计点击复制 ${d.copy_count || 1} 次</div>
+                </li>`
+              : ""
+          }
+        </ul>
+        <div class="ev-foot">隐私声明：为保护买方信息安全，原始电子凭证内容已做脱敏打码与 SHA-256 指纹留证；本交易为即时交付型数字服务，发出后不可逆回收。</div>
+      </section>
+    `;
+
+    if (currentEvidenceView === "card1") stage.innerHTML = card1;
+    else if (currentEvidenceView === "card2") stage.innerHTML = card2;
+    else if (currentEvidenceView === "card3") stage.innerHTML = card3;
+    else stage.innerHTML = card1 + card2 + card3;
+  }
+
+  async function openEvidenceModal(orderNo) {
     try {
-      await api("/api/admin/xianyu-orders/mark", { method: "POST", body });
-      $("fXyOrderNo").value = "";
-      $("fXyQty").value = "1";
-      $("fXyAmount").value = "";
-      $("fXyNote").value = "";
-      toast(status === "need_confirm" ? "已标记为「未确认收货」（未扣库存）" : "已标记为「未好评」（未扣库存）");
-      await loadRelease();
+      const d = await api(`/api/admin/orders/${encodeURIComponent(orderNo)}/detail`);
+      currentEvidenceData = d;
+      currentEvidenceView = "card1";
+      document.querySelectorAll("#evTabs .ev-tab").forEach((b) => {
+        b.classList.toggle("is-active", b.dataset.evView === "card1");
+      });
+      $("evidenceModal").classList.remove("is-hidden");
+      renderEvidenceSheets();
     } catch (err) {
       toast(err.message, true);
     }
   }
 
-  $("btnMarkNeedConfirm")?.addEventListener("click", () => submitMarkStatus("need_confirm"));
-  $("btnMarkNeedReview")?.addEventListener("click", () => submitMarkStatus("need_review"));
-
-  $("releaseForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const orderNo = $("fXyOrderNo").value.trim();
-    const skuId = $("fXySku").value;
-    const qty = parseInt($("fXyQty").value || "1", 10);
-    const amtRaw = $("fXyAmount").value.trim();
-    const note = $("fXyNote").value.trim();
-    if (!orderNo) return toast("请粘贴咸鱼订单号", true);
-    if (!skuId) return toast("请选择对应商品", true);
-
-    const body = { order_no: orderNo, sku: skuId, qty };
-    if (amtRaw !== "") body.amount = parseFloat(amtRaw);
-    if (note) body.note = note;
-
-    try {
-      const res = await api("/api/admin/xianyu-orders/release", { method: "POST", body });
-      $("fXyOrderNo").value = "";
-      $("fXyQty").value = "1";
-      $("fXyAmount").value = "";
-      $("fXyNote").value = "";
-      toast(`已放行 ${res.order_no}（${res.qty} 件）`);
-      await loadRelease();
-    } catch (err) {
-      toast(err.message, true);
-    }
+  $("evTabs")?.addEventListener("click", (e) => {
+    const btn = e.target.closest(".ev-tab");
+    if (!btn) return;
+    currentEvidenceView = btn.dataset.evView || "card1";
+    document.querySelectorAll("#evTabs .ev-tab").forEach((b) => b.classList.toggle("is-active", b === btn));
+    renderEvidenceSheets();
   });
+  $("evMaskIp")?.addEventListener("change", renderEvidenceSheets);
+  $("evCopySpeechBtn")?.addEventListener("click", () => {
+    if (!currentEvidenceData) return;
+    copyText(buildAlipaySpeech(currentEvidenceData));
+    toast("已复制支付宝申诉文字说明，可直接粘贴到投诉申诉框");
+  });
+  $("evPrintBtn")?.addEventListener("click", () => {
+    currentEvidenceView = "all";
+    document.querySelectorAll("#evTabs .ev-tab").forEach((b) => b.classList.toggle("is-active", b.dataset.evView === "all"));
+    renderEvidenceSheets();
+    setTimeout(() => window.print(), 120);
+  });
+  $("evCloseBtn")?.addEventListener("click", () => $("evidenceModal").classList.add("is-hidden"));
 
   async function loadRelease() {
     const qs = new URLSearchParams({ limit: "200" });
     if (state.xyStatusFilter) qs.set("status", state.xyStatusFilter);
     if (state.xySearch) qs.set("q_str", state.xySearch);
-    const [skuData, ordData] = await Promise.all([
-      api("/api/admin/skus"),
-      api("/api/admin/xianyu-orders?" + qs.toString()),
-    ]);
-    state.skus = skuData.items || [];
+    const ordData = await api("/api/admin/orders?" + qs.toString());
     state.xyOrders = ordData.items || [];
-    syncReleaseSkuSelect();
 
     if (!state.xyStatusFilter && !state.xySearch) {
-      updateWaitingBadge(state.xyOrders.filter((o) => o.status === "released").length);
+      updateWaitingBadge(state.xyOrders.filter((o) => o.status === "pending").length);
     }
 
     const el = $("xyOrderList");
     if (!state.xyOrders.length) {
-      el.innerHTML = '<div class="empty">暂无咸鱼放行记录。在上方粘贴买家已「确认收货 + 好评」的咸鱼订单号即可一键放行。</div>';
+      el.innerHTML = '<div class="empty">暂无支付宝扫码订单。买家在前台扫码下单后会自动出现在这里。</div>';
       return;
     }
 
     el.innerHTML = `
       <div class="xy-row xy-row--head">
-        <div>咸鱼订单号 / 放行时间</div>
+        <div>本站订单号 / 下单时间</div>
         <div>商品</div>
-        <div>数量</div>
-        <div>金额</div>
-        <div>提货状态</div>
-        <div>备注</div>
+        <div>实付金额</div>
+        <div>状态 / 提货留痕</div>
+        <div>平台流水号 / IP</div>
         <div style="text-align:right">操作</div>
       </div>
       ${state.xyOrders
         .map(
           (o) => `
-        <div class="xy-row">
+        <div class="xy-row" style="grid-template-columns:1.5fr 1.1fr .8fr 1.1fr 1.2fr 1.4fr">
           <div>
             <div class="num xy-row__no">${esc(o.order_no)}</div>
             <div class="mono-dim xy-row__time">${fmtTime(o.created_at)}</div>
           </div>
           <div>${esc(o.sku_title)}</div>
-          <div class="num">${o.qty} 件</div>
-          <div class="num">${fmtMoney(o.amount)}</div>
+          <div class="num">¥${esc(o.actual_money || Number(o.amount || 0).toFixed(2))}</div>
           <div>
-            <span class="tag ${esc(o.status)}">${esc(XY_STATUS_TEXT[o.status] || o.status)}</span>
-            ${o.claim_count > 0 ? `<div class="mono-dim" style="margin-top:2px">查过 ${o.claim_count} 次</div>` : ""}
+            <span class="tag ${esc(o.status === "delivered" ? "claimed" : o.status === "pending" ? "released" : "need_confirm")}">${esc(ORD_STATUS_TEXT[o.status] || o.status)}</span>
+            ${o.status === "delivered" ? `<div class="mono-dim" style="margin-top:2px">查 ${o.claim_count || 0} 次 · 复 ${o.copy_count || 0} 次</div>` : ""}
           </div>
-          <div class="mono-dim">${esc(o.note || "—")}</div>
+          <div class="mono-dim" style="font-size:12px;word-break:break-all">
+            ${esc(o.epay_trade_no || "—")}<br>
+            ${esc(o.client_ip || "")}
+          </div>
           <div class="xy-row__act">
             ${
-              o.status === "need_confirm" || o.status === "need_review"
+              o.status === "delivered"
                 ? `
-                  <button type="button" class="btn-solid btn-sm" data-xy-promote="${esc(o.order_no)}">一键放行</button>
-                  <button type="button" class="btn-ghost btn-sm" data-xy-switch="${esc(o.order_no)}" data-next-st="${o.status === "need_confirm" ? "need_review" : "need_confirm"}">${o.status === "need_confirm" ? "改标未好评" : "改标未收货"}</button>
-                  <button type="button" class="btn-danger btn-sm" data-xy-revoke="${esc(o.order_no)}">删除</button>
+                  <button type="button" class="btn-solid btn-sm" data-ord-evidence="${esc(o.order_no)}">申诉举证套件</button>
+                  <button type="button" class="btn-ghost btn-sm" data-ord-detail="${esc(o.order_no)}">查看账号</button>
                 `
                 : `
-                  <button type="button" class="btn-ghost btn-sm" data-xy-detail="${esc(o.order_no)}">查看账号</button>
-                  ${
-                    o.claim_count === 0
-                      ? `<button type="button" class="btn-danger btn-sm" data-xy-revoke="${esc(o.order_no)}">撤销</button>`
-                      : ""
-                  }
+                  <button type="button" class="btn-ghost btn-sm" data-ord-sync="${esc(o.order_no)}">查单同步</button>
+                  <button type="button" class="btn-solid btn-sm" data-ord-fulfill="${esc(o.order_no)}">人工补单</button>
                 `
             }
           </div>
@@ -969,59 +1109,40 @@
         .join("")}
     `;
 
-    el.querySelectorAll("[data-xy-promote]").forEach((btn) => {
+    el.querySelectorAll("[data-ord-evidence]").forEach((btn) => {
+      btn.addEventListener("click", () => openEvidenceModal(btn.dataset.ordEvidence));
+    });
+    el.querySelectorAll("[data-ord-detail]").forEach((btn) => {
+      btn.addEventListener("click", () => openOrderDetailDrawer(btn.dataset.ordDetail));
+    });
+    el.querySelectorAll("[data-ord-sync]").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        const ono = btn.dataset.xyPromote;
+        const ono = btn.dataset.ordSync;
+        try {
+          const res = await api(`/api/admin/orders/${encodeURIComponent(ono)}/sync`, { method: "POST" });
+          toast(res.message || "查单完成", !res.synced);
+          await loadRelease();
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+    });
+    el.querySelectorAll("[data-ord-fulfill]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const ono = btn.dataset.ordFulfill;
         const ok = await confirmModal({
-          title: `正式放行 ${ono}？`,
-          desc: "确认买家已完成「确认收货 + 好评」后，将自动扣减库存并绑定账号。",
-          okText: "确认放行",
+          title: `确认人工补单 ${ono}？`,
+          desc: "请先在支付宝小号账单核对已实际收到该笔款项。确认后将立即扣减 1 条库存并标记为已发货。",
+          okText: "确认收款并补发",
           danger: false,
         });
         if (!ok) return;
         try {
-          await api(`/api/admin/xianyu-orders/${encodeURIComponent(ono)}/promote`, { method: "POST" });
-          toast(`已放行 ${ono}`);
-          await loadRelease();
-        } catch (err) {
-          toast(err.message, true);
-        }
-      });
-    });
-    el.querySelectorAll("[data-xy-switch]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const ono = btn.dataset.xySwitch;
-        const nextSt = btn.dataset.nextSt;
-        const ord = state.xyOrders.find((x) => x.order_no === ono);
-        if (!ord) return;
-        try {
-          await api("/api/admin/xianyu-orders/mark", {
+          await api(`/api/admin/orders/${encodeURIComponent(ono)}/fulfill`, {
             method: "POST",
-            body: { order_no: ono, sku: ord.sku, status: nextSt, qty: ord.qty, amount: ord.amount, note: ord.note },
+            body: { note: "店主核对支付宝到账后人工补单" },
           });
-          toast(nextSt === "need_review" ? "已改标为「未好评」" : "已改标为「未确认收货」");
-          await loadRelease();
-        } catch (err) {
-          toast(err.message, true);
-        }
-      });
-    });
-    el.querySelectorAll("[data-xy-detail]").forEach((btn) => {
-      btn.addEventListener("click", () => openXyDetailDrawer(btn.dataset.xyDetail));
-    });
-    el.querySelectorAll("[data-xy-revoke]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const ono = btn.dataset.xyRevoke;
-        const ok = await confirmModal({
-          title: `撤销放行 ${ono}？`,
-          desc: "买家尚未提货，撤销后该订单号将失效，对应账号会退回「未出货」库存。",
-          okText: "确认撤销",
-          danger: true,
-        });
-        if (!ok) return;
-        try {
-          await api(`/api/admin/xianyu-orders/${encodeURIComponent(ono)}/revoke`, { method: "POST" });
-          toast("已撤销放行并退回库存");
+          toast(`订单 ${ono} 已补单发货`);
           await loadRelease();
         } catch (err) {
           toast(err.message, true);
@@ -1030,18 +1151,19 @@
     });
   }
 
-  async function openXyDetailDrawer(orderNo) {
+  async function openOrderDetailDrawer(orderNo) {
     try {
-      const d = await api(`/api/admin/xianyu-orders/${encodeURIComponent(orderNo)}/detail`);
+      const d = await api(`/api/admin/orders/${encodeURIComponent(orderNo)}/detail`);
       const combined = (d.items || []).map((x) => x.payload).join("\n\n");
       openDrawer(
         d.order_no,
         `${d.sku_title} × ${d.qty}`,
         `
         <div class="mono-dim" style="margin-bottom:16px;line-height:1.75">
-          放行时间：${fmtTime(d.created_at)}<br>
-          成交金额：<strong>${fmtMoney(d.amount)}</strong><br>
-          提货状态：<strong>${esc(XY_STATUS_TEXT[d.status] || d.status)}</strong>${d.claim_count > 0 ? `（共查询 ${d.claim_count} 次，首次 ${fmtTime(d.first_claim_at)}）` : ""}<br>
+          下单时间：${fmtTime(d.created_at)}（IP: ${esc(d.client_ip || "—")}）<br>
+          到账时间：${fmtTime(d.paid_at)} · 实付 <strong>¥${esc(d.actual_money || Number(d.amount || 0).toFixed(2))}</strong><br>
+          平台流水号：${esc(d.epay_trade_no || "—")}<br>
+          提货留痕：查看 <strong>${d.claim_count || 0}</strong> 次（首次 ${fmtTime(d.first_view_at)}）· 复制 <strong>${d.copy_count || 0}</strong> 次（首次 ${fmtTime(d.first_copy_at)}）<br>
           ${d.note ? `备注：${esc(d.note)}` : ""}
         </div>
         <div class="field">
@@ -1049,11 +1171,16 @@
           <textarea id="xyDetailPayload" rows="9" readonly spellcheck="false">${esc(combined)}</textarea>
         </div>
         <div class="toolbar">
+          <button type="button" class="btn-solid" id="btnOpenEvFromDrawer">打开申诉举证套件</button>
           <button type="button" class="btn-ghost" id="btnCopyXyPayload">复制全部原文</button>
-          <button type="button" class="btn-ghost" id="btnCopyXyNo">复制咸鱼订单号</button>
+          <button type="button" class="btn-ghost" id="btnCopyXyNo">复制订单号</button>
         </div>
         `
       );
+      $("btnOpenEvFromDrawer").addEventListener("click", () => {
+        closeDrawer();
+        openEvidenceModal(d.order_no);
+      });
       $("btnCopyXyPayload").addEventListener("click", () => copyText(combined));
       $("btnCopyXyNo").addEventListener("click", () => copyText(d.order_no));
     } catch (err) {
@@ -1149,7 +1276,7 @@
         <div>顺序</div>
         <div>商品</div>
         <div>售价</div>
-        <div>库存（可用 / 已售）</div>
+        <div>可用/已售</div>
         <div>状态</div>
         <div style="text-align:right">操作</div>
       </div>
@@ -1168,7 +1295,7 @@
           </div>
           <div class="sku-price">${renderAdminSkuPrice(s)}</div>
           <div class="sku-stock">
-            <strong>${s.available}</strong> <em>/ 人工 ${s.sold_manual || 0} · 自动 ${s.sold_auto || 0}</em>
+            <div class="sku-stock__nums"><strong>${s.available}</strong><em>/${s.sold || 0}</em></div>
             ${s.restock_count > 0 ? `<span class="restock-pill">催补货 ${s.restock_count}</span>` : ""}
           </div>
           <div class="sku-toggle">
@@ -1355,9 +1482,6 @@
 
   function openSkuDrawer(sku) {
     const isEdit = Boolean(sku);
-    const initSteps = (sku && Array.isArray(sku.secret_steps) && sku.secret_steps.length)
-      ? sku.secret_steps.map((s) => ({ label: s.label || "", phrase: s.phrase || "" }))
-      : [];
     openDrawer(
       "",
       isEdit ? `编辑 · ${sku.title}` : "上架新商品",
@@ -1374,23 +1498,11 @@
         </div>
         <div class="field">
           <label for="fSkuDetail">详细说明（仅点开详情展示，支持换行，选填）</label>
-          <textarea id="fSkuDetail" rows="4" placeholder="例如 发货格式：账号----密码----辅邮&#10;凭咸鱼订单号在本站提货">${esc(sku ? sku.detail || "" : "")}</textarea>
+          <textarea id="fSkuDetail" rows="4" placeholder="例如 发货格式：账号----密码----辅邮&#10;支付宝扫码付款后自动秒发">${esc(sku ? sku.detail || "" : "")}</textarea>
         </div>
         <div class="field">
           <label for="fSkuNotice">注意事项（详情弹窗警示框，选填）</label>
           <textarea id="fSkuNotice" rows="3" placeholder="例如 建议使用对应地区干净节点登录，登录后请尽快自行接管">${esc(sku ? sku.notice || "" : "")}</textarea>
-        </div>
-        <div class="field">
-          <label for="fSkuXianyuHint">对应咸鱼商品指引（选填，例如拍哪个链接/规格）</label>
-          <input id="fSkuXianyuHint" type="text" value="${esc(sku ? sku.xianyu_hint || "" : "")}" placeholder="例如 拍咸鱼店内【1号商品】，做好咸鱼号后随时来填">
-        </div>
-        <div class="steps-editor">
-          <div class="steps-editor__head">
-            <span class="steps-editor__title">咸鱼暗语步骤（按商品固定配置，买家依次复制并打勾解锁）</span>
-            <button type="button" class="btn-ghost btn-sm" id="btnAddStep">+ 加一步</button>
-          </div>
-          <div id="secretStepsList"></div>
-          <div class="mono-dim" style="margin-top:4px">还没想好暗语可以先留空，随时回来填完保存即生效。</div>
         </div>
         <div class="promo-box">
           <div class="promo-box__head">
@@ -1431,33 +1543,6 @@
     $("fSkuTitle").focus();
     $("btnCancelSku").addEventListener("click", closeDrawer);
     if (isEdit) bindSkuModeNav(sku, "edit");
-
-    const stepsBox = $("secretStepsList");
-    function addStepRow(label = "", phrase = "") {
-      const idx = stepsBox.children.length + 1;
-      const row = document.createElement("div");
-      row.className = "step-edit-row";
-      row.innerHTML = `
-        <span class="step-edit-row__idx">0${idx}</span>
-        <div class="step-edit-row__fields">
-          <input type="text" class="js-step-label" value="${esc(label)}" placeholder="步骤提示，例如：去咸鱼私信发送暗语 ${idx}">
-          <input type="text" class="js-step-phrase" value="${esc(phrase)}" placeholder="要买家复制的暗语原文，例如：你好，我想要一只小狗">
-        </div>
-        <button type="button" class="btn-danger btn-sm js-step-del">删</button>
-      `;
-      row.querySelector(".js-step-del").addEventListener("click", () => {
-        row.remove();
-        Array.from(stepsBox.children).forEach((el, i) => {
-          const idxEl = el.querySelector(".step-edit-row__idx");
-          if (idxEl) idxEl.textContent = String(i + 1).padStart(2, "0");
-        });
-      });
-      stepsBox.appendChild(row);
-    }
-    if (initSteps.length) {
-      initSteps.forEach((st) => addStepRow(st.label, st.phrase));
-    }
-    $("btnAddStep").addEventListener("click", () => addStepRow("", ""));
 
     function syncPromoSummary() {
       const sumEl = $("promoSummary");
@@ -1550,12 +1635,6 @@
             promoEndsAt = Math.floor(parsed / 1000);
           }
         }
-        const secretSteps = Array.from(stepsBox.querySelectorAll(".step-edit-row"))
-          .map((row, idx) => ({
-            label: row.querySelector(".js-step-label").value.trim() || `暗语 ${idx + 1}`,
-            phrase: row.querySelector(".js-step-phrase").value.trim(),
-          }))
-          .filter((s) => s.phrase);
         await api("/api/admin/skus", {
           method: "POST",
           body: {
@@ -1568,8 +1647,6 @@
             promo_price: promoPrice,
             promo_ends_at: promoEndsAt,
             badge: "",
-            xianyu_hint: $("fSkuXianyuHint").value.trim(),
-            secret_steps: secretSteps,
           },
         });
         toast(isEdit ? "商品已更新" : "商品已上架");
@@ -1656,7 +1733,7 @@
       tab("", "全部", total, "is-all"),
       tab("available", "未出货", avail, "is-available"),
       tab("sold_manual", "人工出货", manual, "is-manual"),
-      tab("sold_auto", "咸鱼放行", auto, "is-auto"),
+      tab("sold_auto", "扫码发货", auto, "is-auto"),
       locked > 0 ? tab("locked", "锁定中", locked, "is-locked") : "",
     ].join("");
   }
@@ -1750,7 +1827,12 @@
         </div>
 
         <div id="composeBatchPanel" class="${isBatch ? "" : "is-hidden"}">
-          <div class="batch-rule-bar">
+          <button type="button" class="wb-sync-row is-on" id="btnWbStrip2faToggle" style="width:100%;margin-top:8px">
+        <span class="wb-sync-row__text">自动精简 2FA 链接（只保留 # 后密钥）</span>
+        <span class="wb-sync-row__pill" id="wbStrip2faPill">已开启</span>
+      </button>
+
+      <div class="batch-rule-bar">
             <span class="mono-dim">拆分方式：</span>
             <button type="button" class="batch-rule-btn is-active" data-split-rule="smart">智能归并（按邮箱/空行）</button>
             <button type="button" class="batch-rule-btn" data-split-rule="blank">按空行分块</button>
@@ -1778,6 +1860,7 @@
           <input type="search" id="drawerStockSearch" class="stock-search-input" placeholder="搜邮箱 / 订单号 / #编号">
         </div>
         <div class="toolbar" style="gap:6px">
+          <button type="button" class="btn-ghost btn-sm is-hidden" id="btnDrawerBatchTransfer">转移商品 (<span id="drawerTransferNum">0</span>)</button>
           <button type="button" class="btn-danger btn-sm is-hidden" id="btnDrawerBatchDel">删除已选 (<span id="drawerBatchNum">0</span>)</button>
         </div>
       </div>
@@ -1970,13 +2053,58 @@
       }
     });
 
+    $("btnDrawerBatchTransfer")?.addEventListener("click", () => {
+      const ids = Array.from(state.selectedStockIds);
+      if (!ids.length) return;
+      const others = state.skus.filter((x) => x.id !== sku.id);
+      if (!others.length) return toast("当前没有其他商品可转移，请先上架目标商品", true);
+      openDrawer(
+        "",
+        `转移 ${ids.length} 条库存到其他商品`,
+        `
+        <div class="wb-batch-summary">
+          来源商品：<strong>${esc(sku.title)}</strong><br>
+          已选数量：<strong>${ids.length}</strong> 条（仅转移「未出货」账号，已出货记录会自动跳过保护）。
+        </div>
+        <div class="field">
+          <label for="stockTransferTarget">选择目标商品</label>
+          <select id="stockTransferTarget">
+            ${others.map((s) => `<option value="${esc(s.id)}">${esc(s.title)}（当前可用 ${s.available}）</option>`).join("")}
+          </select>
+        </div>
+        <div class="toolbar" style="margin-top:16px">
+          <button type="button" class="btn-solid" id="btnConfirmStockTransfer">确认转移 →</button>
+          <button type="button" class="btn-ghost" id="btnCancelStockTransfer">返回补货</button>
+        </div>
+        `
+      );
+      enhanceSelect($("stockTransferTarget"), false);
+      $("btnCancelStockTransfer").addEventListener("click", () => openRestockDrawer(sku, state.stockStatusFilter || ""));
+      $("btnConfirmStockTransfer").addEventListener("click", async () => {
+        const targetSku = $("stockTransferTarget").value;
+        try {
+          const res = await api("/api/admin/stock/transfer", {
+            method: "POST",
+            body: { ids, target_sku: targetSku },
+          });
+          const skipTxt = res.skipped > 0 ? `，跳过 ${res.skipped} 条（已出货或重复）` : "";
+          toast(`已转移 ${res.moved} 条到「${res.target_title}」${skipTxt}`);
+          await loadWarehouse();
+          const latest = state.skus.find((x) => x.id === sku.id) || sku;
+          openRestockDrawer(latest, "");
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+    });
+
     $("btnDrawerBatchDel").addEventListener("click", async () => {
       const ids = Array.from(state.selectedStockIds);
       if (!ids.length) return;
       const ok = await confirmModal({
         eyebrow: "BATCH DELETE",
         title: `删除已选的 ${ids.length} 条库存？`,
-        desc: "仅删除未出货或人工出货记录，咸鱼放行订单受保护不可删。删除后不可恢复。",
+        desc: "仅删除未出货或人工出货记录，扫码发货订单受保护不可删。删除后不可恢复。",
         okText: "确认删除",
         danger: true,
       });
@@ -2092,7 +2220,7 @@
       const ok = await confirmModal({
         eyebrow: "MANUAL DISPATCH",
         title: `人工出货 ${qty} 条库存？`,
-        desc: `提取后将立即标记为「人工出货」${priceNote}，咸鱼放行不会再重复发出。如操作失误可一键撤销本批。`,
+        desc: `提取后将立即标记为「人工出货」${priceNote}，扫码自动发货不会再重复发出。如操作失误可一键撤销本批。`,
         okText: `确认出货 ${qty} 条`,
         danger: false,
       });
@@ -2223,11 +2351,16 @@
   function updateDrawerBatchBtn() {
     const n = state.selectedStockIds.size;
     const btnDel = $("btnDrawerBatchDel");
+    const btnTransfer = $("btnDrawerBatchTransfer");
     const btnDisp = $("btnDrawerBatchDispatch");
     const btnRestore = $("btnDrawerBatchRestore");
     if (btnDel) {
       $("drawerBatchNum").textContent = n;
       btnDel.classList.toggle("is-hidden", n === 0);
+    }
+    if (btnTransfer) {
+      $("drawerTransferNum").textContent = n;
+      btnTransfer.classList.toggle("is-hidden", n === 0);
     }
     if (btnDisp) {
       const isRestoreMode = state.activeStockMode === "dispatch" && state.stockStatusFilter === "sold_manual";
@@ -2302,7 +2435,7 @@
     if (!items.length) {
       let emptyMsg = kw ? `没有匹配「${esc(state.stockSearch)}」的库存记录。` : "当前筛选下暂无库存记录。";
       if (!kw && mode === "restock" && !filter) emptyMsg = "暂无库存，在上方粘贴内容按回车或批量导入即可入库。";
-      else if (!kw && mode === "dispatch" && filter === "available") emptyMsg = "当前没有未出货库存；可切换上方筛选查看「人工出货」或「咸鱼放行」记录。";
+      else if (!kw && mode === "dispatch" && filter === "available") emptyMsg = "当前没有未出货库存；可切换上方筛选查看「人工出货」或「扫码发货」记录。";
       box.innerHTML = `<div class="empty">${emptyMsg}</div>`;
       if (chkAll) chkAll.disabled = true;
       return;
@@ -2329,9 +2462,9 @@
 
         let disabledTitle = "";
         if (!selectable) {
-          if (mode === "restock") disabledTitle = "咸鱼放行订单受保护，不可删除";
+          if (mode === "restock") disabledTitle = "扫码发货订单受保护，不可删除";
           else if (dtype === "manual") disabledTitle = "已人工出货，不可重复出货（切至「人工出货」筛选可撤销）";
-          else if (dtype === "xianyu" || dtype === "auto") disabledTitle = "咸鱼放行订单，不可再出货";
+          else if (dtype === "auto") disabledTitle = "扫码发货订单，不可再出货";
           else disabledTitle = "当前状态不可勾选";
         }
 
@@ -2551,9 +2684,9 @@
       if (dtype === "manual") {
         metaParts.push(`人工出货（批号 ${esc(it.order_no || "—")}）`);
         metaParts.push(fmtTime(it.sold_at));
-      } else if (dtype === "xianyu" || dtype === "auto") {
-        const ono = it.order_no ? String(it.order_no).replace(/^XY:/, "") : "—";
-        metaParts.push(`咸鱼放行（单号 ${esc(ono)}，只读保护）`);
+      } else if (dtype === "auto") {
+        const ono = it.order_no ? String(it.order_no) : "—";
+        metaParts.push(`扫码发货（单号 ${esc(ono)}，只读保护）`);
         metaParts.push(fmtTime(it.sold_at));
       } else if (dtype === "available") {
         metaParts.push("未出货（可直接修改原文并保存；再点卡片头部收起）");
@@ -2634,6 +2767,22 @@
       });
       updateWbBatchBtn();
     });
+    $("btnWbBatchCopy")?.addEventListener("click", async () => {
+      const ids = Array.from(state.wbSelectedIds);
+      if (!ids.length) return;
+      try {
+        const res = await api("/api/admin/workbench/items/copy", { method: "POST", body: { ids } });
+        if (!res.text) return toast("没有可复制的账号内容", true);
+        copyText(res.text);
+        toast(`已复制 ${res.count} 个账号（一个账号一行）`);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+    $("btnWbBatchPanel")?.addEventListener("click", () => {
+      const ids = Array.from(state.wbSelectedIds);
+      if (ids.length) openWbBatchActionDrawer(ids);
+    });
     $("btnWbBatchPush").addEventListener("click", () => {
       const ids = Array.from(state.wbSelectedIds);
       if (ids.length) openWbStockPushDrawer(ids);
@@ -2659,11 +2808,15 @@
     renderWbItems();
   }
 
+  function wbKeyFreeUses(k) {
+    return Math.max(0, (k.remaining_uses || 1) - (k.in_use_count || 0));
+  }
+
   function renderWbTop() {
-    const vAvail = state.wbKeys.filter((k) => k.type === "verify" && k.assigned_item_id == null).length;
-    const pAvail = state.wbKeys.filter((k) => k.type === "pro" && k.assigned_item_id == null).length;
+    const vAvail = state.wbKeys.filter((k) => k.type === "verify").reduce((s, k) => s + wbKeyFreeUses(k), 0);
+    const pAvail = state.wbKeys.filter((k) => k.type === "pro").reduce((s, k) => s + wbKeyFreeUses(k), 0);
     const cntEl = $("wbPoolBtnCount");
-    if (cntEl) cntEl.textContent = `(反重力 ${vAvail} / Pro ${pAvail})`;
+    if (cntEl) cntEl.textContent = `(反重力 ${vAvail}次 / Pro ${pAvail}次)`;
   }
 
   function openWbSitesDrawer() {
@@ -2833,10 +2986,10 @@
   }
 
   function openWbPoolDrawer() {
-    const vAvail = state.wbKeys.filter((k) => k.type === "verify" && k.assigned_item_id == null).length;
-    const vBusy = state.wbKeys.filter((k) => k.type === "verify" && k.assigned_item_id != null).length;
-    const pAvail = state.wbKeys.filter((k) => k.type === "pro" && k.assigned_item_id == null).length;
-    const pBusy = state.wbKeys.filter((k) => k.type === "pro" && k.assigned_item_id != null).length;
+    const vAvail = state.wbKeys.filter((k) => k.type === "verify").reduce((s, k) => s + wbKeyFreeUses(k), 0);
+    const vBusy = state.wbKeys.filter((k) => k.type === "verify").reduce((s, k) => s + (k.in_use_count || 0), 0);
+    const pAvail = state.wbKeys.filter((k) => k.type === "pro").reduce((s, k) => s + wbKeyFreeUses(k), 0);
+    const pBusy = state.wbKeys.filter((k) => k.type === "pro").reduce((s, k) => s + (k.in_use_count || 0), 0);
 
     openDrawer(
       "",
@@ -2844,8 +2997,8 @@
       `
       <div class="wb-row-between" style="margin-bottom:16px">
         <div class="wb-pool-stats">
-          <span class="wb-pool-stat"><span>反重力</span><strong>可用 ${vAvail}</strong><span class="mono-dim">使用中 ${vBusy}</span></span>
-          <span class="wb-pool-stat"><span>Pro</span><strong>可用 ${pAvail}</strong><span class="mono-dim">使用中 ${pBusy}</span></span>
+          <span class="wb-pool-stat"><span>反重力</span><strong>可领 ${vAvail} 次</strong><span class="mono-dim">待查 ${vBusy}</span></span>
+          <span class="wb-pool-stat"><span>Pro</span><strong>可领 ${pAvail} 次</strong><span class="mono-dim">待查 ${pBusy}</span></span>
         </div>
         <button type="button" class="btn-solid btn-sm" id="btnPoolToKeyIntake">+ 录入卡密</button>
       </div>
@@ -2861,19 +3014,36 @@
           .map((k) => {
             const m = WB_SITE_TYPE[k.type] || { label: k.type, cls: "" };
             const site = k.site_id ? wbGetSite(k.site_id) : null;
-            const acc = k.assigned_item_id != null ? state.wbItems.find((x) => x.id === k.assigned_item_id) : null;
+            const totalUses = k.total_uses || 1;
+            const remUses = k.remaining_uses || 1;
+            const inUse = k.in_use_count || 0;
+            const previews = (k.in_use_previews || []).join("、");
+            const usesBadge = totalUses > 1
+              ? `<span class="tag is-paper">剩 ${remUses}/${totalUses} 次</span>`
+              : inUse === 0
+              ? '<span class="tag is-paper">可用</span>'
+              : "";
+            const busyBadge = inUse > 0
+              ? `<span class="tag is-amber">待查 ${inUse} 个${previews ? " · " + esc(previews) : ""}</span>`
+              : "";
             return `
           <div class="wb-pool-row">
             <div class="wb-pool-row__left">
               <span class="tag ${m.cls}">${m.label}</span>
               ${site ? `<span class="tag">${esc(site.name)}</span>` : ""}
               <span class="wb-code-key">${esc(k.code)}</span>
-              ${acc ? `<span class="tag is-red">使用中 ${esc(acc.preview)}</span>` : '<span class="tag is-paper">可用</span>'}
+              ${usesBadge}
+              ${busyBadge}
             </div>
             <div class="toolbar" style="gap:6px">
-              ${site && site.verify_url ? `<button type="button" class="btn-ghost btn-sm" data-wb-copy-url="${esc(site.verify_url)}">复制核验网址</button>` : ""}
+              ${site && site.verify_url ? `<button type="button" class="btn-ghost btn-sm" data-wb-copy-url="${esc(site.verify_url)}">复制网址</button>` : ""}
               <button type="button" class="btn-ghost btn-sm" data-wb-copy-code="${esc(k.code)}">复制卡密</button>
-              ${!acc ? `<button type="button" class="btn-danger btn-sm" data-wb-del-key="${k.id}">删除</button>` : ""}
+              <button type="button" class="btn-ghost btn-sm" data-wb-edit-uses="${k.id}">改次数</button>
+              ${
+                inUse > 0
+                  ? `<button type="button" class="btn-ghost btn-sm is-muted" data-wb-busy-tip="${esc(previews || inUse + " 个账号")}" title="正被 ${inUse} 个账号占用，请先在工作台点成功或失败回池后再删">使用中</button>`
+                  : `<button type="button" class="btn-danger btn-sm" data-wb-del-key="${k.id}">删除</button>`
+              }
             </div>
           </div>
         `;
@@ -2886,6 +3056,61 @@
     });
     poolBox.querySelectorAll("[data-wb-copy-code]").forEach((b) => {
       b.addEventListener("click", () => copyText(b.dataset.wbCopyCode));
+    });
+    poolBox.querySelectorAll("[data-wb-edit-uses]").forEach((b) => {
+      b.addEventListener("click", () => {
+        const kid = parseInt(b.dataset.wbEditUses, 10);
+        const k = state.wbKeys.find((x) => x.id === kid);
+        if (!k) return;
+        const curRem = k.remaining_uses || 1;
+        const curTot = k.total_uses || 1;
+        const inUse = k.in_use_count || 0;
+        openDrawer(
+          "",
+          "修改卡密可用次数",
+          `
+          <div class="wb-batch-summary">
+            卡密：<code class="wb-code-key">${esc(k.code)}</code><br>
+            当前状态：剩 <strong>${curRem}</strong> / 总 <strong>${curTot}</strong> 次${inUse > 0 ? `（当前待查占用 ${inUse} 个）` : ""}
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label for="wbEditRemUses">剩余可用次数</label>
+              <input id="wbEditRemUses" type="number" min="${Math.max(1, inUse)}" max="1000" value="${curRem}">
+            </div>
+            <div class="field">
+              <label for="wbEditTotUses">总次数（选填）</label>
+              <input id="wbEditTotUses" type="number" min="1" max="1000" value="${curTot}">
+            </div>
+          </div>
+          <div class="toolbar" style="margin-top:16px">
+            <button type="button" class="btn-solid" id="btnWbSaveUses">保存次数</button>
+            <button type="button" class="btn-ghost" id="btnWbBackPool">返回卡密池</button>
+          </div>
+          `
+        );
+        $("btnWbBackPool").addEventListener("click", openWbPoolDrawer);
+        $("btnWbSaveUses").addEventListener("click", async () => {
+          const rem = parseInt($("wbEditRemUses").value || "1", 10);
+          const totRaw = parseInt($("wbEditTotUses").value || "0", 10);
+          try {
+            await api(`/api/admin/workbench/keys/${kid}/uses`, {
+              method: "PATCH",
+              body: { remaining_uses: rem, total_uses: totRaw >= rem ? totRaw : rem },
+            });
+            toast(`已更新卡密次数为 ${rem} 次`);
+            await loadWorkbench();
+            openWbPoolDrawer();
+          } catch (err) {
+            toast(err.message, true);
+          }
+        });
+      });
+    });
+    poolBox.querySelectorAll("[data-wb-busy-tip]").forEach((b) => {
+      b.addEventListener("click", () => {
+        toast(`该卡密正被账号 ${b.dataset.wbBusyTip} 占用，请先在工作台点「成功」或「失败回池」后再删`, true);
+      });
     });
     poolBox.querySelectorAll("[data-wb-del-key]").forEach((b) => {
       b.addEventListener("click", async () => {
@@ -2902,7 +3127,7 @@
   }
 
   function openWbKeyIntakeDrawer() {
-    let syncOn = false;
+    let syncOn = true;
     openDrawer(
       "",
       "录入卡密到卡密池",
@@ -2924,14 +3149,20 @@
         </div>
       </div>
 
-      <div class="field">
-        <label for="wbKeyTotalCost">实付总金额（元，选填）</label>
-        <input id="wbKeyTotalCost" type="number" step="0.01" min="0" placeholder="例如 22.50">
+      <div class="field-row">
+        <div class="field">
+          <label for="wbKeyTotalCost">实付总金额（元，选填）</label>
+          <input id="wbKeyTotalCost" type="number" step="0.01" min="0" placeholder="例如 22.50">
+        </div>
+        <div class="field">
+          <label for="wbKeyUsesPerCard">每张可用次数</label>
+          <input id="wbKeyUsesPerCard" type="number" step="1" min="1" max="1000" value="1" placeholder="10次卡填 10">
+        </div>
       </div>
 
-      <button type="button" class="wb-sync-row" id="btnWbKeySyncToggle" style="width:100%">
+      <button type="button" class="wb-sync-row is-on" id="btnWbKeySyncToggle" style="width:100%">
         <span class="wb-sync-row__text">同步记入概览成本</span>
-        <span class="wb-sync-row__pill" id="wbKeySyncPill">已关闭</span>
+        <span class="wb-sync-row__pill" id="wbKeySyncPill">已开启</span>
       </button>
 
       <div class="field">
@@ -2953,6 +3184,7 @@
     enhanceSelect($("wbKeyType"), false);
     const keyTa = $("wbKeyBatchText");
     const keyCost = $("wbKeyTotalCost");
+    const keyUses = $("wbKeyUsesPerCard");
     const btnSub = $("btnWbKeySubmit");
 
     function syncBuyBtn() {
@@ -2988,23 +3220,29 @@
 
     function updateHint() {
       const codes = Array.from(new Set(keyTa.value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)));
+      const uses = Math.max(1, parseInt(keyUses.value || "1", 10) || 1);
+      const totalUses = codes.length * uses;
       const total = parseFloat(keyCost.value);
-      const unit = total > 0 && codes.length > 0 ? ` / 折合 ${fmtMoney(total / codes.length)}/张` : "";
-      $("wbKeyCostHint").textContent = `待录入 ${codes.length} 张${unit}`;
+      const unit = total > 0 && totalUses > 0 ? ` / 折合 ${fmtMoney(total / totalUses)}/次` : "";
+      const usesTxt = uses > 1 ? `（共 ${totalUses} 次）` : "";
+      $("wbKeyCostHint").textContent = `待录入 ${codes.length} 张${usesTxt}${unit}`;
       btnSub.disabled = codes.length === 0;
       btnSub.textContent = `录入卡密池 (${codes.length} 张) →`;
     }
     keyTa.addEventListener("input", updateHint);
     keyCost.addEventListener("input", updateHint);
+    keyUses.addEventListener("input", updateHint);
     $("btnWbKeyClear").addEventListener("click", () => {
       keyTa.value = "";
       keyCost.value = "";
+      keyUses.value = "1";
       updateHint();
     });
     btnSub.addEventListener("click", async () => {
       const codes = Array.from(new Set(keyTa.value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean)));
       if (!codes.length) return;
       const total = parseFloat(keyCost.value);
+      const uses = Math.max(1, parseInt(keyUses.value || "1", 10) || 1);
       const siteVal = parseInt($("wbKeySite").value, 10);
       try {
         const res = await api("/api/admin/workbench/keys/batch", {
@@ -3013,6 +3251,7 @@
             type: $("wbKeyType").value,
             site_id: Number.isFinite(siteVal) && siteVal > 0 ? siteVal : null,
             codes,
+            uses_per_key: uses,
             total_cost: Number.isFinite(total) && total > 0 ? total : null,
             sync_cost: syncOn,
           },
@@ -3029,8 +3268,13 @@
     keyTa.focus();
   }
 
+  function cleanAccount2faUrl(text) {
+    return String(text || "").replace(/(-{2,})\s*https?:\/\/[^\s#]+#([^\s]+)/gi, "$1$2");
+  }
+
   function openWbAccIntakeDrawer() {
-    let syncOn = false;
+    let syncOn = true;
+    let strip2faOn = true;
     state.wbAccRule = "smart";
     state.wbAccDraft = [];
 
@@ -3057,9 +3301,14 @@
         <input id="wbAccTotalCost" type="number" step="0.01" min="0" placeholder="例如 18.54">
       </div>
 
-      <button type="button" class="wb-sync-row" id="btnWbAccSyncToggle" style="width:100%">
+      <button type="button" class="wb-sync-row is-on" id="btnWbAccSyncToggle" style="width:100%">
         <span class="wb-sync-row__text">同步记入概览成本</span>
-        <span class="wb-sync-row__pill" id="wbAccSyncPill">已关闭</span>
+        <span class="wb-sync-row__pill" id="wbAccSyncPill">已开启</span>
+      </button>
+
+      <button type="button" class="wb-sync-row is-on" id="btnWbStrip2faToggle" style="width:100%;margin-top:8px">
+        <span class="wb-sync-row__text">自动精简 2FA 链接（只保留 # 后密钥）</span>
+        <span class="wb-sync-row__pill" id="wbStrip2faPill">已开启</span>
       </button>
 
       <div class="batch-rule-bar">
@@ -3152,20 +3401,29 @@
       btnSub.textContent = `录入到工作台 (${list.length} 个) →`;
     }
 
+    function rebuildAccDraft() {
+      const raw = strip2faOn ? cleanAccount2faUrl(accTa.value) : accTa.value;
+      state.wbAccDraft = splitBatchText(raw, state.wbAccRule);
+      renderPreview();
+    }
+
+    $("btnWbStrip2faToggle").addEventListener("click", () => {
+      strip2faOn = !strip2faOn;
+      $("btnWbStrip2faToggle").classList.toggle("is-on", strip2faOn);
+      $("wbStrip2faPill").textContent = strip2faOn ? "已开启" : "已关闭";
+      rebuildAccDraft();
+    });
+
     document.querySelectorAll("[data-wb-rule]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.wbAccRule = btn.dataset.wbRule;
         document.querySelectorAll("[data-wb-rule]").forEach((b) => {
           b.classList.toggle("is-active", b.dataset.wbRule === state.wbAccRule);
         });
-        state.wbAccDraft = splitBatchText(accTa.value, state.wbAccRule);
-        renderPreview();
+        rebuildAccDraft();
       });
     });
-    accTa.addEventListener("input", () => {
-      state.wbAccDraft = splitBatchText(accTa.value, state.wbAccRule);
-      renderPreview();
-    });
+    accTa.addEventListener("input", rebuildAccDraft);
     accCost.addEventListener("input", renderPreview);
     $("btnWbAccClear").addEventListener("click", () => {
       accTa.value = "";
@@ -3220,8 +3478,125 @@
 
   function updateWbBatchBtn() {
     const n = state.wbSelectedIds.size;
+    const hide = n === 0 || state.wbView === "stocked";
     $("wbSelCount").textContent = n;
-    $("btnWbBatchPush").classList.toggle("is-hidden", n === 0 || state.wbView === "stocked");
+    if ($("wbCopyCount")) $("wbCopyCount").textContent = n;
+    $("btnWbBatchCopy")?.classList.toggle("is-hidden", hide);
+    $("btnWbBatchPanel")?.classList.toggle("is-hidden", hide);
+    $("btnWbBatchPush").classList.toggle("is-hidden", hide);
+  }
+
+  function openWbBatchActionDrawer(ids) {
+    let track = "verify";
+    let action = "assign_key";
+    let selectedSiteId = 0;
+
+    function renderPanel() {
+      const selectedItems = ids.map((id) => state.wbItems.find((x) => x.id === id)).filter(Boolean);
+      const todoCount = selectedItems.filter((it) => !it.stocked_at && (track === "verify" ? it.verify_status : it.pro_status) === "todo").length;
+      const activeCount = selectedItems.filter((it) => !it.stocked_at).length;
+
+      const availKeys = state.wbKeys.filter((k) => k.type === track && wbKeyFreeUses(k) > 0);
+      const totalFreeUses = availKeys.reduce((s, k) => s + wbKeyFreeUses(k), 0);
+      const siteMap = new Map();
+      availKeys.forEach((k) => {
+        const sid = k.site_id || 0;
+        siteMap.set(sid, (siteMap.get(sid) || 0) + wbKeyFreeUses(k));
+      });
+      if (selectedSiteId > 0 && !siteMap.has(selectedSiteId)) selectedSiteId = 0;
+
+      const siteOptionsHtml = action === "assign_key"
+        ? `<div class="field">
+             <label for="wbBatchSiteSel">选择卡密渠道（可领总次数：${totalFreeUses} 次）</label>
+             <select id="wbBatchSiteSel">
+               <option value="0" ${selectedSiteId === 0 ? "selected" : ""}>不限渠道，自动按顺序分配（共 ${totalFreeUses} 次可用）</option>
+               ${Array.from(siteMap.entries())
+                 .map(([sid, free]) => {
+                   const site = sid ? wbGetSite(sid) : null;
+                   return `<option value="${sid}" ${selectedSiteId === sid ? "selected" : ""}>${esc(site ? site.name : "未绑定渠道")}（可领 ${free} 次）</option>`;
+                 })
+                 .join("")}
+             </select>
+           </div>`
+        : "";
+
+      const trackLabel = track === "verify" ? "反重力" : "Pro";
+      const summaryHtml = action === "assign_key"
+        ? `已勾选 <strong>${ids.length}</strong> 个账号，其中 <strong>${todoCount}</strong> 个处于「${trackLabel}未开始」可领卡密。<br>当前「${trackLabel}」卡密池共可领 <strong>${totalFreeUses}</strong> 次（多次卡会自动复用分配）。`
+        : `将把已勾选的 <strong>${activeCount}</strong> 个在制账号一次性标记为 <strong>「${trackLabel}已完成」</strong>（不影响卡密池剩余次数）。`;
+
+      openDrawer(
+        "",
+        `批量处理（已选 ${ids.length} 个账号）`,
+        `
+        <div class="field">
+          <label>1. 选择要处理的项目</label>
+          <div class="wb-batch-opts">
+            <button type="button" class="wb-batch-opt ${track === "verify" ? "is-active" : ""}" data-bp-track="verify">反重力</button>
+            <button type="button" class="wb-batch-opt ${track === "pro" ? "is-active" : ""}" data-bp-track="pro">Pro</button>
+          </div>
+        </div>
+        <div class="field">
+          <label>2. 选择批量动作</label>
+          <div class="wb-batch-opts">
+            <button type="button" class="wb-batch-opt ${action === "assign_key" ? "is-active" : ""}" data-bp-act="assign_key">批量领卡密</button>
+            <button type="button" class="wb-batch-opt ${action === "self_done" ? "is-active" : ""}" data-bp-act="self_done">批量标为已完成</button>
+          </div>
+        </div>
+        ${siteOptionsHtml}
+        <div class="wb-batch-summary">${summaryHtml}</div>
+        <div class="toolbar">
+          <button type="button" class="btn-solid" id="btnWbBatchExec" ${(action === "assign_key" && (todoCount === 0 || totalFreeUses === 0)) ? "disabled" : ""}>
+            确认执行：${action === "assign_key" ? `领取${trackLabel}卡密` : `标为${trackLabel}已完成`} →
+          </button>
+          <button type="button" class="btn-ghost" id="btnWbBatchCancel">取消</button>
+        </div>
+        `
+      );
+
+      if ($("wbBatchSiteSel")) {
+        enhanceSelect($("wbBatchSiteSel"), false);
+        $("wbBatchSiteSel").addEventListener("change", () => {
+          selectedSiteId = parseInt($("wbBatchSiteSel").value || "0", 10);
+        });
+      }
+      document.querySelectorAll("[data-bp-track]").forEach((b) => {
+        b.addEventListener("click", () => {
+          track = b.dataset.bpTrack;
+          selectedSiteId = 0;
+          renderPanel();
+        });
+      });
+      document.querySelectorAll("[data-bp-act]").forEach((b) => {
+        b.addEventListener("click", () => {
+          action = b.dataset.bpAct;
+          renderPanel();
+        });
+      });
+      $("btnWbBatchCancel").addEventListener("click", closeDrawer);
+      $("btnWbBatchExec").addEventListener("click", async () => {
+        try {
+          if (action === "assign_key") {
+            const body = { ids, track };
+            if (selectedSiteId > 0) body.site_id = selectedSiteId;
+            const res = await api("/api/admin/workbench/items/batch-assign", { method: "POST", body });
+            const extra = res.shortage > 0 ? `，${res.shortage} 个因卡密次数不足未领到` : "";
+            toast(`已为 ${res.assigned} 个账号领取「${trackLabel}」卡密${extra}`, res.assigned === 0);
+          } else {
+            const res = await api("/api/admin/workbench/items/batch-track", {
+              method: "POST",
+              body: { ids, track, action: "self_done" },
+            });
+            toast(`已将 ${res.updated} 个账号标记为「${trackLabel}已完成」`);
+          }
+          closeDrawer();
+          await loadWorkbench();
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+    }
+    renderPanel();
   }
 
   function renderWbTrackHtml(it, track, label) {
@@ -3232,7 +3607,7 @@
     const isChk = st === "checking";
     const isDone = st === "done";
     const stText = isChk ? "待查" : isDone ? "已完成" : "未开始";
-    const stCls = isChk ? "is-red" : isDone ? "is-solid" : "";
+    const stCls = isChk ? "is-amber" : isDone ? "is-solid" : "";
     const locked = Boolean(it.stocked_at);
 
     return `
@@ -3241,28 +3616,45 @@
           <div class="wb-track__left">
             <span class="wb-track__label">${label}</span>
             <span class="tag ${stCls}">${stText}</span>
-            ${site && site.verify_url ? `<button type="button" class="wb-track__site" data-wb-copy-url="${esc(site.verify_url)}">${esc(site.name)} 复制核验</button>` : site ? `<span class="tag">${esc(site.name)}</span>` : ""}
+            ${site ? `<span class="tag wb-site-tag">${esc(site.name)}</span>` : ""}
           </div>
-          <div class="wb-track__acts">
-            ${!locked && st === "todo" ? `
-              <button type="button" class="btn-solid btn-xs" data-wb-assign="${it.id}:${track}">领卡密</button>
-              <button type="button" class="btn-ghost btn-xs" data-wb-track="${it.id}:${track}:self_done">自完成</button>
-            ` : ""}
-            ${!locked && isChk ? `
-              <button type="button" class="btn-solid btn-xs" data-wb-track="${it.id}:${track}:key_ok">成功</button>
-              <button type="button" class="btn-danger btn-xs" data-wb-track="${it.id}:${track}:key_fail">失败回池</button>
-            ` : ""}
-            ${!locked && isDone ? `
-              <button type="button" class="btn-ghost btn-xs" data-wb-track="${it.id}:${track}:reset">重置</button>
-            ` : ""}
-          </div>
+          ${
+            !isChk
+              ? `<div class="wb-track__acts">
+                  ${!locked && st === "todo" ? `
+                    <button type="button" class="btn-solid btn-xs" data-wb-assign="${it.id}:${track}">领卡密</button>
+                    <button type="button" class="btn-ghost btn-xs" data-wb-track="${it.id}:${track}:self_done">自完成</button>
+                  ` : ""}
+                  ${!locked && isDone ? `
+                    <button type="button" class="btn-ghost btn-xs" data-wb-track="${it.id}:${track}:reset">重置</button>
+                  ` : ""}
+                </div>`
+              : ""
+          }
         </div>
         ${kObj ? `
-          <div class="wb-track__row">
+          <div class="wb-track__code-row">
             <span class="wb-code-key">${esc(kObj.code)}</span>
-            <button type="button" class="btn-ghost btn-xs" data-wb-copy-code="${esc(kObj.code)}">复制卡密</button>
           </div>
         ` : ""}
+        ${
+          isChk
+            ? `<div class="wb-track__foot">
+                <div class="wb-track__foot-left">
+                  ${site && site.verify_url ? `<button type="button" class="btn-ghost btn-xs" data-wb-copy-url="${esc(site.verify_url)}">复制网址</button>` : ""}
+                  ${kObj ? `<button type="button" class="btn-ghost btn-xs" data-wb-copy-code="${esc(kObj.code)}">复制卡密</button>` : ""}
+                </div>
+                ${
+                  !locked
+                    ? `<div class="wb-track__foot-right">
+                        <button type="button" class="wb-act-ok" data-wb-track="${it.id}:${track}:key_ok">成功</button>
+                        <button type="button" class="wb-act-fail" data-wb-track="${it.id}:${track}:key_fail">失败回池</button>
+                      </div>`
+                    : ""
+                }
+              </div>`
+            : ""
+        }
       </div>
     `;
   }
@@ -3314,9 +3706,9 @@
         return `
       <div class="${cardCls}" data-wb-card="${it.id}">
         <div class="wb-card__head" data-wb-toggle="${it.id}">
-          <div class="wb-card__chk">
+          <label class="wb-card__chk" onclick="event.stopPropagation()">
             <input type="checkbox" class="wb-chk-item" value="${it.id}" ${it.stocked_at ? "disabled" : ""}>
-          </div>
+          </label>
           <div class="wb-card__body">
             <div class="wb-card__top">
               <span class="wb-card__email">${esc(it.preview || `#${it.id}`)}</span>
@@ -3413,6 +3805,93 @@
     loadWbInlineDetail(itemId);
   }
 
+  function parseAccountFields(raw) {
+    const cleaned = String(raw || "").trim();
+    if (!cleaned) return [];
+    let parts = [];
+    if (cleaned.includes("----")) {
+      parts = cleaned.split(/\s*-{4,}\s*/).map((s) => s.trim()).filter(Boolean);
+    } else if (cleaned.includes("\t")) {
+      parts = cleaned.split(/\t+/).map((s) => s.trim()).filter(Boolean);
+    } else if (cleaned.includes("|")) {
+      parts = cleaned.split(/\s*\|\s*/).map((s) => s.trim()).filter(Boolean);
+    } else {
+      parts = cleaned.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    }
+    if (!parts.length) return [];
+
+    const emailRe = /^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$/;
+    const base32Re = /^[A-Z2-7]{16,64}$/;
+    const out = [];
+    let hasAccount = false;
+    let hasPassword = false;
+    let hasRecovery = false;
+    let has2fa = false;
+    let hasToken = false;
+
+    parts.forEach((rawSeg, idx) => {
+      let seg = rawSeg.replace(/^(账号|邮箱|主邮箱|密码|辅助邮箱|辅邮|2fa|totp|密钥|refresh\s*token|token)\s*[:：=]\s*/i, "").trim();
+      if (!seg) return;
+
+      // 2FA 链接自动抠取 # 后密钥
+      const urlHash = seg.match(/^https?:\/\/[^\s#]+#([^\s]+)$/i);
+      if (urlHash) {
+        if (!has2fa) {
+          has2fa = true;
+          out.push({ key: "2fa", label: "复制 2FA", value: urlHash[1] });
+          return;
+        }
+      }
+
+      // Refresh Token（1// 开头或超长 token）
+      if (!hasToken && (/^1\/\//.test(seg) || (seg.length >= 50 && !seg.includes(" ") && !emailRe.test(seg)))) {
+        hasToken = true;
+        out.push({ key: "token", label: "复制 Token", value: seg });
+        return;
+      }
+
+      // 邮箱：第 1 个是主账号，第 2 个是辅助邮箱
+      if (emailRe.test(seg)) {
+        if (!hasAccount) {
+          hasAccount = true;
+          out.push({ key: "account", label: "复制账号", value: seg });
+          return;
+        }
+        if (!hasRecovery) {
+          hasRecovery = true;
+          out.push({ key: "recovery", label: "复制辅邮", value: seg });
+          return;
+        }
+      }
+
+      // 紧跟账号之后的第 2 段优先判为密码
+      if (hasAccount && !hasPassword && idx === 1) {
+        hasPassword = true;
+        out.push({ key: "password", label: "复制密码", value: seg });
+        return;
+      }
+
+      // 2FA Base32 密钥（允许空格分隔）
+      const compactUpper = seg.replace(/\s+/g, "").toUpperCase();
+      if (!has2fa && base32Re.test(compactUpper) && /^[A-Za-z2-7\s]+$/.test(seg)) {
+        has2fa = true;
+        out.push({ key: "2fa", label: "复制 2FA", value: compactUpper });
+        return;
+      }
+
+      // 还未识别密码时的兜底
+      if (hasAccount && !hasPassword) {
+        hasPassword = true;
+        out.push({ key: "password", label: "复制密码", value: seg });
+        return;
+      }
+
+      out.push({ key: `extra_${idx}`, label: `复制字段${idx + 1}`, value: seg });
+    });
+
+    return out;
+  }
+
   async function loadWbInlineDetail(itemId) {
     const d = document.querySelector(`[data-wb-detail="${itemId}"]`);
     if (!d) return;
@@ -3421,6 +3900,7 @@
       if (state.wbExpandedId !== itemId) return;
       const editable = !it.stocked_at;
       d.innerHTML = `
+        <div class="wb-quick-copy" id="wbQc_${it.id}"></div>
         <div class="field" style="margin-bottom:8px">
           <label for="wbTa_${it.id}">账号原文（再点卡片头部收起）</label>
           <textarea class="stock-inline__ta" id="wbTa_${it.id}" rows="4" spellcheck="false" ${editable ? "" : "readonly"}></textarea>
@@ -3434,7 +3914,44 @@
         </div>
       `;
       const ta = $(`wbTa_${it.id}`);
+      const qcBox = $(`wbQc_${it.id}`);
       if (ta) ta.value = it.payload || "";
+
+      function renderQuickCopy() {
+        if (!qcBox) return;
+        const fields = parseAccountFields(ta ? ta.value : "");
+        if (!fields.length) {
+          qcBox.classList.add("is-hidden");
+          qcBox.innerHTML = "";
+          return;
+        }
+        qcBox.classList.remove("is-hidden");
+        qcBox.innerHTML = fields
+          .map(
+            (f, idx) =>
+              `<button type="button" class="wb-qbtn" data-wb-qidx="${idx}" title="${esc(f.value)}">${esc(f.label)}</button>`
+          )
+          .join("");
+        qcBox.querySelectorAll("[data-wb-qidx]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const f = fields[parseInt(btn.dataset.wbQidx, 10)];
+            if (!f) return;
+            copyText(f.value);
+            toast(`已${f.label}`);
+            const orig = f.label;
+            btn.classList.add("is-copied");
+            btn.textContent = `${orig.replace(/^复制\s*/, "")} ✓`;
+            setTimeout(() => {
+              btn.classList.remove("is-copied");
+              btn.textContent = orig;
+            }, 1400);
+          });
+        });
+      }
+
+      renderQuickCopy();
+      if (ta && editable) ta.addEventListener("input", renderQuickCopy);
+
       d.querySelector(`[data-wb-copy-raw="${it.id}"]`)?.addEventListener("click", () => copyText(ta ? ta.value : ""));
       d.querySelector(`[data-wb-save-raw="${it.id}"]`)?.addEventListener("click", async () => {
         try {
@@ -3472,9 +3989,9 @@
   }
 
   async function requestWbAssignKey(itemId, track) {
-    const avail = state.wbKeys.filter((k) => k.type === track && k.assigned_item_id == null);
+    const avail = state.wbKeys.filter((k) => k.type === track && wbKeyFreeUses(k) > 0);
     if (!avail.length) {
-      return toast(`${track === "verify" ? "反重力" : "Pro"}卡密池已空，请先录入卡密`, true);
+      return toast(`${track === "verify" ? "反重力" : "Pro"}卡密池暂无可用次数，请先录入卡密`, true);
     }
     const bySite = new Map();
     avail.forEach((k) => {
@@ -3509,13 +4026,14 @@
         ${Array.from(bySite.entries())
           .map(([sid, list]) => {
             const site = sid ? wbGetSite(sid) : null;
+            const freeTotal = list.reduce((s, k) => s + wbKeyFreeUses(k), 0);
             return `
           <button type="button" class="wb-site-pick-btn" data-pick-sid="${sid}">
             <div>
               <div style="font-weight:700">${esc(site ? site.name : "未绑定渠道")}</div>
               ${site && site.verify_url ? `<div class="mono-dim">${esc(site.verify_url)}</div>` : ""}
             </div>
-            <span class="tag is-paper">可用 ${list.length} 张</span>
+            <span class="tag is-paper">可领 ${freeTotal} 次</span>
           </button>
         `;
           })
@@ -3569,16 +4087,27 @@
   }
 
   /* =========================================================================
-     04 设置（咸鱼指引 + 交易铁律 + 密码 + 危险区）
+     04 设置（支付宝码支付通道 + 举证信息 + 密码 + 危险区）
      ========================================================================= */
   async function loadSettings() {
     const s = await api("/api/admin/settings");
-    $("cfgShopName").value = s.xianyu_shop_name || "";
-    $("cfgRuleBanner").value = s.xianyu_rule_banner || "";
-    $("cfgShopTip").value = s.xianyu_shop_tip || "";
-    $("cfgMsgNotFound").value = s.msg_not_found || "";
-    $("cfgMsgNeedConfirm").value = s.msg_need_confirm || "";
-    $("cfgMsgNeedReview").value = s.msg_need_review || "";
+    $("cfgEpayGateway").value = s.epay_gateway || "https://pay.xioz.cn";
+    $("cfgEpayPid").value = s.epay_pid || "";
+    $("cfgEpayPid").disabled = Boolean(s.env_epay);
+    $("cfgEpayKey").value = "";
+    $("cfgEpayKey").disabled = Boolean(s.env_epay);
+    $("cfgEpayChannelId").value = s.epay_channel_id || "";
+    $("cfgEpayKeyStatus").textContent = s.env_epay
+      ? `当前由环境变量 EPAY_PID/EPAY_KEY 接管（密钥：${s.epay_key_mask || "已配置"}）`
+      : s.epay_key_set
+      ? `已保存密钥（${s.epay_key_mask}），留空保存将保持原密钥不变`
+      : "尚未配置密钥，配置后前台即可发起支付宝扫码下单";
+    $("cfgSiteOrigin").value = s.site_origin || "";
+    $("cfgMerchantName").value = s.merchant_name || "";
+    $("cfgMerchantCategory").value = s.merchant_category || "";
+    $("cfgPayName").value = s.pay_name || "";
+    $("cfgRuleBanner").value = s.rule_banner || "";
+    $("cfgAgreeText").value = s.agree_text || "";
 
     $("pwForm").classList.toggle("is-hidden", Boolean(s.env_password));
     $("pwEnvNote").classList.toggle("is-hidden", !s.env_password);
@@ -3590,16 +4119,29 @@
       await api("/api/admin/settings", {
         method: "POST",
         body: {
-          xianyu_shop_name: $("cfgShopName").value.trim(),
-          xianyu_rule_banner: $("cfgRuleBanner").value.trim(),
-          xianyu_shop_tip: $("cfgShopTip").value.trim(),
-          msg_not_found: $("cfgMsgNotFound").value.trim(),
-          msg_need_confirm: $("cfgMsgNeedConfirm").value.trim(),
-          msg_need_review: $("cfgMsgNeedReview").value.trim(),
+          epay_gateway: $("cfgEpayGateway").value.trim(),
+          epay_pid: $("cfgEpayPid").value.trim(),
+          epay_key: $("cfgEpayKey").value.trim(),
+          epay_channel_id: $("cfgEpayChannelId").value.trim(),
+          site_origin: $("cfgSiteOrigin").value.trim(),
+          merchant_name: $("cfgMerchantName").value.trim(),
+          merchant_category: $("cfgMerchantCategory").value.trim(),
+          pay_name: $("cfgPayName").value.trim(),
+          rule_banner: $("cfgRuleBanner").value.trim(),
+          agree_text: $("cfgAgreeText").value.trim(),
         },
       });
-      toast("店铺设置已保存并立即生效");
+      toast("支付与举证设置已保存并立即生效");
       loadSettings();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  $("btnTestEpay")?.addEventListener("click", async () => {
+    try {
+      const r = await api("/api/admin/epay/test");
+      toast(`连通成功！商户 ${r.pid}，余额 ¥${r.money}，今日订单 ${r.order_today} 笔`);
     } catch (err) {
       toast(err.message, true);
     }
@@ -3626,7 +4168,7 @@
     const ok = await confirmModal({
       eyebrow: "DANGER ZONE",
       title: "确认清空全部店铺数据？",
-      desc: "将删除所有商品、库存、放行订单与成本记录（保留咸鱼指引配置与后台密码），不可恢复。",
+      desc: "将删除所有商品、库存、订单与成本记录（保留支付配置与后台密码），不可恢复。",
       okText: "彻底清空",
       danger: true,
     });

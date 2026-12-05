@@ -3008,7 +3008,7 @@ body.is-gate-open .progress {
 
 
 /* ==========================================================================
-   咸鱼暗语分步引导 & 免登录订单提货（方案 1B）
+   支付宝扫码下单 & 免登录订单提货
    ========================================================================== */
 .xy-rule-banner {
   padding: 12px 14px;
@@ -3149,4 +3149,151 @@ body.is-gate-open .progress {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+}
+
+/* ============================================================================
+   支付宝扫码下单与自动发货弹窗组件
+   ============================================================================ */
+.pay-summary-card {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+}
+.pay-summary-card > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.pay-summary-card span {
+  color: var(--ink-dim, rgba(255, 255, 255, 0.6));
+}
+.pay-agree-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 62, 62, 0.35);
+  border-radius: 10px;
+  background: rgba(255, 42, 42, 0.08);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  cursor: pointer;
+}
+.pay-agree-box input {
+  margin-top: 3px;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent, #ff3333);
+  flex: none;
+}
+.pay-order-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+}
+.pay-order-bar__lbl {
+  display: block;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.55);
+}
+.pay-order-bar__no {
+  font-family: var(--font-mono, monospace);
+  font-size: 13px;
+  letter-spacing: 0.03em;
+}
+.pay-qr-card {
+  margin-top: 12px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+  text-align: center;
+}
+.pay-qr-card__price {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.pay-qr-card__price span {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.65);
+}
+.pay-qr-card__price strong {
+  font-size: 26px;
+  font-family: var(--font-mono, monospace);
+  color: var(--accent, #ff3333);
+}
+.pay-qr-card__img-wrap {
+  display: inline-flex;
+  padding: 10px;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+.pay-qr-card__img-wrap img {
+  display: block;
+  width: 200px;
+  height: 200px;
+}
+.pay-qr-card__tip {
+  margin: 12px 0 10px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.72);
+}
+.pay-qr-card__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 12px;
+}
+.pay-pulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.25);
+}
+.pay-recent-wrap {
+  margin-top: 12px;
+}
+.pay-recent-wrap__lbl {
+  display: block;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.6);
+  margin-bottom: 6px;
+}
+.pay-recent-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pay-recent-chip {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  cursor: pointer;
+}
+.pay-recent-chip:hover {
+  border-color: var(--accent, #ff3333);
 }

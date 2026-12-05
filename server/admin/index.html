@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&family=JetBrains+Mono:wght@400;500;700;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/tokens.css?v=20261205n">
-  <link rel="stylesheet" href="/admin/assets/admin.css?v=20261205n">
+  <link rel="stylesheet" href="/admin/assets/admin.css?v=20261205z4">
 </head>
 <body>
 
@@ -79,7 +79,7 @@
 
       <nav class="nav-dock" aria-label="后台导航">
         <button type="button" class="is-active" data-tab="overview">概览</button>
-        <button type="button" data-tab="release">放行<span class="nav-badge is-hidden" id="navWaitingBadge">0</span></button>
+        <button type="button" data-tab="release">订单<span class="nav-badge is-hidden" id="navWaitingBadge">0</span></button>
         <button type="button" data-tab="workbench">工作台</button>
         <button type="button" data-tab="warehouse">仓库</button>
         <button type="button" data-tab="settings">设置</button>
@@ -113,67 +113,28 @@
         <div class="block block--flush ov-manual-block is-hidden" id="ovManualBlock"></div>
       </section>
 
-      <!-- ==================== 02 放行（方案 1B） ==================== -->
+      <!-- ==================== 02 订单（支付宝扫码自动发货 & 申诉举证） ==================== -->
       <section class="page is-hidden" id="page-release">
         <div class="page-head">
           <div>
-            <h2 class="section-title">咸鱼订单放行</h2>
+            <h2 class="section-title">扫码订单与举证</h2>
           </div>
-        </div>
-
-        <div class="block" style="margin-bottom:20px">
-          <div class="block__head">
-            <div>
-              <h3>录入咸鱼订单号</h3>
-            </div>
-            <span class="mono-dim">放行扣库存 / 仅标记提醒不扣库存</span>
+          <div class="page-head__acts">
+            <button type="button" class="btn-ghost" id="btnExportOrdersRel">导出订单账目 (.xlsx)</button>
           </div>
-          <form class="release-form" id="releaseForm" autocomplete="off">
-            <div class="release-form__row release-form__row--top">
-              <div class="field">
-                <label for="fXyOrderNo">咸鱼订单号（必填）</label>
-                <input id="fXyOrderNo" type="text" placeholder="粘贴 19 位咸鱼订单号" required>
-              </div>
-              <div class="field">
-                <label for="fXySku">对应商品</label>
-                <select id="fXySku" required></select>
-              </div>
-              <div class="field">
-                <label for="fXyQty">数量</label>
-                <input id="fXyQty" type="number" min="1" max="20" value="1" required>
-              </div>
-            </div>
-            <div class="release-form__row release-form__row--bot">
-              <div class="field">
-                <label for="fXyAmount">实收金额（元，留空按售价）</label>
-                <input id="fXyAmount" type="number" step="0.01" min="0" placeholder="留空自动按商品售价计算">
-              </div>
-              <div class="field">
-                <label for="fXyNote">备注（选填）</label>
-                <input id="fXyNote" type="text" placeholder="例如 咸鱼昵称 / 备注">
-              </div>
-            </div>
-            <div class="release-form__acts">
-              <button type="submit" class="btn-solid">确认放行发货 →</button>
-              <button type="button" class="btn-ghost" id="btnMarkNeedConfirm">仅标记：未确认收货（不扣库存）</button>
-              <button type="button" class="btn-ghost" id="btnMarkNeedReview">仅标记：未好评（不扣库存）</button>
-            </div>
-          </form>
         </div>
 
         <div class="block block--flush">
           <div class="ov-manual-head">
-            <h3>放行与提醒记录</h3>
+            <h3>支付宝扫码订单</h3>
             <div class="toolbar release-toolbar">
-              <input id="xySearch" type="text" placeholder="搜索订单号 / 商品 / 备注">
+              <input id="xySearch" type="text" placeholder="搜索订单号 / 商品 / 流水号 / IP">
               <select id="xyStatusFilter" aria-label="按订单状态筛选">
-                <option value="">全部记录</option>
-                <option value="need_confirm">提醒：未确认收货</option>
-                <option value="need_review">提醒：未好评</option>
-                <option value="released">已放行待提货</option>
-                <option value="claimed">买家已提货</option>
+                <option value="">全部订单</option>
+                <option value="delivered">已发货</option>
+                <option value="pending">待支付</option>
+                <option value="expired">已过期</option>
               </select>
-              <button type="button" class="btn-ghost btn-sm" id="btnExportOrdersRel">导出订单账目 (.xlsx)</button>
             </div>
           </div>
           <div id="xyOrderList"></div>
@@ -204,7 +165,9 @@
                 <span>全选</span>
               </label>
               <input type="search" id="wbSearchInput" class="stock-search-input" placeholder="搜邮箱 / 卡密 / 渠道 / 备注">
-              <button type="button" class="btn-solid btn-sm is-hidden" id="btnWbBatchPush">批量铺货入库 (<span id="wbSelCount">0</span>)</button>
+              <button type="button" class="btn-ghost btn-sm is-hidden" id="btnWbBatchCopy">复制账号 (<span id="wbCopyCount">0</span>)</button>
+              <button type="button" class="btn-ghost btn-sm is-hidden" id="btnWbBatchPanel">批量处理</button>
+              <button type="button" class="btn-solid btn-sm is-hidden" id="btnWbBatchPush">铺货入库 (<span id="wbSelCount">0</span>)</button>
             </div>
           </div>
           <div class="wb-list" id="wbItemList"></div>
@@ -215,7 +178,7 @@
       <section class="page is-hidden" id="page-warehouse">
         <div class="page-head">
           <div>
-            <h2 class="section-title">商品仓库与暗语</h2>
+            <h2 class="section-title">商品仓库</h2>
           </div>
           <div class="page-head__acts">
             <button type="button" class="btn-ghost" id="btnExportStock">导出全仓账号 (.xlsx)</button>
@@ -233,50 +196,66 @@
       <section class="page is-hidden" id="page-settings">
         <div class="page-head">
           <div>
-            <h2 class="section-title">咸鱼引流与店铺设置</h2>
+            <h2 class="section-title">支付宝码支付与举证设置</h2>
           </div>
         </div>
 
         <div class="settings-grid">
-          <!-- 咸鱼店铺与规则配置 -->
+          <!-- 支付通道与申诉举证配置 -->
           <div class="block">
             <div class="block__head">
               <div>
-                <h3>咸鱼指引与交易铁律</h3>
+                <h3>pay.xioz.cn 通道与商户举证信息</h3>
               </div>
+              <button type="button" class="btn-ghost btn-sm" id="btnTestEpay">测试连通性</button>
             </div>
             <form id="settingsForm" autocomplete="off">
               <div class="field">
-                <label for="cfgShopName">咸鱼店铺名 / 搜索词（选填）</label>
-                <input id="cfgShopName" type="text" placeholder="例如 咸鱼搜：小狗杂货铺（留空就不显示）">
-                <div class="field__help">出现位置：买家点「立即下单」打开暗语窗口时，显示在顶部，方便他去咸鱼找你的店。</div>
+                <label for="cfgEpayGateway">支付网关地址</label>
+                <input id="cfgEpayGateway" type="text" placeholder="https://pay.xioz.cn（换平台直接改这里）">
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="cfgEpayPid">商户 ID（PID）</label>
+                  <input id="cfgEpayPid" type="text" placeholder="支付平台后台 PID">
+                </div>
+                <div class="field">
+                  <label for="cfgEpayChannelId">指定渠道 ID（选填）</label>
+                  <input id="cfgEpayChannelId" type="text" placeholder="留空自动选通道">
+                </div>
               </div>
               <div class="field">
-                <label for="cfgRuleBanner">顶部红框警告（必须先收货 + 好评）</label>
-                <textarea id="cfgRuleBanner" rows="2" placeholder="必须先在咸鱼完成【确认收货】+【好评】（两者缺一不可），店主核对放行后才可在本站凭订单号提货。"></textarea>
-                <div class="field__help">出现位置：买家每次打开「立即下单」暗语窗口、以及右上角「提货」窗口时，最顶部固定显示的红框。</div>
+                <label for="cfgEpayKey">商户密钥（KEY）</label>
+                <input id="cfgEpayKey" type="password" placeholder="留空保持原密钥不变">
+                <div class="field__help" id="cfgEpayKeyStatus">未配置密钥</div>
               </div>
               <div class="field">
-                <label for="cfgShopTip">暗语最后一步的补充说明</label>
-                <textarea id="cfgShopTip" rows="2" placeholder="请在咸鱼找到对应店铺并按上方步骤依次发送暗语；拍下后必须先确认收货并给予好评，再复制你的咸鱼订单号回到本站提货。"></textarea>
-                <div class="field__help">出现位置：买家走完暗语步骤后，在最后一步确认框上方显示的补充提醒。</div>
+                <label for="cfgSiteOrigin">本站公网域名</label>
+                <input id="cfgSiteOrigin" type="text" placeholder="上线后填 https://你的域名（本地留空）">
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="cfgMerchantName">支付宝商户名称</label>
+                  <input id="cfgMerchantName" type="text" placeholder="例如 清风数字工作室">
+                </div>
+                <div class="field">
+                  <label for="cfgMerchantCategory">经营类目</label>
+                  <input id="cfgMerchantCategory" type="text" placeholder="信息技术 / 数字内容服务">
+                </div>
               </div>
               <div class="field">
-                <label for="cfgMsgNotFound">查单提示：没找到订单号</label>
-                <textarea id="cfgMsgNotFound" rows="2" placeholder="订单暂未生效：请确认已在咸鱼完成【确认收货】+【好评】（两者缺一不可），店主核对放行后即可在此提货。"></textarea>
-                <div class="field__help">出现时机：买家在「提货」里输入了订单号，但你还没在后台录入或放行时显示。</div>
+                <label for="cfgPayName">中性支付商品名</label>
+                <input id="cfgPayName" type="text" placeholder="数字资料解锁-即时交付售出不退不换">
               </div>
               <div class="field">
-                <label for="cfgMsgNeedConfirm">查单红框：已标记「未确认收货」</label>
-                <textarea id="cfgMsgNeedConfirm" rows="2" placeholder="核对状态：尚未确认收货。请先在咸鱼点击【确认收货】并提交【好评】（两者缺一不可），完成后稍等店主放行再查。"></textarea>
-                <div class="field__help">出现时机：你在「02 放行」对该订单号点了「仅标记：未确认收货」后，买家查单时显示。</div>
+                <label for="cfgRuleBanner">前台下单红框铁律</label>
+                <textarea id="cfgRuleBanner" rows="2"></textarea>
               </div>
               <div class="field">
-                <label for="cfgMsgNeedReview">查单红框：已标记「未好评」</label>
-                <textarea id="cfgMsgNeedReview" rows="2" placeholder="核对状态：已确认收货，但尚未好评。请先在咸鱼完成【好评】，好评后店主立即放行发货。"></textarea>
-                <div class="field__help">出现时机：你在「02 放行」对该订单号点了「仅标记：未好评」后，买家查单时显示。</div>
+                <label for="cfgAgreeText">买前强制勾选协议</label>
+                <textarea id="cfgAgreeText" rows="3"></textarea>
               </div>
-              <button type="submit" class="btn-solid">保存店铺设置</button>
+              <button type="submit" class="btn-solid">保存支付与举证设置</button>
             </form>
           </div>
 
@@ -309,7 +288,7 @@
                   <h3>清空店铺数据</h3>
                 </div>
               </div>
-              <p class="mono-dim">删除全部商品、库存、放行订单与成本记录。咸鱼指引配置与后台密码保留。此操作不可恢复。</p>
+              <p class="mono-dim">删除全部商品、库存、订单与成本记录。支付配置与后台密码保留。此操作不可恢复。</p>
               <div class="toolbar" style="margin-top:14px">
                 <input id="resetConfirm" type="text" placeholder="输入 RESET 确认">
                 <button type="button" class="btn-danger" id="btnReset">执行清空</button>
@@ -348,8 +327,27 @@
     </div>
   </div>
 
+  <!-- 支付宝投诉多图申诉举证套件（纯净白底黑字，支持分图截图与打印 PDF） -->
+  <div class="ev-modal is-hidden" id="evidenceModal" role="dialog" aria-modal="true" aria-label="支付宝申诉举证套件">
+    <div class="ev-toolbar">
+      <div class="ev-toolbar__tabs" id="evTabs">
+        <button type="button" class="ev-tab is-active" data-ev-view="card1">图1 买前同意</button>
+        <button type="button" class="ev-tab" data-ev-view="card2">图2 订单核对</button>
+        <button type="button" class="ev-tab" data-ev-view="card3">图3 交付时间轴</button>
+        <button type="button" class="ev-tab" data-ev-view="all">全部平铺</button>
+      </div>
+      <div class="ev-toolbar__acts">
+        <label class="ev-chk"><input type="checkbox" id="evMaskIp"> <span>脱敏 IP</span></label>
+        <button type="button" class="btn-solid btn-sm" id="evCopySpeechBtn">一键复制申诉说明</button>
+        <button type="button" class="btn-ghost btn-sm" id="evPrintBtn">打印 / 存 PDF</button>
+        <button type="button" class="btn-ghost btn-sm" id="evCloseBtn">关闭 ✕</button>
+      </div>
+    </div>
+    <div class="ev-stage" id="evStage"></div>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="/admin/assets/admin.js?v=20261205n"></script>
+  <script src="/admin/assets/admin.js?v=20261205z3"></script></script></script></script>
 </body>
 </html>
