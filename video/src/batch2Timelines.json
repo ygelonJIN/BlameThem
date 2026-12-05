@@ -1,0 +1,216 @@
+{
+  "checkbox": {
+    "durationInFrames": 690,
+    "slashFrame": 440,
+    "marks": {
+      "intro": {
+        "startS": 0.12,
+        "endS": 2.288,
+        "at": 7,
+        "end": 137
+      },
+      "c1": {
+        "startS": 2.428,
+        "endS": 3.035,
+        "at": 146,
+        "end": 182
+      },
+      "c2": {
+        "startS": 3.175,
+        "endS": 3.869,
+        "at": 191,
+        "end": 232
+      },
+      "c3": {
+        "startS": 4.009,
+        "endS": 5.071,
+        "at": 241,
+        "end": 304
+      },
+      "c4": {
+        "startS": 5.211,
+        "endS": 6.579,
+        "at": 313,
+        "end": 395
+      },
+      "slash": {
+        "startS": 6.779,
+        "endS": 8.683,
+        "at": 407,
+        "end": 521
+      },
+      "outro": {
+        "startS": 8.903,
+        "endS": 9.858,
+        "at": 534,
+        "end": 591
+      }
+    }
+  },
+  "error": {
+    "durationInFrames": 600,
+    "slashFrame": 251,
+    "popupFrames": [
+      7,
+      55,
+      104,
+      152,
+      200
+    ],
+    "marks": {
+      "err1": {
+        "startS": 0.12,
+        "endS": 4.141,
+        "at": 7,
+        "end": 248
+      },
+      "clean": {
+        "startS": 4.341,
+        "endS": 7.444,
+        "at": 260,
+        "end": 447
+      },
+      "outro": {
+        "startS": 7.694,
+        "endS": 8.544,
+        "at": 462,
+        "end": 513
+      }
+    }
+  },
+  "cipher": {
+    "durationInFrames": 630,
+    "stampFrame": 398,
+    "marks": {
+      "r0": {
+        "startS": 0.12,
+        "endS": 1.302,
+        "at": 7,
+        "end": 78
+      },
+      "r1": {
+        "startS": 1.462,
+        "endS": 3.483,
+        "at": 88,
+        "end": 209
+      },
+      "r2": {
+        "startS": 3.703,
+        "endS": 6.745,
+        "at": 222,
+        "end": 405
+      },
+      "outro": {
+        "startS": 7.005,
+        "endS": 9.08,
+        "at": 420,
+        "end": 545
+      }
+    }
+  },
+  "compare": {
+    "durationInFrames": 750,
+    "smashFrame": 508,
+    "marks": {
+      "l1": {
+        "side": "left",
+        "startS": 0.1,
+        "endS": 1.292,
+        "at": 6,
+        "end": 78
+      },
+      "r1": {
+        "side": "right",
+        "startS": 1.372,
+        "endS": 1.732,
+        "at": 82,
+        "end": 104
+      },
+      "l2": {
+        "side": "left",
+        "startS": 1.872,
+        "endS": 3.034,
+        "at": 112,
+        "end": 182
+      },
+      "r2": {
+        "side": "right",
+        "startS": 3.114,
+        "endS": 3.721,
+        "at": 187,
+        "end": 223
+      },
+      "l3": {
+        "side": "left",
+        "startS": 3.861,
+        "endS": 5.372,
+        "at": 232,
+        "end": 322
+      },
+      "r3": {
+        "side": "right",
+        "startS": 5.452,
+        "endS": 6.089,
+        "at": 327,
+        "end": 365
+      },
+      "l4": {
+        "side": "left",
+        "startS": 6.229,
+        "endS": 7.491,
+        "at": 374,
+        "end": 449
+      },
+      "r4": {
+        "side": "right",
+        "startS": 7.571,
+        "endS": 8.417,
+        "at": 454,
+        "end": 505
+      },
+      "outro": {
+        "side": "both",
+        "startS": 8.637,
+        "endS": 11.403,
+        "at": 518,
+        "end": 684
+      }
+    }
+  },
+  "price": {
+    "durationInFrames": 811,
+    "brakeFrame": 250,
+    "marks": {
+      "i1": {
+        "startS": 0.12,
+        "endS": 1.493,
+        "at": 7,
+        "end": 90
+      },
+      "i2": {
+        "startS": 1.633,
+        "endS": 2.895,
+        "at": 98,
+        "end": 174
+      },
+      "i3": {
+        "startS": 3.035,
+        "endS": 4.115,
+        "at": 182,
+        "end": 247
+      },
+      "p39": {
+        "startS": 4.455,
+        "endS": 8.355,
+        "at": 267,
+        "end": 501
+      },
+      "outro": {
+        "startS": 8.555,
+        "endS": 12.36,
+        "at": 513,
+        "end": 742
+      }
+    }
+  }
+}

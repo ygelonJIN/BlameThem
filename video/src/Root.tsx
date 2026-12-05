@@ -5,8 +5,14 @@ import { BlameThemChat } from "./BlameThemChat";
 import { BlameThemDelivery } from "./BlameThemDelivery";
 import { BlameThemSlash } from "./BlameThemSlash";
 import { BlameThemBarrage } from "./BlameThemBarrage";
+import { BlameThemCheckbox } from "./BlameThemCheckbox";
+import { BlameThemError } from "./BlameThemError";
+import { BlameThemCipher } from "./BlameThemCipher";
+import { BlameThemCompare } from "./BlameThemCompare";
+import { BlameThemPrice } from "./BlameThemPrice";
 import { BrandCornerBadge } from "./BrandCornerBadge";
 import chatTimeline from "./chatTimeline.json";
+import batch2Timelines from "./batch2Timelines.json";
 
 export const RemotionRoot: React.FC = () => {
   return (
@@ -47,6 +53,46 @@ export const RemotionRoot: React.FC = () => {
         id="BlameThemBarrage"
         component={BlameThemBarrage}
         durationInFrames={780}
+        fps={60}
+        width={1080}
+        height={1920}
+      />
+      <Composition
+        id="BlameThemCheckbox"
+        component={BlameThemCheckbox}
+        durationInFrames={batch2Timelines.checkbox.durationInFrames}
+        fps={60}
+        width={1080}
+        height={1920}
+      />
+      <Composition
+        id="BlameThemError"
+        component={BlameThemError}
+        durationInFrames={batch2Timelines.error.durationInFrames}
+        fps={60}
+        width={1080}
+        height={1920}
+      />
+      <Composition
+        id="BlameThemCipher"
+        component={BlameThemCipher}
+        durationInFrames={batch2Timelines.cipher.durationInFrames}
+        fps={60}
+        width={1080}
+        height={1920}
+      />
+      <Composition
+        id="BlameThemCompare"
+        component={BlameThemCompare}
+        durationInFrames={batch2Timelines.compare.durationInFrames}
+        fps={60}
+        width={1080}
+        height={1920}
+      />
+      <Composition
+        id="BlameThemPrice"
+        component={BlameThemPrice}
+        durationInFrames={batch2Timelines.price.durationInFrames}
         fps={60}
         width={1080}
         height={1920}

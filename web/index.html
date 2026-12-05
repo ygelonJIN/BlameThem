@@ -345,7 +345,7 @@
       </div>
 
       <div class="g-fmt g-fmt--multi" data-guide-fmt="account" hidden>
-        <span class="g-fmt__label">三种格式</span>
+        <span class="g-fmt__label">四种格式</span>
         <div class="g-fmt__list">
           <div class="g-fmt__row">
             <span class="g-fmt__tag">格式 1</span>
@@ -358,6 +358,10 @@
           <div class="g-fmt__row">
             <span class="g-fmt__tag">格式 3</span>
             <span class="g-fmt__code"><b>Google账号</b><i>----</i><b>密码</b><i>----</i><b class="is-key">辅助邮箱</b></span>
+          </div>
+          <div class="g-fmt__row">
+            <span class="g-fmt__tag">格式 4</span>
+            <span class="g-fmt__code"><b>Google账号</b><i>----</i><b>密码</b><i>----</i><b class="is-key">2FA密钥</b><i>----</i><b>Refresh token</b></span>
           </div>
         </div>
       </div>
@@ -492,8 +496,8 @@
             <article class="g-step-card">
               <div class="g-step-card__top">
                 <div class="g-step-card__num">01</div>
-                <h4 class="g-step-card__h">获取 2FA 验证码（格式 1 / 2）</h4>
-                <p class="g-step-card__p">含 <code>2FA密钥</code> 的账号，复制末段密钥粘贴到工具站生成 6 位动态码；<strong>格式 3（无 2FA）跳过本步直接登录</strong>。</p>
+                <h4 class="g-step-card__h">获取 2FA 验证码（格式 1 / 2 / 4）</h4>
+                <p class="g-step-card__p">含 <code>2FA密钥</code> 的账号，复制对应的 <code>2FA密钥</code> 段粘贴到工具站生成 6 位动态码（<strong>格式 4 取第 3 段，勿复制末段 Refresh token</strong>；Refresh token 仅供工具/脚本使用，日常网页登录忽略即可）。<strong>格式 3（无 2FA）跳过本步直接登录</strong>。</p>
               </div>
               <div class="g-step-card__foot">
                 <a class="g-ext-link" href="https://2fa.live" target="_blank" rel="noopener noreferrer">2fa.live ↗</a>
@@ -514,7 +518,7 @@
               <div class="g-step-card__top">
                 <div class="g-step-card__num">03</div>
                 <h4 class="g-step-card__h">通过安全验证</h4>
-                <p class="g-step-card__p"><strong>格式 1 / 2</strong> 选「两步验证 / 身份验证器」填 6 位动态码；<strong>格式 3</strong> 若提示验证，选「确认辅助邮箱」填入发货给你的辅助邮箱即可。</p>
+                <p class="g-step-card__p"><strong>格式 1 / 2 / 4</strong> 选「两步验证 / 身份验证器」填 6 位动态码；<strong>格式 3</strong> 若提示验证，选「确认辅助邮箱」填入发货给你的辅助邮箱即可。</p>
               </div>
               <div class="g-step-card__foot">
                 <span class="g-step-card__meta">按所发格式对应验证</span>

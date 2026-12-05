@@ -8,7 +8,12 @@
     "render:v1": "remotion render src/index.ts BlameThemChat \"out/02_最狂客服_对话反转.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
     "render:v2": "remotion render src/index.ts BlameThemDelivery \"out/03_全自动秒发_阅后即焚.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
     "render:v3": "remotion render src/index.ts BlameThemSlash \"out/04_9秒激光斩价_39元.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
-    "render:v4": "remotion render src/index.ts BlameThemBarrage \"out/05_自黑弹幕墙_丑话说前头.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p"
+    "render:v4": "remotion render src/index.ts BlameThemBarrage \"out/05_自黑弹幕墙_丑话说前头.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
+    "render:v5": "remotion render src/index.ts BlameThemCheckbox \"out/08_霸王条款_强迫勾选.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
+    "render:v6": "remotion render src/index.ts BlameThemError \"out/09_红字报错_换个干净的.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
+    "render:v7": "remotion render src/index.ts BlameThemCipher \"out/10_地下接头_暗号放行.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
+    "render:v8": "remotion render src/index.ts BlameThemCompare \"out/11_极简对比_少点废话.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
+    "render:v9": "remotion render src/index.ts BlameThemPrice \"out/12_物价反差_39元入场券.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p"
   },
   "dependencies": {
     "@remotion/cli": "4.0.242",

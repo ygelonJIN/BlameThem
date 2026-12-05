@@ -2601,12 +2601,14 @@ body.is-gate-open .progress {
 .g-fmt--multi {
   align-items: flex-start;
   justify-content: flex-start;
-  gap: 0.65rem 1.25rem;
+  gap: 0.55rem 1.25rem;
+  padding-top: 0.65rem;
+  padding-bottom: 0.65rem;
 }
 .g-fmt__list {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: 0.28rem;
   flex: 1;
   min-width: 240px;
 }
