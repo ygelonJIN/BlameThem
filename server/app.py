@@ -283,10 +283,49 @@ CREATE TABLE IF NOT EXISTS purchase_costs (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   amount     INTEGER NOT NULL,         -- 进货成本（分）
   note       TEXT NOT NULL DEFAULT '',
+  category   TEXT NOT NULL DEFAULT 'other', -- account | verify_key | pro_key | other
+  qty        INTEGER NOT NULL DEFAULT 1,
   cost_date  TEXT NOT NULL,            -- YYYY-MM-DD
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_costs_date ON purchase_costs(cost_date DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS workbench_sites (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  type       TEXT NOT NULL DEFAULT 'verify', -- verify(反重力) | pro(Pro) | tool(工具)
+  name       TEXT NOT NULL,
+  verify_url TEXT NOT NULL DEFAULT '',       -- 核验/使用网址
+  buy_url    TEXT NOT NULL DEFAULT '',       -- 购买卡密网址
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS workbench_keys (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  type             TEXT NOT NULL,            -- verify | pro
+  site_id          INTEGER,
+  code             TEXT NOT NULL,
+  assigned_item_id INTEGER,                  -- NULL=可用，非NULL=正绑定于某工作台账号
+  created_at       INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_wb_keys_code ON workbench_keys(type, code);
+CREATE INDEX IF NOT EXISTS idx_wb_keys_avail ON workbench_keys(type, assigned_item_id, site_id);
+
+CREATE TABLE IF NOT EXISTS workbench_items (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  payload          BLOB NOT NULL,            -- AES-GCM 密文
+  source           TEXT NOT NULL DEFAULT '进货',
+  source_note      TEXT NOT NULL DEFAULT '',
+  verify_status    TEXT NOT NULL DEFAULT 'todo', -- todo | checking | done
+  verify_key_id    INTEGER,
+  pro_status       TEXT NOT NULL DEFAULT 'todo', -- todo | checking | done
+  pro_key_id       INTEGER,
+  stocked_sku      TEXT NOT NULL DEFAULT '',
+  stocked_sku_title TEXT NOT NULL DEFAULT '',
+  stocked_stock_id INTEGER,
+  stocked_at       INTEGER,
+  created_at       INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_wb_items_stocked ON workbench_items(stocked_at, id DESC);
 """
 
 
@@ -384,6 +423,11 @@ def migrate() -> None:
         stock_cols = {r["name"] for r in c.execute("PRAGMA table_info(stock)")}
         if "sold_price" not in stock_cols:
             c.execute("ALTER TABLE stock ADD COLUMN sold_price INTEGER")
+        cost_cols = {r["name"] for r in c.execute("PRAGMA table_info(purchase_costs)")}
+        if "category" not in cost_cols:
+            c.execute("ALTER TABLE purchase_costs ADD COLUMN category TEXT NOT NULL DEFAULT 'other'")
+        if "qty" not in cost_cols:
+            c.execute("ALTER TABLE purchase_costs ADD COLUMN qty INTEGER NOT NULL DEFAULT 1")
         # 清理已废弃的京东E卡与钱包旧表（保留 sku / stock / orders / purchase_costs / settings / admin_sessions / restock_requests）
         for old_tbl in ("addresses", "users", "user_sessions", "wallet_logs", "card_links", "card_submissions"):
             c.execute(f"DROP TABLE IF EXISTS {old_tbl}")
@@ -731,6 +775,11 @@ class StockOneIn(BaseModel):
     payload: str
 
 
+class StockBatchIn(BaseModel):
+    sku: str
+    items: list[str]
+
+
 class StockEditIn(BaseModel):
     payload: str
 
@@ -756,6 +805,48 @@ class PurchaseCostIn(BaseModel):
     amount: float
     note: str = ""
     cost_date: str = ""
+    category: str = "other"
+    qty: int = 1
+
+
+class WorkbenchSiteIn(BaseModel):
+    type: str = "verify"
+    name: str
+    verify_url: str = ""
+    buy_url: str = ""
+
+
+class WorkbenchKeyBatchIn(BaseModel):
+    type: str
+    site_id: int | None = None
+    codes: list[str]
+    total_cost: float | None = None
+    sync_cost: bool = False
+
+
+class WorkbenchItemBatchIn(BaseModel):
+    items: list[str]
+    source: str = "进货"
+    source_note: str = ""
+    total_cost: float | None = None
+    sync_cost: bool = False
+
+
+class WorkbenchItemUpdateIn(BaseModel):
+    payload: str
+    source: str | None = None
+    source_note: str | None = None
+
+
+class WorkbenchTrackActionIn(BaseModel):
+    track: str  # verify | pro
+    action: str  # assign_key | self_done | key_ok | key_fail | reset
+    site_id: int | None = None
+
+
+class WorkbenchStockPushIn(BaseModel):
+    ids: list[int]
+    sku: str
 
 
 class XianyuReleaseIn(BaseModel):
@@ -952,8 +1043,10 @@ def admin_overview(_: None = Depends(admin_guard)):
     cost_total = q1("SELECT COALESCE(SUM(amount), 0) s, COUNT(*) n FROM purchase_costs")
     cost_today = q1("SELECT COALESCE(SUM(amount), 0) s, COUNT(*) n FROM purchase_costs WHERE cost_date = ?", (today_str,))
     cost_week = q1("SELECT COALESCE(SUM(amount), 0) s, COUNT(*) n FROM purchase_costs WHERE cost_date >= ?", (week_str,))
+    cost_cat_rows = q("SELECT COALESCE(category, 'other') AS cat, COALESCE(SUM(amount), 0) AS s, COUNT(*) AS n FROM purchase_costs GROUP BY cat")
+    cost_by_cat = {r["cat"]: {"total": r["s"] / 100, "count": r["n"]} for r in cost_cat_rows}
     recent_cost_rows = q(
-        "SELECT id, amount, note, cost_date, created_at FROM purchase_costs ORDER BY cost_date DESC, id DESC LIMIT 12"
+        "SELECT id, amount, note, COALESCE(category, 'other') AS category, COALESCE(qty, 1) AS qty, cost_date, created_at FROM purchase_costs ORDER BY cost_date DESC, id DESC LIMIT 20"
     )
 
     restock_row = q1("SELECT COUNT(*) n, COUNT(DISTINCT sku_id) s FROM restock_requests")
@@ -1018,6 +1111,7 @@ def admin_overview(_: None = Depends(admin_guard)):
             "today_count": cost_today["n"],
             "week": cost_week["s"] / 100,
             "week_count": cost_week["n"],
+            "by_category": cost_by_cat,
         },
         "profit": {
             "total": (total_sales_total_cents - cost_total["s"]) / 100,
@@ -1054,6 +1148,8 @@ def admin_overview(_: None = Depends(admin_guard)):
                 "id": r["id"],
                 "amount": r["amount"] / 100,
                 "note": r["note"],
+                "category": r["category"] or "other",
+                "qty": r["qty"] or 1,
                 "cost_date": r["cost_date"],
                 "created_at": r["created_at"],
             }
@@ -1067,24 +1163,55 @@ def admin_overview(_: None = Depends(admin_guard)):
     }
 
 
+_VALID_COST_CATS = {"account", "verify_key", "pro_key", "other"}
+
+
+def _norm_cost_cat(cat: str | None) -> str:
+    c = (cat or "other").strip()
+    return c if c in _VALID_COST_CATS else "other"
+
+
 @app.post("/api/admin/costs")
 def admin_cost_add(body: PurchaseCostIn, _: None = Depends(admin_guard)):
     now = int(time.time())
     cents = int(round(float(body.amount) * 100))
     if cents <= 0:
         raise HTTPException(400, "进货成本必须大于 0")
+    qty = max(1, min(int(body.qty or 1), 9999))
+    cat = _norm_cost_cat(body.category)
     cost_date = (body.cost_date or "").strip() or time.strftime("%Y-%m-%d", time.localtime(now))
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", cost_date):
         raise HTTPException(400, "日期格式须为 YYYY-MM-DD")
     note = (body.note or "").strip()[:120]
     with DB_LOCK, closing(conn()) as c:
         cur = c.execute(
-            "INSERT INTO purchase_costs(amount, note, cost_date, created_at) VALUES(?,?,?,?)",
-            (cents, note, cost_date, now),
+            "INSERT INTO purchase_costs(amount, note, category, qty, cost_date, created_at) VALUES(?,?,?,?,?,?)",
+            (cents, note, cat, qty, cost_date, now),
         )
         c.commit()
         new_id = cur.lastrowid
     return {"ok": True, "id": new_id}
+
+
+@app.put("/api/admin/costs/{cost_id}")
+def admin_cost_update(cost_id: int, body: PurchaseCostIn, _: None = Depends(admin_guard)):
+    now = int(time.time())
+    cents = int(round(float(body.amount) * 100))
+    if cents <= 0:
+        raise HTTPException(400, "进货成本必须大于 0")
+    qty = max(1, min(int(body.qty or 1), 9999))
+    cat = _norm_cost_cat(body.category)
+    cost_date = (body.cost_date or "").strip() or time.strftime("%Y-%m-%d", time.localtime(now))
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", cost_date):
+        raise HTTPException(400, "日期格式须为 YYYY-MM-DD")
+    note = (body.note or "").strip()[:120]
+    n = x(
+        "UPDATE purchase_costs SET amount=?, note=?, category=?, qty=?, cost_date=? WHERE id=?",
+        (cents, note, cat, qty, cost_date, cost_id),
+    )
+    if not n:
+        raise HTTPException(404, "该成本记录不存在")
+    return {"ok": True, "id": cost_id}
 
 
 @app.delete("/api/admin/costs/{cost_id}")
@@ -1093,6 +1220,393 @@ def admin_cost_delete(cost_id: int, _: None = Depends(admin_guard)):
     if not n:
         raise HTTPException(404, "该成本记录不存在")
     return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# 工作台（渠道网址 / 卡密池 / 账号加工 / 一键铺货入库）
+# ---------------------------------------------------------------------------
+
+@app.get("/api/admin/workbench")
+def admin_workbench_overview(_: None = Depends(admin_guard)):
+    sites = q("SELECT id, type, name, verify_url, buy_url, created_at FROM workbench_sites ORDER BY id ASC")
+    keys = q("SELECT id, type, site_id, code, assigned_item_id, created_at FROM workbench_keys ORDER BY id ASC")
+    items = q(
+        """SELECT id, payload, source, source_note,
+                  verify_status, verify_key_id, pro_status, pro_key_id,
+                  stocked_sku, stocked_sku_title, stocked_stock_id, stocked_at, created_at
+           FROM workbench_items ORDER BY id DESC LIMIT 300"""
+    )
+    items_out = []
+    for r in items:
+        try:
+            plain = dec(r["payload"], b"workbench")
+            preview = _extract_account_preview(plain)
+        except Exception:
+            preview = "[解密失败]"
+        items_out.append(
+            {
+                "id": r["id"],
+                "preview": preview,
+                "source": r["source"],
+                "source_note": r["source_note"],
+                "verify_status": r["verify_status"],
+                "verify_key_id": r["verify_key_id"],
+                "pro_status": r["pro_status"],
+                "pro_key_id": r["pro_key_id"],
+                "stocked_sku": r["stocked_sku"],
+                "stocked_sku_title": r["stocked_sku_title"],
+                "stocked_stock_id": r["stocked_stock_id"],
+                "stocked_at": r["stocked_at"],
+                "created_at": r["created_at"],
+            }
+        )
+    return {
+        "sites": [dict(r) for r in sites],
+        "keys": [dict(r) for r in keys],
+        "items": items_out,
+    }
+
+
+@app.post("/api/admin/workbench/sites")
+def admin_wb_site_add(body: WorkbenchSiteIn, _: None = Depends(admin_guard)):
+    stype = body.type.strip()
+    if stype not in ("verify", "pro", "account", "tool"):
+        stype = "verify"
+    name = body.name.strip()[:60]
+    verify_url = body.verify_url.strip()[:500]
+    buy_url = body.buy_url.strip()[:500]
+    if not name:
+        raise HTTPException(400, "请填写渠道名称")
+    if not verify_url and not buy_url:
+        raise HTTPException(400, "核验网址和购买网址至少填写一个")
+    now = int(time.time())
+    with DB_LOCK, closing(conn()) as c:
+        cur = c.execute(
+            "INSERT INTO workbench_sites(type, name, verify_url, buy_url, created_at) VALUES(?,?,?,?,?)",
+            (stype, name, verify_url, buy_url, now),
+        )
+        c.commit()
+        new_id = cur.lastrowid
+    return {"ok": True, "id": new_id}
+
+
+@app.put("/api/admin/workbench/sites/{site_id}")
+def admin_wb_site_update(site_id: int, body: WorkbenchSiteIn, _: None = Depends(admin_guard)):
+    stype = body.type.strip()
+    if stype not in ("verify", "pro", "account", "tool"):
+        stype = "verify"
+    name = body.name.strip()[:60]
+    verify_url = body.verify_url.strip()[:500]
+    buy_url = body.buy_url.strip()[:500]
+    if not name:
+        raise HTTPException(400, "请填写渠道名称")
+    if not verify_url and not buy_url:
+        raise HTTPException(400, "核验网址和购买网址至少填写一个")
+    n = x(
+        "UPDATE workbench_sites SET type=?, name=?, verify_url=?, buy_url=? WHERE id=?",
+        (stype, name, verify_url, buy_url, site_id),
+    )
+    if not n:
+        raise HTTPException(404, "渠道不存在")
+    return {"ok": True, "id": site_id}
+
+
+@app.delete("/api/admin/workbench/sites/{site_id}")
+def admin_wb_site_delete(site_id: int, _: None = Depends(admin_guard)):
+    with DB_LOCK, closing(conn()) as c:
+        c.execute("UPDATE workbench_keys SET site_id=NULL WHERE site_id=?", (site_id,))
+        cur = c.execute("DELETE FROM workbench_sites WHERE id=?", (site_id,))
+        c.commit()
+        if cur.rowcount == 0:
+            raise HTTPException(404, "渠道不存在")
+    return {"ok": True}
+
+
+@app.post("/api/admin/workbench/keys/batch")
+def admin_wb_keys_batch(body: WorkbenchKeyBatchIn, _: None = Depends(admin_guard)):
+    ktype = body.type.strip()
+    if ktype not in ("verify", "pro"):
+        raise HTTPException(400, "卡密类型仅支持反重力或 Pro")
+    clean_codes = list(dict.fromkeys(c.strip() for c in (body.codes or []) if isinstance(c, str) and c.strip()))
+    if not clean_codes:
+        raise HTTPException(400, "请输入至少一张卡密")
+    if len(clean_codes) > 500:
+        raise HTTPException(400, "单次最多录入 500 张卡密")
+    now = int(time.time())
+    today_str = time.strftime("%Y-%m-%d", time.localtime(now))
+    inserted = 0
+    skipped = 0
+    cost_id = None
+    with DB_LOCK, closing(conn()) as c:
+        site_name = ""
+        if body.site_id:
+            sr = c.execute("SELECT name FROM workbench_sites WHERE id=?", (body.site_id,)).fetchone()
+            if sr:
+                site_name = sr["name"]
+        for code in clean_codes:
+            cur = c.execute(
+                "INSERT OR IGNORE INTO workbench_keys(type, site_id, code, assigned_item_id, created_at) VALUES(?,?,?,NULL,?)",
+                (ktype, body.site_id, code, now),
+            )
+            if cur.rowcount == 1:
+                inserted += 1
+            else:
+                skipped += 1
+        if inserted > 0 and body.sync_cost and body.total_cost and body.total_cost > 0:
+            cents = int(round(float(body.total_cost) * 100))
+            if cents > 0:
+                cat = "verify_key" if ktype == "verify" else "pro_key"
+                label = "反重力卡密" if ktype == "verify" else "Pro卡密"
+                note = f"{site_name} {label}".strip() if site_name else label
+                ccur = c.execute(
+                    "INSERT INTO purchase_costs(amount, note, category, qty, cost_date, created_at) VALUES(?,?,?,?,?,?)",
+                    (cents, note[:120], cat, inserted, today_str, now),
+                )
+                cost_id = ccur.lastrowid
+        c.commit()
+    return {"ok": True, "inserted": inserted, "skipped": skipped, "cost_id": cost_id}
+
+
+@app.delete("/api/admin/workbench/keys/{key_id}")
+def admin_wb_key_delete(key_id: int, _: None = Depends(admin_guard)):
+    r = q1("SELECT id, assigned_item_id FROM workbench_keys WHERE id=?", (key_id,))
+    if not r:
+        raise HTTPException(404, "卡密不存在")
+    if r["assigned_item_id"] is not None:
+        raise HTTPException(409, "该卡密正在账号中使用，请先在账号卡片点「成功」或「失败回池」")
+    x("DELETE FROM workbench_keys WHERE id=?", (key_id,))
+    return {"ok": True}
+
+
+@app.post("/api/admin/workbench/items/batch")
+def admin_wb_items_batch(body: WorkbenchItemBatchIn, _: None = Depends(admin_guard)):
+    clean_items = [it for it in (body.items or []) if isinstance(it, str) and it.strip()]
+    if not clean_items:
+        raise HTTPException(400, "没有可录入的有效账号内容")
+    if len(clean_items) > 500:
+        raise HTTPException(400, "单次最多录入 500 个账号")
+    source = (body.source or "进货").strip()[:30]
+    source_note = (body.source_note or "").strip()[:80]
+    now = int(time.time())
+    today_str = time.strftime("%Y-%m-%d", time.localtime(now))
+    inserted_ids: list[int] = []
+    skipped = 0
+    cost_id = None
+    with DB_LOCK, closing(conn()) as c:
+        existing_rows = c.execute("SELECT payload FROM workbench_items WHERE stocked_at IS NULL").fetchall()
+        seen: set[str] = set()
+        for row in existing_rows:
+            try:
+                seen.add(dec(row["payload"], b"workbench"))
+            except Exception:
+                pass
+        for item in clean_items:
+            if item in seen:
+                skipped += 1
+                continue
+            seen.add(item)
+            cur = c.execute(
+                """INSERT INTO workbench_items(payload, source, source_note, created_at)
+                   VALUES(?,?,?,?)""",
+                (enc(item, b"workbench"), source, source_note, now),
+            )
+            inserted_ids.append(cur.lastrowid)
+        if inserted_ids and body.sync_cost and body.total_cost and body.total_cost > 0:
+            cents = int(round(float(body.total_cost) * 100))
+            if cents > 0:
+                note = source_note or f"{source}账号"
+                ccur = c.execute(
+                    "INSERT INTO purchase_costs(amount, note, category, qty, cost_date, created_at) VALUES(?,?,?,?,?,?)",
+                    (cents, note[:120], "account", len(inserted_ids), today_str, now),
+                )
+                cost_id = ccur.lastrowid
+        c.commit()
+    return {"ok": True, "inserted": len(inserted_ids), "skipped": skipped, "ids": inserted_ids, "cost_id": cost_id}
+
+
+@app.get("/api/admin/workbench/items/{item_id}")
+def admin_wb_item_detail(item_id: int, _: None = Depends(admin_guard)):
+    r = q1(
+        """SELECT id, payload, source, source_note, verify_status, verify_key_id,
+                  pro_status, pro_key_id, stocked_sku, stocked_sku_title, stocked_stock_id, stocked_at, created_at
+           FROM workbench_items WHERE id=?""",
+        (item_id,),
+    )
+    if not r:
+        raise HTTPException(404, "账号不存在")
+    try:
+        plain = dec(r["payload"], b"workbench")
+    except Exception:
+        plain = "[解密失败：主密钥不匹配]"
+    return {
+        "id": r["id"],
+        "payload": plain,
+        "source": r["source"],
+        "source_note": r["source_note"],
+        "verify_status": r["verify_status"],
+        "pro_status": r["pro_status"],
+        "stocked_sku": r["stocked_sku"],
+        "stocked_sku_title": r["stocked_sku_title"],
+        "stocked_stock_id": r["stocked_stock_id"],
+        "stocked_at": r["stocked_at"],
+    }
+
+
+@app.put("/api/admin/workbench/items/{item_id}")
+def admin_wb_item_update(item_id: int, body: WorkbenchItemUpdateIn, _: None = Depends(admin_guard)):
+    if not body.payload or not body.payload.strip():
+        raise HTTPException(400, "账号内容不能为空")
+    with DB_LOCK, closing(conn()) as c:
+        r = c.execute("SELECT id, source, source_note, stocked_at FROM workbench_items WHERE id=?", (item_id,)).fetchone()
+        if not r:
+            raise HTTPException(404, "账号不存在")
+        if r["stocked_at"] is not None:
+            raise HTTPException(409, "已铺货入库的记录不可修改，请到仓库中操作")
+        src = (body.source if body.source is not None else r["source"]).strip()[:30]
+        note = (body.source_note if body.source_note is not None else r["source_note"]).strip()[:80]
+        c.execute(
+            "UPDATE workbench_items SET payload=?, source=?, source_note=? WHERE id=?",
+            (enc(body.payload, b"workbench"), src, note, item_id),
+        )
+        c.commit()
+    return {"ok": True, "id": item_id}
+
+
+@app.delete("/api/admin/workbench/items/{item_id}")
+def admin_wb_item_delete(item_id: int, _: None = Depends(admin_guard)):
+    with DB_LOCK, closing(conn()) as c:
+        c.execute("UPDATE workbench_keys SET assigned_item_id=NULL WHERE assigned_item_id=?", (item_id,))
+        cur = c.execute("DELETE FROM workbench_items WHERE id=?", (item_id,))
+        c.commit()
+        if cur.rowcount == 0:
+            raise HTTPException(404, "账号不存在")
+    return {"ok": True}
+
+
+@app.post("/api/admin/workbench/items/{item_id}/track")
+def admin_wb_item_track(item_id: int, body: WorkbenchTrackActionIn, _: None = Depends(admin_guard)):
+    track = body.track.strip()
+    action = body.action.strip()
+    if track not in ("verify", "pro"):
+        raise HTTPException(400, "无效的进度类型")
+    st_col = "verify_status" if track == "verify" else "pro_status"
+    key_col = "verify_key_id" if track == "verify" else "pro_key_id"
+
+    with DB_LOCK, closing(conn()) as c:
+        c.execute("BEGIN IMMEDIATE")
+        item = c.execute(f"SELECT id, {st_col} AS st, {key_col} AS kid, stocked_at FROM workbench_items WHERE id=?", (item_id,)).fetchone()
+        if not item:
+            c.execute("ROLLBACK")
+            raise HTTPException(404, "账号不存在")
+        if item["stocked_at"] is not None:
+            c.execute("ROLLBACK")
+            raise HTTPException(409, "该账号已铺货入库")
+
+        assigned_key_code = None
+        if action == "assign_key":
+            if item["kid"] is not None:
+                c.execute("ROLLBACK")
+                raise HTTPException(409, "该项已绑定卡密，请先点成功或失败回池")
+            if body.site_id is not None:
+                krow = c.execute(
+                    "SELECT id, code FROM workbench_keys WHERE type=? AND assigned_item_id IS NULL AND site_id=? ORDER BY id ASC LIMIT 1",
+                    (track, body.site_id),
+                ).fetchone()
+            else:
+                krow = c.execute(
+                    "SELECT id, code FROM workbench_keys WHERE type=? AND assigned_item_id IS NULL ORDER BY id ASC LIMIT 1",
+                    (track,),
+                ).fetchone()
+            if not krow:
+                c.execute("ROLLBACK")
+                raise HTTPException(409, "对应卡密池暂无可用卡密，请先录入卡密")
+            c.execute("UPDATE workbench_keys SET assigned_item_id=? WHERE id=?", (item_id, krow["id"]))
+            c.execute(f"UPDATE workbench_items SET {st_col}='checking', {key_col}=? WHERE id=?", (krow["id"], item_id))
+            assigned_key_code = krow["code"]
+        elif action == "self_done":
+            if item["kid"] is not None:
+                c.execute("UPDATE workbench_keys SET assigned_item_id=NULL WHERE id=?", (item["kid"],))
+            c.execute(f"UPDATE workbench_items SET {st_col}='done', {key_col}=NULL WHERE id=?", (item_id,))
+        elif action == "key_ok":
+            # 确认成功：彻底删除该卡密
+            if item["kid"] is not None:
+                c.execute("DELETE FROM workbench_keys WHERE id=?", (item["kid"],))
+            c.execute(f"UPDATE workbench_items SET {st_col}='done', {key_col}=NULL WHERE id=?", (item_id,))
+        elif action == "key_fail":
+            # 失败：卡密退回可用池，账号该项恢复未开始
+            if item["kid"] is not None:
+                c.execute("UPDATE workbench_keys SET assigned_item_id=NULL WHERE id=?", (item["kid"],))
+            c.execute(f"UPDATE workbench_items SET {st_col}='todo', {key_col}=NULL WHERE id=?", (item_id,))
+        elif action == "reset":
+            if item["kid"] is not None:
+                c.execute("UPDATE workbench_keys SET assigned_item_id=NULL WHERE id=?", (item["kid"],))
+            c.execute(f"UPDATE workbench_items SET {st_col}='todo', {key_col}=NULL WHERE id=?", (item_id,))
+        else:
+            c.execute("ROLLBACK")
+            raise HTTPException(400, "不支持的操作")
+        c.commit()
+    return {"ok": True, "code": assigned_key_code}
+
+
+@app.post("/api/admin/workbench/stock-push")
+def admin_wb_stock_push(body: WorkbenchStockPushIn, _: None = Depends(admin_guard)):
+    sku_id = (body.sku or "").strip()
+    ids = list(dict.fromkeys(int(i) for i in (body.ids or []) if int(i) > 0))
+    if not sku_id or not ids:
+        raise HTTPException(400, "请选择目标商品和要铺货的账号")
+    now = int(time.time())
+    pushed = 0
+    skipped = 0
+    with DB_LOCK, closing(conn()) as c:
+        c.execute("BEGIN IMMEDIATE")
+        srow = c.execute("SELECT id, title FROM sku WHERE id=?", (sku_id,)).fetchone()
+        if not srow:
+            c.execute("ROLLBACK")
+            raise HTTPException(404, "目标商品不存在")
+        ph = ",".join("?" for _ in ids)
+        wb_rows = c.execute(
+            f"SELECT id, payload, verify_key_id, pro_key_id, stocked_at FROM workbench_items WHERE id IN ({ph}) ORDER BY id ASC",
+            tuple(ids),
+        ).fetchall()
+        if not wb_rows:
+            c.execute("ROLLBACK")
+            raise HTTPException(404, "未找到对应的工作台账号")
+        existing_stock = c.execute("SELECT payload FROM stock WHERE sku=? AND status='available'", (sku_id,)).fetchall()
+        seen_stock: set[str] = set()
+        for r in existing_stock:
+            try:
+                seen_stock.add(dec(r["payload"], b"stock"))
+            except Exception:
+                pass
+        for wr in wb_rows:
+            if wr["stocked_at"] is not None:
+                skipped += 1
+                continue
+            try:
+                plain = dec(wr["payload"], b"workbench")
+            except Exception:
+                c.execute("ROLLBACK")
+                raise HTTPException(500, f"工作台账号 #{wr['id']} 解密失败")
+            if plain in seen_stock:
+                skipped += 1
+                continue
+            seen_stock.add(plain)
+            scur = c.execute("INSERT INTO stock(sku, payload) VALUES(?,?)", (sku_id, enc(plain, b"stock")))
+            stock_id = scur.lastrowid
+            # 若铺货时仍占着未核销卡密，安全释放回池避免卡密死锁
+            c.execute("UPDATE workbench_keys SET assigned_item_id=NULL WHERE assigned_item_id=?", (wr["id"],))
+            c.execute(
+                """UPDATE workbench_items
+                   SET stocked_sku=?, stocked_sku_title=?, stocked_stock_id=?, stocked_at=?,
+                       verify_key_id=NULL, pro_key_id=NULL
+                   WHERE id=?""",
+                (sku_id, srow["title"], stock_id, now, wr["id"]),
+            )
+            pushed += 1
+        if pushed > 0:
+            c.execute("DELETE FROM restock_requests WHERE sku_id=?", (sku_id,))
+        c.commit()
+    return {"ok": True, "pushed": pushed, "skipped": skipped, "sku_title": srow["title"]}
 
 
 # ---------------------------------------------------------------------------
@@ -1524,6 +2038,23 @@ def admin_sku_purge(sid: str, _: None = Depends(admin_guard)):
     return {"ok": True, "id": sid}
 
 
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+
+
+def _extract_account_preview(plain: str) -> str:
+    """从解密后的账号原文提取易辨识的展示标识：优先完整邮箱，无邮箱则取首行摘要。"""
+    if not plain:
+        return ""
+    m = _EMAIL_RE.search(plain)
+    if m:
+        return m.group(0)
+    for line in plain.splitlines():
+        s = line.strip()
+        if s:
+            return s if len(s) <= 48 else s[:47] + "…"
+    return ""
+
+
 @app.post("/api/admin/stock")
 def admin_stock_add_one(body: StockOneIn, _: None = Depends(admin_guard)):
     sku = body.sku.strip()
@@ -1548,6 +2079,39 @@ def admin_stock_add_one(body: StockOneIn, _: None = Depends(admin_guard)):
     return {"ok": True, "id": new_id, "sku": sku}
 
 
+@app.post("/api/admin/stock/batch")
+def admin_stock_add_batch(body: StockBatchIn, _: None = Depends(admin_guard)):
+    sku = body.sku.strip()
+    if not q1("SELECT 1 FROM sku WHERE id=?", (sku,)):
+        raise HTTPException(404, "商品不存在")
+    clean_items = [it for it in (body.items or []) if isinstance(it, str) and it.strip()]
+    if not clean_items:
+        raise HTTPException(400, "没有可入库的有效内容")
+    if len(clean_items) > 500:
+        raise HTTPException(400, "单次批量入库最多 500 条")
+    inserted_ids: list[int] = []
+    skipped = 0
+    with DB_LOCK, closing(conn()) as c:
+        existing_rows = c.execute("SELECT payload FROM stock WHERE sku=? AND status='available'", (sku,)).fetchall()
+        seen: set[str] = set()
+        for row in existing_rows:
+            try:
+                seen.add(dec(row["payload"], b"stock"))
+            except Exception:
+                pass
+        for item in clean_items:
+            if item in seen:
+                skipped += 1
+                continue
+            seen.add(item)
+            cur = c.execute("INSERT INTO stock(sku,payload) VALUES(?,?)", (sku, enc(item, b"stock")))
+            inserted_ids.append(cur.lastrowid)
+        if inserted_ids:
+            c.execute("DELETE FROM restock_requests WHERE sku_id=?", (sku,))
+        c.commit()
+    return {"ok": True, "sku": sku, "inserted": len(inserted_ids), "skipped": skipped, "ids": inserted_ids}
+
+
 @app.get("/api/admin/stock")
 def admin_stock(sku: str = "", status: str = "", limit: int = 200, _: None = Depends(admin_guard)):
     conds, args = [], []
@@ -1563,7 +2127,7 @@ def admin_stock(sku: str = "", status: str = "", limit: int = 200, _: None = Dep
         args.append(status)
     where = ("WHERE " + " AND ".join(conds)) if conds else ""
     rows = q(
-        f"""SELECT k.id, k.sku, s.title AS sku_title, k.status, k.order_no, k.locked_at, k.sold_at
+        f"""SELECT k.id, k.sku, s.title AS sku_title, k.payload, k.status, k.order_no, k.locked_at, k.sold_at
             FROM stock k LEFT JOIN sku s ON s.id=k.sku {where}
             ORDER BY k.id DESC LIMIT ?""",
         tuple(args) + (max(1, min(limit, 500)),),
@@ -1587,21 +2151,30 @@ def admin_stock(sku: str = "", status: str = "", limit: int = 200, _: None = Dep
             "sold_auto": (cr["sold_auto"] or 0) if cr else 0,
         }
 
-    return {
-        "counts": counts,
-        "items": [
+    items_out = []
+    for r in rows:
+        try:
+            plain = dec(r["payload"], b"stock")
+            preview = _extract_account_preview(plain)
+        except Exception:
+            preview = "[解密失败]"
+        items_out.append(
             {
                 "id": r["id"],
                 "sku": r["sku"],
                 "sku_title": r["sku_title"] or r["sku"],
+                "preview": preview,
                 "status": r["status"],
                 "dispatch_type": _dispatch_type_of(r["status"], r["order_no"]),
                 "order_no": r["order_no"],
                 "locked_at": r["locked_at"],
                 "sold_at": r["sold_at"],
             }
-            for r in rows
-        ],
+        )
+
+    return {
+        "counts": counts,
+        "items": items_out,
     }
 
 
