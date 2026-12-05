@@ -6,6 +6,7 @@ shop.db
 shop.db-*
 *.db.bak
 shop.db.*.bak
+server/backups/
 .master.key
 .admin.token
 run.log
