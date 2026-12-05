@@ -28,10 +28,13 @@ import secrets
 import sqlite3
 import threading
 import time
+import zipfile
 from collections import defaultdict, deque
 from contextlib import closing
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
+from xml.sax.saxutils import escape as xml_escape
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -1842,6 +1845,568 @@ def admin_stock_batch_delete(body: StockBatchDeleteIn, _: None = Depends(admin_g
         raise HTTPException(409, "包含锁定中或已关联订单的库存，无法删除")
     deleted = x(f"DELETE FROM stock WHERE id IN ({placeholders})", tuple(ids))
     return {"ok": True, "deleted": deleted}
+
+
+# ---------------------------------------------------------------------------
+# 数据导出（纯标准库生成多 Sheet .xlsx，带表头冻结、自动筛选、状态配色与列宽自适应）
+# ---------------------------------------------------------------------------
+
+_XML_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def _fmt_ts(ts: int | None) -> str:
+    if not ts:
+        return ""
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(int(ts)))
+
+
+def _xml_clean(val: Any) -> str:
+    s = "" if val is None else str(val)
+    return xml_escape(_XML_CTRL_RE.sub("", s))
+
+
+def _col_letter(idx: int) -> str:
+    """1-based 列号转 Excel 列字母（1->A, 27->AA）。"""
+    out = []
+    n = idx
+    while n > 0:
+        n, rem = divmod(n - 1, 26)
+        out.append(chr(65 + rem))
+    return "".join(reversed(out))
+
+
+def _display_width(s: str) -> int:
+    """估算单元格显示宽度（取最长单行，中文按 2 格计）。"""
+    best = 0
+    for line in s.splitlines() or [""]:
+        w = sum(2 if ord(ch) > 127 else 1 for ch in line)
+        if w > best:
+            best = w
+    return best
+
+
+def _badge_style_for(text: str) -> int | None:
+    if text in ("未发货",):
+        return 10  # 绿
+    if text in ("咸鱼放行-待买家提货", "已放行-待提货"):
+        return 11  # 黄
+    if text in ("咸鱼放行-买家已提货", "已放行-已提货", "咸鱼订单"):
+        return 12  # 蓝
+    if text in ("人工出货", "已出货", "历史站内单"):
+        return 13  # 紫
+    if text in ("锁定中", "提醒：未确认收货", "提醒：未好评", "进货成本", "成本支出"):
+        return 14  # 红
+    return None
+
+
+def _build_xlsx_styles() -> str:
+    return """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <numFmts count="1">
+    <numFmt numFmtId="164" formatCode="#,##0.00"/>
+  </numFmts>
+  <fonts count="8">
+    <font><sz val="10"/><color rgb="FF1F2328"/><name val="PingFang SC"/></font>
+    <font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="PingFang SC"/></font>
+    <font><b/><sz val="10"/><color rgb="FF137333"/><name val="PingFang SC"/></font>
+    <font><b/><sz val="10"/><color rgb="FFB06000"/><name val="PingFang SC"/></font>
+    <font><b/><sz val="10"/><color rgb="FF1967D2"/><name val="PingFang SC"/></font>
+    <font><b/><sz val="10"/><color rgb="FF7627BB"/><name val="PingFang SC"/></font>
+    <font><b/><sz val="10"/><color rgb="FFC5221F"/><name val="PingFang SC"/></font>
+    <font><sz val="10"/><color rgb="FF111111"/><name val="Menlo"/></font>
+  </fonts>
+  <fills count="9">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF141413"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF7F8FA"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFE6F4EA"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFFEF7E0"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFE8F0FE"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFF3E8FD"/><bgColor indexed="64"/></patternFill></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FFFCE8E6"/><bgColor indexed="64"/></patternFill></fill>
+  </fills>
+  <borders count="2">
+    <border><left/><right/><top/><bottom/><diagonal/></border>
+    <border>
+      <left style="thin"><color rgb="FFE2E5E9"/></left>
+      <right style="thin"><color rgb="FFE2E5E9"/></right>
+      <top style="thin"><color rgb="FFE2E5E9"/></top>
+      <bottom style="thin"><color rgb="FFE2E5E9"/></bottom>
+      <diagonal/>
+    </border>
+  </borders>
+  <cellStyleXfs count="1">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>
+  </cellStyleXfs>
+  <cellXfs count="15">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center" wrapText="1"/>
+    </xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="left" vertical="center"/>
+    </xf>
+    <xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="left" vertical="center"/>
+    </xf>
+    <xf numFmtId="0" fontId="7" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="left" vertical="center" wrapText="1"/>
+    </xf>
+    <xf numFmtId="0" fontId="7" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="left" vertical="center" wrapText="1"/>
+    </xf>
+    <xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="right" vertical="center"/>
+    </xf>
+    <xf numFmtId="164" fontId="0" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="right" vertical="center"/>
+    </xf>
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="0" fontId="2" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="0" fontId="3" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="0" fontId="4" fillId="6" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="0" fontId="5" fillId="7" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+    <xf numFmtId="0" fontId="6" fillId="8" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">
+      <alignment horizontal="center" vertical="center"/>
+    </xf>
+  </cellXfs>
+</styleSheet>"""
+
+
+def _build_worksheet_xml(
+    headers: list[str],
+    rows: list[list[Any]],
+    *,
+    badge_cols: set[int] | None = None,
+    mono_wrap_cols: set[int] | None = None,
+    money_cols: set[int] | None = None,
+    center_cols: set[int] | None = None,
+) -> str:
+    badge_cols = badge_cols or set()
+    mono_wrap_cols = mono_wrap_cols or set()
+    money_cols = money_cols or set()
+    center_cols = center_cols or set()
+
+    ncols = len(headers)
+    col_widths = [_display_width(h) + 4 for h in headers]
+    for row in rows:
+        for idx, val in enumerate(row):
+            if idx >= ncols:
+                break
+            s = "" if val is None else (f"{val:.2f}" if (idx in money_cols and isinstance(val, (int, float))) else str(val))
+            w = _display_width(s) + 3
+            if w > col_widths[idx]:
+                col_widths[idx] = w
+
+    cols_xml_parts = []
+    for idx, w in enumerate(col_widths, start=1):
+        max_w = 56 if (idx - 1) in mono_wrap_cols else 36
+        clamped = max(10, min(w, max_w))
+        cols_xml_parts.append(f'<col min="{idx}" max="{idx}" width="{clamped}" customWidth="1"/>')
+    cols_xml = "<cols>" + "".join(cols_xml_parts) + "</cols>"
+
+    sheet_rows = []
+    # Header row
+    h_cells = []
+    for idx, h in enumerate(headers, start=1):
+        ref = f"{_col_letter(idx)}1"
+        h_cells.append(f'<c r="{ref}" t="inlineStr" s="1"><is><t>{_xml_clean(h)}</t></is></c>')
+    sheet_rows.append(f'<row r="1" ht="26" customHeight="1">{"".join(h_cells)}</row>')
+
+    # Data rows
+    for r_idx, row in enumerate(rows, start=2):
+        zebra = (r_idx % 2 == 1)
+        max_lines = 1
+        c_parts = []
+        for c_idx, val in enumerate(row, start=1):
+            col0 = c_idx - 1
+            ref = f"{_col_letter(c_idx)}{r_idx}"
+            if val is None or val == "":
+                st = 3 if zebra else 2
+                c_parts.append(f'<c r="{ref}" s="{st}"/>')
+                continue
+
+            if col0 in money_cols and isinstance(val, (int, float)):
+                st = 7 if zebra else 6
+                c_parts.append(f'<c r="{ref}" s="{st}"><v>{val:.2f}</v></c>')
+            elif isinstance(val, int) and not isinstance(val, bool):
+                st = (9 if zebra else 8) if col0 in center_cols else (3 if zebra else 2)
+                c_parts.append(f'<c r="{ref}" s="{st}"><v>{val}</v></c>')
+            else:
+                text = str(val)
+                lines = text.count("\n") + 1
+                if lines > max_lines:
+                    max_lines = lines
+                st = None
+                if col0 in badge_cols:
+                    st = _badge_style_for(text)
+                if st is None:
+                    if col0 in mono_wrap_cols:
+                        st = 5 if zebra else 4
+                    elif col0 in center_cols:
+                        st = 9 if zebra else 8
+                    else:
+                        st = 3 if zebra else 2
+                space_attr = ' xml:space="preserve"' if (text.startswith(" ") or text.endswith(" ") or "\n" in text) else ""
+                c_parts.append(f'<c r="{ref}" t="inlineStr" s="{st}"><is><t{space_attr}>{_xml_clean(text)}</t></is></c>')
+
+        ht = min(22 + max(0, max_lines - 1) * 15, 160)
+        sheet_rows.append(f'<row r="{r_idx}" ht="{ht}" customHeight="1">{"".join(c_parts)}</row>')
+
+    last_col = _col_letter(ncols)
+    last_row = max(1, len(rows) + 1)
+    auto_filter = f'<autoFilter ref="A1:{last_col}{last_row}"/>'
+
+    return (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        '<sheetViews><sheetView workbookViewId="0">'
+        '<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/>'
+        "</sheetView></sheetViews>"
+        '<sheetFormatPr defaultRowHeight="22"/>'
+        f"{cols_xml}"
+        f'<sheetData>{"".join(sheet_rows)}</sheetData>'
+        f"{auto_filter}"
+        "</worksheet>"
+    )
+
+
+def _xlsx_response(sheets: list[tuple[str, str]], filename_zh: str, fallback_ascii: str) -> Response:
+    """将多个 (sheet_name, worksheet_xml) 打包为标准 .xlsx 响应，支持中文文件名。"""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        overrides = [
+            '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>',
+            '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>',
+        ]
+        wb_sheets = []
+        wb_rels = [
+            '<Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'
+        ]
+        for idx, (name, xml_body) in enumerate(sheets, start=1):
+            safe_name = re.sub(r"[\[\]:*?/\\]", "_", name)[:31]
+            overrides.append(
+                f'<Override PartName="/xl/worksheets/sheet{idx}.xml" '
+                'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+            )
+            wb_sheets.append(f'<sheet name="{_xml_clean(safe_name)}" sheetId="{idx}" r:id="rId{idx}"/>')
+            wb_rels.append(
+                f'<Relationship Id="rId{idx}" '
+                'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" '
+                f'Target="worksheets/sheet{idx}.xml"/>'
+            )
+            zf.writestr(f"xl/worksheets/sheet{idx}.xml", xml_body.encode("utf-8"))
+
+        zf.writestr(
+            "[Content_Types].xml",
+            (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                '<Default Extension="xml" ContentType="application/xml"/>'
+                f'{"".join(overrides)}'
+                "</Types>"
+            ).encode("utf-8"),
+        )
+        zf.writestr(
+            "_rels/.rels",
+            (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+                "</Relationships>"
+            ).encode("utf-8"),
+        )
+        zf.writestr(
+            "xl/workbook.xml",
+            (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+                'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+                f'<sheets>{"".join(wb_sheets)}</sheets>'
+                "</workbook>"
+            ).encode("utf-8"),
+        )
+        zf.writestr(
+            "xl/_rels/workbook.xml.rels",
+            (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                f'{"".join(wb_rels)}'
+                "</Relationships>"
+            ).encode("utf-8"),
+        )
+        zf.writestr("xl/styles.xml", _build_xlsx_styles().encode("utf-8"))
+
+    encoded_zh = quote(filename_zh, safe="")
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f"attachment; filename=\"{fallback_ascii}\"; filename*=UTF-8''{encoded_zh}",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@app.get("/api/admin/export/stock.xlsx")
+def admin_export_stock_xlsx(_: None = Depends(admin_guard)):
+    """导出仓库账号明细（.xlsx 双 Sheet：未发货 / 已出货与锁定）。"""
+    rows = q(
+        """SELECT k.id, k.sku, COALESCE(s.title, k.sku) AS sku_title, COALESCE(s.sort, 9999) AS sku_sort,
+                  k.payload, k.status, k.order_no, k.locked_at, k.sold_at, k.sold_price,
+                  xo.status AS xy_status, xo.note AS xy_note, xo.claim_count AS xy_claim_count,
+                  xo.first_claim_at AS xy_first_claim_at
+           FROM stock k
+           LEFT JOIN sku s ON s.id = k.sku
+           LEFT JOIN xianyu_orders xo
+             ON k.order_no LIKE 'XY:%' AND xo.order_no = substr(k.order_no, 4)"""
+    )
+
+    avail_items = []
+    dispatched_items = []
+
+    for r in rows:
+        try:
+            plain = dec(r["payload"], b"stock")
+        except Exception:
+            plain = "[解密失败：主密钥不匹配]"
+
+        st_val = r["status"]
+        ono = str(r["order_no"] or "")
+        clean_ono = ono[3:] if ono.startswith("XY:") else ono
+
+        if st_val == "available":
+            avail_items.append(
+                (
+                    r["sku_sort"],
+                    r["sku"],
+                    r["id"],
+                    [
+                        "未发货",
+                        r["sku_title"],
+                        r["sku"],
+                        int(r["id"]),
+                        plain,
+                    ],
+                )
+            )
+            continue
+
+        if st_val == "locked":
+            cat_label = "锁定中"
+            sort_ts = int(r["locked_at"] or 0)
+        elif ono.startswith("XY:"):
+            cat_label = "咸鱼放行-买家已提货" if (r["xy_status"] == "claimed" or (r["xy_claim_count"] or 0) > 0) else "咸鱼放行-待买家提货"
+            sort_ts = int(r["sold_at"] or 0)
+        elif ono.startswith("MANUAL"):
+            cat_label = "人工出货"
+            sort_ts = int(r["sold_at"] or 0)
+        else:
+            cat_label = "历史站内单"
+            sort_ts = int(r["sold_at"] or 0)
+
+        price_val = round(r["sold_price"] / 100, 2) if r["sold_price"] is not None else ""
+        dispatched_items.append(
+            (
+                sort_ts,
+                int(r["id"]),
+                [
+                    cat_label,
+                    r["sku_title"],
+                    r["sku"],
+                    int(r["id"]),
+                    plain,
+                    clean_ono,
+                    price_val,
+                    _fmt_ts(r["sold_at"] or r["locked_at"]),
+                    r["xy_note"] or "",
+                    int(r["xy_claim_count"]) if ono.startswith("XY:") else "",
+                    _fmt_ts(r["xy_first_claim_at"]) if ono.startswith("XY:") else "",
+                ],
+            )
+        )
+
+    # 未发货按商品顺序 + 入库 ID 升序；已出货与锁定按出货时间从新到旧
+    avail_items.sort(key=lambda x: (x[0], x[1], x[2]))
+    dispatched_items.sort(key=lambda x: (x[0], x[1]), reverse=True)
+
+    sheet_avail = _build_worksheet_xml(
+        ["状态分类", "商品名称", "商品ID", "库存ID", "账号原文"],
+        [x[3] for x in avail_items],
+        badge_cols={0},
+        center_cols={2, 3},
+        mono_wrap_cols={4},
+    )
+    sheet_dispatched = _build_worksheet_xml(
+        [
+            "状态分类",
+            "商品名称",
+            "商品ID",
+            "库存ID",
+            "账号原文",
+            "绑定订单/批次号",
+            "出货单价(元)",
+            "出货时间",
+            "订单备注",
+            "提货次数",
+            "首次提货时间",
+        ],
+        [x[2] for x in dispatched_items],
+        badge_cols={0},
+        center_cols={2, 3, 7, 9, 10},
+        mono_wrap_cols={4, 5},
+        money_cols={6},
+    )
+
+    ts_tag = time.strftime("%Y%m%d-%H%M%S", time.localtime())
+    return _xlsx_response(
+        [("未发货", sheet_avail), ("已出货与锁定", sheet_dispatched)],
+        filename_zh=f"仓库账号明细-{ts_tag}.xlsx",
+        fallback_ascii=f"warehouse-stock-{ts_tag}.xlsx",
+    )
+
+
+@app.get("/api/admin/export/orders.xlsx")
+def admin_export_orders_xlsx(_: None = Depends(admin_guard)):
+    """导出订单与账目明细（.xlsx 双 Sheet：出货记录 / 进货成本，均按时间从新到旧）。"""
+    xy_status_map = {
+        "need_confirm": "提醒：未确认收货",
+        "need_review": "提醒：未好评",
+        "released": "已放行-待提货",
+        "claimed": "已放行-已提货",
+    }
+
+    # Sheet 1：出货记录（咸鱼订单 + 人工出货批次，统一按创建/出库时间从新到旧）
+    dispatch_rows: list[tuple[int, str, list[Any]]] = []
+
+    xy_rows = q(
+        """SELECT order_no, sku, sku_title, amount, qty, note, status,
+                  created_at, first_claim_at, claim_count
+           FROM xianyu_orders"""
+    )
+    for r in xy_rows:
+        ts = int(r["created_at"] or 0)
+        dispatch_rows.append(
+            (
+                ts,
+                str(r["order_no"]),
+                [
+                    "咸鱼订单",
+                    xy_status_map.get(r["status"], r["status"]),
+                    str(r["order_no"]),
+                    r["sku_title"] or r["sku"],
+                    r["sku"],
+                    int(r["qty"]),
+                    round(r["amount"] / 100, 2),
+                    r["note"] or "",
+                    _fmt_ts(ts),
+                    _fmt_ts(r["first_claim_at"]),
+                    int(r["claim_count"] or 0),
+                ],
+            )
+        )
+
+    manual_rows = q(
+        """SELECT k.order_no AS batch_no, k.sku, COALESCE(s.title, k.sku) AS sku_title,
+                  COUNT(*) AS qty,
+                  COALESCE(SUM(COALESCE(k.sold_price, s.price, 0)), 0) AS total_amount,
+                  MAX(k.sold_at) AS sold_at
+           FROM stock k
+           LEFT JOIN sku s ON s.id = k.sku
+           WHERE k.status='sold' AND COALESCE(k.order_no,'') LIKE 'MANUAL%'
+           GROUP BY k.order_no, k.sku"""
+    )
+    for r in manual_rows:
+        ts = int(r["sold_at"] or 0)
+        dispatch_rows.append(
+            (
+                ts,
+                str(r["batch_no"]),
+                [
+                    "人工出货",
+                    "已出货",
+                    str(r["batch_no"]),
+                    r["sku_title"],
+                    r["sku"],
+                    int(r["qty"]),
+                    round(r["total_amount"] / 100, 2),
+                    "",
+                    _fmt_ts(ts),
+                    "",
+                    "",
+                ],
+            )
+        )
+
+    dispatch_rows.sort(key=lambda x: (x[0], x[1]), reverse=True)
+
+    # Sheet 2：进货成本（按进货日期 + 登记时间从新到旧）
+    cost_rows = q(
+        """SELECT id, amount, note, cost_date, created_at
+           FROM purchase_costs
+           ORDER BY cost_date DESC, created_at DESC, id DESC"""
+    )
+    cost_table = [
+        [
+            "进货成本",
+            f"COST-{r['id']}",
+            r["cost_date"],
+            round(r["amount"] / 100, 2),
+            r["note"] or "",
+            _fmt_ts(r["created_at"]),
+        ]
+        for r in cost_rows
+    ]
+
+    sheet_dispatch = _build_worksheet_xml(
+        [
+            "记录类型",
+            "状态分类",
+            "订单/批次号",
+            "商品名称",
+            "商品ID",
+            "数量",
+            "金额(元)",
+            "备注",
+            "创建/出库时间",
+            "首次提货时间",
+            "提货次数",
+        ],
+        [x[2] for x in dispatch_rows],
+        badge_cols={0, 1},
+        mono_wrap_cols={2},
+        center_cols={4, 5, 8, 9, 10},
+        money_cols={6},
+    )
+    sheet_costs = _build_worksheet_xml(
+        ["记录类型", "成本编号", "进货日期", "成本金额(元)", "备注", "登记时间"],
+        cost_table,
+        badge_cols={0},
+        center_cols={1, 2, 5},
+        money_cols={3},
+    )
+
+    ts_tag = time.strftime("%Y%m%d-%H%M%S", time.localtime())
+    return _xlsx_response(
+        [("出货记录", sheet_dispatch), ("进货成本", sheet_costs)],
+        filename_zh=f"订单与账目明细-{ts_tag}.xlsx",
+        fallback_ascii=f"orders-and-costs-{ts_tag}.xlsx",
+    )
 
 
 # ---------------------------------------------------------------------------

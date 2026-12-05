@@ -12,8 +12,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&family=JetBrains+Mono:wght@400;500;700;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/tokens.css?v=20261205c">
-  <link rel="stylesheet" href="/admin/assets/admin.css?v=20261205c">
+  <link rel="stylesheet" href="/tokens.css?v=20261205e">
+  <link rel="stylesheet" href="/admin/assets/admin.css?v=20261205e">
 </head>
 <body>
 
@@ -169,6 +169,7 @@
                 <option value="released">已放行待提货</option>
                 <option value="claimed">买家已提货</option>
               </select>
+              <button type="button" class="btn-ghost btn-sm" id="btnExportOrdersRel">导出订单账目 (.xlsx)</button>
             </div>
           </div>
           <div id="xyOrderList"></div>
@@ -182,6 +183,8 @@
             <h2 class="section-title">商品仓库与暗语</h2>
           </div>
           <div class="page-head__acts">
+            <button type="button" class="btn-ghost" id="btnExportStock">导出全仓账号 (.xlsx)</button>
+            <button type="button" class="btn-ghost" id="btnExportOrdersWh">导出订单账目 (.xlsx)</button>
             <button type="button" class="btn-solid" id="btnNewSku">+ 上架新商品</button>
           </div>
         </div>
@@ -312,6 +315,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="/admin/assets/admin.js?v=20261205c"></script>
+  <script src="/admin/assets/admin.js?v=20261205e"></script>
 </body>
 </html>

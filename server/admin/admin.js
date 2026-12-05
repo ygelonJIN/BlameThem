@@ -111,6 +111,50 @@
     return data;
   }
 
+  async function downloadExcel(url, fallbackName, btn) {
+    if (btn) btn.disabled = true;
+    try {
+      const r = await fetch(url, { credentials: "same-origin" });
+      if (r.status === 401) {
+        showGate(false);
+        throw new Error("登录已失效，请重新输入密码");
+      }
+      if (!r.ok) {
+        let msg = `导出失败 (${r.status})`;
+        try {
+          const j = await r.json();
+          if (j && j.detail) msg = j.detail;
+        } catch (_) {}
+        throw new Error(msg);
+      }
+      const cd = r.headers.get("Content-Disposition") || "";
+      let filename = fallbackName;
+      const mUtf8 = cd.match(/filename\*=UTF-8''([^;]+)/i);
+      const mPlain = cd.match(/filename="([^"]+)"/i);
+      if (mUtf8 && mUtf8[1]) {
+        try {
+          filename = decodeURIComponent(mUtf8[1].trim());
+        } catch (_) {}
+      } else if (mPlain && mPlain[1]) {
+        filename = mPlain[1];
+      }
+      const blob = await r.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = objUrl;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(objUrl);
+      toast(`已导出 ${filename}`);
+    } catch (err) {
+      toast(err.message || "导出失败", true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   async function copyText(str) {
     try {
       await navigator.clipboard.writeText(str);
@@ -1326,6 +1370,15 @@
   }
 
   $("btnNewSku").addEventListener("click", () => openSkuDrawer(null));
+  $("btnExportStock")?.addEventListener("click", (e) => {
+    downloadExcel("/api/admin/export/stock.xlsx", "仓库账号明细.xlsx", e.currentTarget);
+  });
+  $("btnExportOrdersWh")?.addEventListener("click", (e) => {
+    downloadExcel("/api/admin/export/orders.xlsx", "订单与账目明细.xlsx", e.currentTarget);
+  });
+  $("btnExportOrdersRel")?.addEventListener("click", (e) => {
+    downloadExcel("/api/admin/export/orders.xlsx", "订单与账目明细.xlsx", e.currentTarget);
+  });
 
   function renderStockStatsHtml(counts) {
     const avail = counts ? counts.available : 0;
@@ -1388,7 +1441,7 @@
       <div class="stock-compose">
         <div class="field" style="margin-bottom:0">
           <label for="quickPayload">粘贴一条账号原文（按 Enter 直接入库，Shift + Enter 换行）</label>
-          <textarea id="quickPayload" rows="4" spellcheck="false" placeholder="账号 密码 辅助邮箱 2FA …… 原样保存，不清洗、不切分；重复原文会自动拦截"></textarea>
+          <textarea id="quickPayload" rows="4" spellcheck="false" placeholder="账号 密码 辅助邮箱 2FA Refresh token …… 原样保存，不清洗、不切分；重复原文会自动拦截"></textarea>
         </div>
         <div class="stock-compose__bar">
           <span class="mono-dim">此窗口仅用于补货与管理库存，不可出货</span>
