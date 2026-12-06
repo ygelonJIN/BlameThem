@@ -2718,19 +2718,21 @@ body.is-gate-open .progress {
   pointer-events: auto;
 }
 .g-scroll-cue__btn {
-  padding: 0.28rem 0.78rem;
-  background: var(--ink);
-  border: 1px solid var(--line-strong);
-  color: var(--paper);
+  padding: 0.3rem 0.85rem;
+  background: var(--paper);
+  border: 1px solid var(--paper);
+  color: var(--ink);
   font-family: var(--f-mono);
   font-size: 0.72rem;
+  font-weight: 700;
   letter-spacing: 0.04em;
   cursor: pointer;
   transition: border-color 0.18s var(--ease), color 0.18s var(--ease), background 0.18s var(--ease);
 }
 .g-scroll-cue__btn:hover {
+  background: var(--red);
   border-color: var(--red);
-  color: var(--red);
+  color: #fff;
 }
 .g-pane {
   grid-area: 1 / 1;
