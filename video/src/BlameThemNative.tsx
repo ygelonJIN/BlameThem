@@ -1,6 +1,4 @@
 import React from "react";
-import { BrandCornerBadge } from "./BrandCornerBadge";
-import batch3 from "./batch3Timelines.json";
 import {
   AbsoluteFill,
   Audio,
@@ -11,333 +9,266 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
+import batch3Timelines from "./batch3Timelines.json";
+
+const TL = batch3Timelines.native as {
+  durationInFrames: number;
+  crushFrame: number;
+  nativeFullFrame: number;
+  specsFrame: number;
+  outroFrame: number;
+  items: Record<string, { startFrame: number; endFrame: number; startSec: number; durSec: number }>;
+};
 
 const INK = "#080807";
+const INK_2 = "#141311";
 const PAPER = "#f3efe7";
 const DIM = "#8c877d";
 const RED = "#ff3300";
-const GREEN = "#22d37a";
 
 const FONT_SANS =
   '"PingFang SC", "Hiragino Sans GB", "Heiti SC", "Noto Sans SC", -apple-system, sans-serif';
-const FONT_MONO = '"SF Mono", "JetBrains Mono", Menlo, Consolas, monospace';
+const FONT_MONO =
+  '"SF Mono", "JetBrains Mono", Menlo, Consolas, monospace';
 
 const clamp = {
   extrapolateLeft: "clamp" as const,
   extrapolateRight: "clamp" as const,
 };
 
-const TL = batch3.native;
-
-const BAD_LOGS = [
-  { code: "ERR 502", title: "中转站限流排队", desc: "高峰期转圈 30 秒吐不出一行" },
-  { code: "DOWNGRADE", title: "多人共享暗中降智", desc: "花旗舰的钱，背后给你切廉价模型" },
-  { code: "404 GONE", title: "用两天直接跑路失联", desc: "余额清零，群已解散" },
+const NATIVE_STACK = [
+  { name: "Gemini Pro", tag: "原版满血直出", sub: "原生美区独享 · 无中转抽水" },
+  { name: "4Argon / Opus", tag: "零降智满配", sub: "不拼车 · 不排队 · 稳定高频" },
+  { name: "Antigravity", tag: "24H 自动秒发", sub: "买断即走 · 随意处置" },
 ];
 
 export const BlameThemNative: React.FC = () => {
   const frame = useCurrentFrame();
-  const { fps, durationInFrames } = useVideoConfig();
+  const { fps } = useVideoConfig();
 
-  const slashAt = TL.slashFrame;
-  const goodAt = TL.marks.good.at;
-  const outroAt = TL.marks.outro.at;
-  const badStart = TL.marks.bad.at;
-  const badDur = Math.max(1, TL.marks.bad.end - badStart);
+  const crushFrame = TL.crushFrame;
+  const specsFrame = TL.specsFrame;
+  const outroFrame = TL.outroFrame;
 
-  const laserScale = interpolate(frame, [slashAt, slashAt + 12], [0, 1.15], {
+  // Split-screen crush: divider moves from 48% up to 0% pushing laggy proxy off screen!
+  const crushP = interpolate(frame, [crushFrame, crushFrame + 18], [0, 1], {
     ...clamp,
-    easing: Easing.out(Easing.exp),
+    easing: Easing.inOut(Easing.cubic),
   });
-  const laserOpacity = interpolate(frame, [slashAt - 1, slashAt + 5, slashAt + 24], [0, 1, 0], clamp);
-  const badFade = interpolate(frame, [slashAt + 3, slashAt + 22], [0, 1], {
-    ...clamp,
-    easing: Easing.inOut(Easing.exp),
-  });
+  const topHeightPct = interpolate(crushP, [0, 1], [48, 0]);
 
-  const goodPop = spring({
-    frame: Math.max(0, frame - goodAt),
-    fps,
-    config: { damping: 13, stiffness: 250, mass: 0.72 },
-  });
-  const outroPop = spring({
-    frame: Math.max(0, frame - outroAt),
-    fps,
-    config: { damping: 13, stiffness: 240, mass: 0.75 },
-  });
+  // Live benchmark telemetry counters (always moving every frame!)
+  const lagTok = Math.max(1, Math.round(4 - (frame % 30) * 0.08));
+  const nativeTok = Math.min(188, Math.round(92 + frame * 1.4));
+  const spinDeg = (frame * 6) % 360;
 
-  const fadeOut = interpolate(frame, [durationInFrames - 18, durationInFrames], [1, 0], clamp);
-  const progressPct = (frame / Math.max(1, durationInFrames - 1)) * 100;
+  const fullSpring = spring({
+    frame: Math.max(0, frame - TL.nativeFullFrame),
+    fps,
+    config: { damping: 13, stiffness: 280 },
+  });
+  const outroP = spring({
+    frame: Math.max(0, frame - outroFrame),
+    fps,
+    config: { damping: 14, stiffness: 260 },
+  });
 
   return (
-    <AbsoluteFill style={{ backgroundColor: INK, opacity: fadeOut }}>
+    <AbsoluteFill style={{ backgroundColor: INK, overflow: "hidden" }}>
       <Audio src={staticFile("sfx-v14-native.wav")} />
 
-      {/* PHASE 2: Native Clean Solo Environment */}
-      {frame >= slashAt + 2 && (
-        <AbsoluteFill
-          style={{
-            backgroundColor: INK,
-            paddingTop: 185,
-            paddingBottom: 350,
-            paddingLeft: 56,
-            paddingRight: 156,
-            justifyContent: "center",
-          }}
-        >
-          <AbsoluteFill
-            style={{
-              background:
-                "radial-gradient(circle at 46% 45%, rgba(255,51,0,0.24) 0%, transparent 62%)",
-            }}
-          />
-
-          <div style={{ zIndex: 10 }}>
+      {/* ==================== SCENE 1 & 2: LIVE SPLIT-SCREEN BENCHMARK -> CRUSH ==================== */}
+      {frame < specsFrame + 6 && (
+        <AbsoluteFill style={{ flexDirection: "column" }}>
+          {/* TOP HALF: LAGGY PROXY / SHELL (gets crushed upward) */}
+          {topHeightPct > 0.5 && (
             <div
               style={{
-                display: "inline-block",
-                padding: "8px 20px",
-                backgroundColor: RED,
-                color: INK,
-                fontFamily: FONT_MONO,
-                fontSize: 26,
-                fontWeight: 900,
-                letterSpacing: "0.1em",
-                marginBottom: 26,
-                opacity: goodPop,
+                height: `${topHeightPct}%`,
+                backgroundColor: "#1a1414",
+                padding: "96px 64px 40px 64px",
+                display: "flex",
+                flexDirection: "column",
+                justifyContent: "space-between",
+                overflow: "hidden",
+                position: "relative",
               }}
             >
-              US NATIVE // 独享原生直出
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span style={{ fontFamily: FONT_MONO, fontSize: 28, fontWeight: 800, color: RED }}>
+                  × 中转拼车 / 套壳站
+                </span>
+                <span style={{ fontFamily: FONT_MONO, fontSize: 32, fontWeight: 900, color: RED }}>
+                  {lagTok} tok/s
+                </span>
+              </div>
+
+              {/* Lagging spinner + error flash */}
+              <div style={{ display: "flex", alignItems: "center", gap: 36 }}>
+                <div
+                  style={{
+                    width: 84,
+                    height: 84,
+                    borderRadius: "50%",
+                    border: "8px solid rgba(255,51,0,0.2)",
+                    borderTopColor: RED,
+                    transform: `rotate(${spinDeg}deg)`,
+                    flexShrink: 0,
+                  }}
+                />
+                <div>
+                  <div style={{ fontFamily: FONT_SANS, fontWeight: 900, fontSize: 66, color: "rgba(243,239,231,0.55)" }}>
+                    限流 · 降智 · 跑路
+                  </div>
+                  <div style={{ fontFamily: FONT_MONO, fontSize: 28, color: RED, marginTop: 10 }}>
+                    ERROR 429: QUEUEING... (99%)
+                  </div>
+                </div>
+              </div>
+
+              {/* Crashing speed bar */}
+              <div style={{ width: "100%", height: 14, backgroundColor: "rgba(255,255,255,0.08)" }}>
+                <div style={{ width: `${8 + (frame % 12)}%`, height: "100%", backgroundColor: RED }} />
+              </div>
+            </div>
+          )}
+
+          {/* LASER DIVIDER BEAM */}
+          {topHeightPct > 0.5 && (
+            <div
+              style={{
+                height: 8,
+                backgroundColor: "#ffffff",
+                boxShadow: `0 0 32px ${RED}, 0 0 70px ${RED}`,
+                zIndex: 10,
+              }}
+            />
+          )}
+
+          {/* BOTTOM HALF: NATIVE DIRECT (expands to 100%) */}
+          <div
+            style={{
+              flex: 1,
+              backgroundColor: INK,
+              padding: "56px 64px 340px 64px",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "center",
+              gap: 32,
+            }}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+              <span style={{ fontFamily: FONT_MONO, fontSize: 30, fontWeight: 900, color: PAPER }}>
+                ✓ NATIVE DIRECT // 原生直连
+              </span>
+              <span style={{ fontFamily: FONT_MONO, fontSize: 48, fontWeight: 900, color: RED }}>
+                {nativeTok} tok/s
+              </span>
             </div>
 
             <div
               style={{
                 fontFamily: FONT_SANS,
-                fontSize: 78,
                 fontWeight: 900,
+                fontSize: crushP > 0.3 ? 118 : 82,
+                lineHeight: 1.08,
                 color: PAPER,
-                lineHeight: 1.18,
-                marginBottom: 38,
-                opacity: goodPop,
-                transform: `translateY(${interpolate(goodPop, [0, 1], [28, 0])}px)`,
+                transform: `scale(${crushP > 0.3 ? interpolate(fullSpring, [0, 1], [1.22, 1]) : 1})`,
               }}
             >
-              别交套壳智商税了
+              直接切
+              <span style={{ color: RED }}>原生独享环境</span>
             </div>
 
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 18,
-                padding: "28px 30px",
-                backgroundColor: "#121211",
-                border: "2px solid rgba(243,239,231,0.14)",
-                borderLeft: `6px solid ${GREEN}`,
-                marginBottom: 42,
-                opacity: goodPop,
-              }}
-            >
-              {[
-                "原生美区独享 · 不拼车不降智",
-                "GeminiPro / 4Argon / Antigravity 全套直连",
-                "一口价买断 · 自动秒发 · 干净省心",
-              ].map((line, i) => (
-                <div
-                  key={i}
-                  style={{
-                    fontFamily: FONT_SANS,
-                    fontSize: 34,
-                    fontWeight: 800,
-                    color: PAPER,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 16,
-                  }}
-                >
-                  <span style={{ color: GREEN, fontFamily: FONT_MONO, fontWeight: 900 }}>✓</span>
-                  <span>{line}</span>
-                </div>
-              ))}
-            </div>
-
-            {frame >= outroAt - 4 && (
+            {/* Full-speed glowing progress bar */}
+            <div style={{ width: "100%", height: 16, backgroundColor: "rgba(243,239,231,0.12)" }}>
               <div
                 style={{
-                  transform: `scale(${interpolate(outroPop, [0, 1], [0.85, 1])})`,
-                  opacity: outroPop,
+                  width: `${Math.min(100, 45 + frame * 0.9)}%`,
+                  height: "100%",
+                  backgroundColor: PAPER,
+                  boxShadow: "0 0 24px rgba(243,239,231,0.65)",
                 }}
-              >
-                <div
-                  style={{
-                    fontFamily: FONT_SANS,
-                    fontSize: 80,
-                    fontWeight: 900,
-                    color: RED,
-                    marginBottom: 26,
-                    textShadow: "0 0 38px rgba(255,51,0,0.48)",
-                  }}
-                >
-                  ¥39 一步到位
-                </div>
-                <div
-                  style={{
-                    display: "inline-block",
-                    padding: "16px 38px",
-                    backgroundColor: RED,
-                    color: INK,
-                    fontFamily: FONT_MONO,
-                    fontSize: 48,
-                    fontWeight: 900,
-                    boxShadow: "0 0 46px rgba(255,51,0,0.58)",
-                  }}
-                >
-                  BlameThem.shop
-                </div>
-              </div>
-            )}
+              />
+            </div>
           </div>
         </AbsoluteFill>
       )}
 
-      {/* PHASE 1: Wrapper / Proxy Chaos */}
-      {frame < slashAt + 24 && (
+      {/* ==================== SCENE 3: FULL NATIVE STACK CARDS ==================== */}
+      {frame >= specsFrame && frame < outroFrame + 4 && (
         <AbsoluteFill
           style={{
-            backgroundColor: "#0e0b0a",
-            paddingTop: 180,
-            paddingBottom: 350,
-            paddingLeft: 56,
-            paddingRight: 156,
+            backgroundColor: INK,
+            padding: "160px 64px 340px 64px",
             justifyContent: "center",
-            opacity: 1 - badFade,
-            transform: `scale(${1 + badFade * 0.1})`,
+            gap: 28,
+          }}
+        >
+          <div style={{ fontFamily: FONT_MONO, fontSize: 28, fontWeight: 800, color: RED, letterSpacing: "0.2em", marginBottom: 10 }}>
+            FULL NATIVE STACK // 不拼车 · 不降智
+          </div>
+          {NATIVE_STACK.map((item, idx) => {
+            const p = spring({
+              frame: Math.max(0, frame - (specsFrame + idx * 7)),
+              fps,
+              config: { damping: 13, stiffness: 300 },
+            });
+            return (
+              <div
+                key={item.name}
+                style={{
+                  border: `3px solid ${idx === 0 ? RED : "rgba(243,239,231,0.28)"}`,
+                  backgroundColor: idx === 0 ? "rgba(255,51,0,0.12)" : INK_2,
+                  padding: "36px 40px",
+                  transform: `translateX(${interpolate(p, [0, 1], [idx % 2 === 0 ? -150 : 150, 0])}px)`,
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <span style={{ fontFamily: FONT_MONO, fontWeight: 900, fontSize: 54, color: PAPER }}>
+                    {item.name}
+                  </span>
+                  <span style={{ backgroundColor: RED, color: INK, padding: "6px 16px", fontFamily: FONT_SANS, fontWeight: 900, fontSize: 28 }}>
+                    {item.tag}
+                  </span>
+                </div>
+                <div style={{ fontFamily: FONT_SANS, fontSize: 32, color: DIM, marginTop: 14 }}>
+                  {item.sub}
+                </div>
+              </div>
+            );
+          })}
+        </AbsoluteFill>
+      )}
+
+      {/* ==================== SCENE 4: OUTRO ==================== */}
+      {frame >= outroFrame && (
+        <AbsoluteFill
+          style={{
+            backgroundColor: INK,
+            justifyContent: "center",
+            alignItems: "center",
+            padding: "0 80px 220px 80px",
           }}
         >
           <div
             style={{
-              fontFamily: FONT_MONO,
-              fontSize: 26,
-              fontWeight: 800,
-              color: RED,
-              letterSpacing: "0.14em",
-              marginBottom: 14,
-            }}
-          >
-            WRAPPER / PROXY // 还在忍这些？
-          </div>
-          <div
-            style={{
               fontFamily: FONT_SANS,
-              fontSize: 62,
               fontWeight: 900,
+              fontSize: 78,
               color: PAPER,
-              lineHeight: 1.2,
-              marginBottom: 36,
+              textAlign: "center",
+              transform: `translateY(${interpolate(outroP, [0, 1], [40, 0])}px)`,
             }}
           >
-            套壳中转的日常
+            用过原生，就回不去了
           </div>
-
-          <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-            {BAD_LOGS.map((item, idx) => {
-              const showAt = badStart + Math.round((badDur * idx) / 3.2);
-              if (frame < showAt) return null;
-              const pop = spring({
-                frame: frame - showAt,
-                fps,
-                config: { damping: 13, stiffness: 280, mass: 0.65 },
-              });
-              return (
-                <div
-                  key={item.code}
-                  style={{
-                    padding: "26px 30px",
-                    backgroundColor: "rgba(255,51,0,0.09)",
-                    border: `2px solid rgba(255,51,0,0.65)`,
-                    transform: `translateX(${interpolate(pop, [0, 1], [-40, 0])}px)`,
-                    opacity: pop,
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: 16,
-                      marginBottom: 10,
-                    }}
-                  >
-                    <span
-                      style={{
-                        padding: "4px 12px",
-                        backgroundColor: RED,
-                        color: INK,
-                        fontFamily: FONT_MONO,
-                        fontSize: 22,
-                        fontWeight: 900,
-                      }}
-                    >
-                      {item.code}
-                    </span>
-                    <span
-                      style={{
-                        fontFamily: FONT_SANS,
-                        fontSize: 40,
-                        fontWeight: 900,
-                        color: PAPER,
-                      }}
-                    >
-                      {item.title}
-                    </span>
-                  </div>
-                  <div
-                    style={{
-                      fontFamily: FONT_SANS,
-                      fontSize: 29,
-                      fontWeight: 600,
-                      color: DIM,
-                    }}
-                  >
-                    {item.desc}
-                  </div>
-                </div>
-              );
-            })}
+          <div style={{ marginTop: 42, width: 130, height: 5, backgroundColor: RED }} />
+          <div style={{ marginTop: 42, fontFamily: FONT_MONO, fontSize: 80, fontWeight: 900, color: PAPER }}>
+            BlameThem<span style={{ color: RED }}>.shop</span>
           </div>
         </AbsoluteFill>
       )}
-
-      {/* Diagonal Crimson Laser Slash */}
-      {laserOpacity > 0 && (
-        <div
-          style={{
-            position: "absolute",
-            left: -200,
-            right: -200,
-            top: "48%",
-            height: 16,
-            transform: `translateY(-50%) rotate(-16deg) scaleX(${laserScale})`,
-            opacity: laserOpacity,
-            background:
-              "linear-gradient(90deg, transparent 0%, #ff3300 14%, #ffffff 50%, #ff3300 86%, transparent 100%)",
-            boxShadow: "0 0 46px #ff3300, 0 0 110px rgba(255,51,0,0.95)",
-            zIndex: 85,
-          }}
-        />
-      )}
-
-      <BrandCornerBadge />
-      <div
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          height: 6,
-          width: `${progressPct}%`,
-          backgroundColor: RED,
-          zIndex: 95,
-        }}
-      />
     </AbsoluteFill>
   );
 };

@@ -18,7 +18,12 @@
     "render:v11": "remotion render src/index.ts BlameThemMidnight \"out/14_凌晨三点_算力断电.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
     "render:v12": "remotion render src/index.ts BlameThemDeadly \"out/15_三个死刑操作_防风控.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
     "render:v13": "remotion render src/index.ts BlameThemQuiz \"out/16_三题劝退测试_敢进吗.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
-    "render:v14": "remotion render src/index.ts BlameThemNative \"out/17_拒绝套壳降智_原生直连.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p"
+    "render:v14": "remotion render src/index.ts BlameThemNative \"out/17_拒绝套壳降智_原生直连.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
+    "render:v15": "remotion render src/index.ts BlameThemNoRefund \"out/18_扒源码_没写退款键.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
+    "render:v16": "remotion render src/index.ts BlameThemTwelveWords \"out/19_12字协议_激光劈书.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
+    "render:v17": "remotion render src/index.ts BlameThemKickOut \"out/20_赶走顾客_碎裂按钮.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
+    "render:v18": "remotion render src/index.ts BlameThemKinetic \"out/21_72小时_极致解压动效.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
+    "render:v19": "remotion render src/index.ts BlameThemMidnightTaboo \"out/22_半夜别开_CRT关机.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p"
   },
   "dependencies": {
     "@remotion/cli": "4.0.242",

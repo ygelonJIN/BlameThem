@@ -15,10 +15,16 @@ import { BlameThemMidnight } from "./BlameThemMidnight";
 import { BlameThemDeadly } from "./BlameThemDeadly";
 import { BlameThemQuiz } from "./BlameThemQuiz";
 import { BlameThemNative } from "./BlameThemNative";
+import { BlameThemNoRefund } from "./BlameThemNoRefund";
+import { BlameThemTwelveWords } from "./BlameThemTwelveWords";
+import { BlameThemKickOut } from "./BlameThemKickOut";
+import { BlameThemKinetic } from "./BlameThemKinetic";
+import { BlameThemMidnightTaboo } from "./BlameThemMidnightTaboo";
 import { BrandCornerBadge } from "./BrandCornerBadge";
 import chatTimeline from "./chatTimeline.json";
 import batch2Timelines from "./batch2Timelines.json";
 import batch3Timelines from "./batch3Timelines.json";
+import batch4Timelines from "./batch4Timelines.json";
 
 export const RemotionRoot: React.FC = () => {
   return (
@@ -139,6 +145,46 @@ export const RemotionRoot: React.FC = () => {
         id="BlameThemNative"
         component={BlameThemNative}
         durationInFrames={batch3Timelines.native.durationInFrames}
+        fps={60}
+        width={1080}
+        height={1920}
+      />
+      <Composition
+        id="BlameThemNoRefund"
+        component={BlameThemNoRefund}
+        durationInFrames={batch4Timelines.norefund.durationInFrames}
+        fps={60}
+        width={1080}
+        height={1920}
+      />
+      <Composition
+        id="BlameThemTwelveWords"
+        component={BlameThemTwelveWords}
+        durationInFrames={batch4Timelines.twelve.durationInFrames}
+        fps={60}
+        width={1080}
+        height={1920}
+      />
+      <Composition
+        id="BlameThemKickOut"
+        component={BlameThemKickOut}
+        durationInFrames={batch4Timelines.kickout.durationInFrames}
+        fps={60}
+        width={1080}
+        height={1920}
+      />
+      <Composition
+        id="BlameThemKinetic"
+        component={BlameThemKinetic}
+        durationInFrames={batch4Timelines.kinetic.durationInFrames}
+        fps={60}
+        width={1080}
+        height={1920}
+      />
+      <Composition
+        id="BlameThemMidnightTaboo"
+        component={BlameThemMidnightTaboo}
+        durationInFrames={batch4Timelines.taboo.durationInFrames}
         fps={60}
         width={1080}
         height={1920}

@@ -113,62 +113,69 @@
     }
   },
   "quiz": {
-    "durationInFrames": 970,
-    "laserFrame": 697,
-    "marks": {
-      "intro": {
-        "startS": 0.12,
-        "endS": 2.723,
-        "at": 7,
-        "end": 163
-      },
+    "durationInFrames": 775,
+    "q1StampFrame": 93,
+    "q2StampFrame": 293,
+    "q3CheckFrame": 535,
+    "passFrame": 589,
+    "outroFrame": 710,
+    "items": {
       "q1": {
-        "startS": 2.863,
-        "endS": 5.198,
-        "at": 172,
-        "end": 312
+        "startFrame": 4,
+        "endFrame": 163,
+        "startSec": 0.06,
+        "durSec": 2.656
       },
       "q2": {
-        "startS": 5.338,
-        "endS": 8.356,
-        "at": 320,
-        "end": 501
+        "startFrame": 171,
+        "endFrame": 388,
+        "startSec": 2.856,
+        "durSec": 3.61
       },
       "q3": {
-        "startS": 8.496,
-        "endS": 11.564,
-        "at": 510,
-        "end": 694
+        "startFrame": 396,
+        "endFrame": 579,
+        "startSec": 6.606,
+        "durSec": 3.045
       },
-      "outro": {
-        "startS": 11.784,
-        "endS": 15.013,
-        "at": 707,
-        "end": 901
+      "pass": {
+        "startFrame": 589,
+        "endFrame": 706,
+        "startSec": 9.81,
+        "durSec": 1.957
       }
     }
   },
   "native": {
-    "durationInFrames": 570,
-    "slashFrame": 189,
-    "marks": {
-      "bad": {
-        "startS": 0.12,
-        "endS": 3.107,
-        "at": 7,
-        "end": 186
+    "durationInFrames": 643,
+    "crushFrame": 151,
+    "nativeFullFrame": 156,
+    "specsFrame": 274,
+    "outroFrame": 428,
+    "items": {
+      "s1": {
+        "startFrame": 4,
+        "endFrame": 149,
+        "startSec": 0.06,
+        "durSec": 2.418
       },
-      "good": {
-        "startS": 3.307,
-        "endS": 4.831,
-        "at": 198,
-        "end": 290
+      "s2": {
+        "startFrame": 156,
+        "endFrame": 267,
+        "startSec": 2.598,
+        "durSec": 1.848
       },
-      "outro": {
-        "startS": 4.971,
-        "endS": 8.023,
-        "at": 298,
-        "end": 481
+      "s3": {
+        "startFrame": 274,
+        "endFrame": 420,
+        "startSec": 4.566,
+        "durSec": 2.426
+      },
+      "end": {
+        "startFrame": 428,
+        "endFrame": 574,
+        "startSec": 7.132,
+        "durSec": 2.439
       }
     }
   }
