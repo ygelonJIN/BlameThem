@@ -2640,6 +2640,14 @@ body.is-gate-open .progress {
 .g-tabs--4col {
   grid-template-columns: repeat(4, 1fr);
 }
+.g-tabs--5col {
+  grid-template-columns: repeat(5, 1fr);
+}
+.g-tabs--5col .g-tab {
+  padding: 0.88rem 0.5rem;
+  gap: 0.4rem;
+  font-size: 0.84rem;
+}
 .g-tab {
   padding: 0.9rem 1rem;
   background: transparent;
@@ -3032,6 +3040,8 @@ body.is-gate-open .progress {
   .g-tab { font-size: 0.8rem; padding: 0.75rem 0.4rem; }
   .g-tabs--4col .g-tab { font-size: 0.74rem; padding: 0.72rem 0.25rem; gap: 0.3rem; }
   .g-tabs--4col .g-tab span { font-size: 0.68rem; }
+  .g-tabs--5col .g-tab { font-size: 0.72rem; padding: 0.72rem 0.15rem; gap: 0; }
+  .g-tabs--5col .g-tab span { display: none; }
   .g-foot { flex-wrap: wrap; }
   .g-foot__hint { display: none; }
   .g-foot__actions { width: 100%; justify-content: space-between; }

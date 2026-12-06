@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&family=JetBrains+Mono:wght@400;500;700;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./tokens.css?v=20261205f">
-  <link rel="stylesheet" href="./style.css?v=20261206g">
+  <link rel="stylesheet" href="./style.css?v=20261206h">
 </head>
 <body class="is-locked">
 
@@ -334,7 +334,7 @@
         </button>
         <button class="g-entry" type="button" data-guide-mode="account" role="tab" aria-selected="false">
           <span class="g-entry__name">账号使用</span>
-          <span class="g-entry__desc">Google 登录 · 年龄认证 · 7天加固</span>
+          <span class="g-entry__desc">Google 登录 · 2FA · 7天加固 · 地区风控</span>
         </button>
       </div>
 
@@ -372,11 +372,12 @@
         <button class="g-tab" type="button" data-guide-tab="2" role="tab" aria-selected="false"><span>03</span>交易铁律</button>
       </div>
 
-      <div class="g-tabs g-tabs--4col" role="tablist" aria-label="账号使用章节" data-guide-tabs="account" hidden>
+      <div class="g-tabs g-tabs--5col" role="tablist" aria-label="账号使用章节" data-guide-tabs="account" hidden>
         <button class="g-tab is-active" type="button" data-guide-tab="0" role="tab" aria-selected="true"><span>01</span>登录步骤</button>
         <button class="g-tab" type="button" data-guide-tab="1" role="tab" aria-selected="false"><span>02</span>年龄认证</button>
         <button class="g-tab" type="button" data-guide-tab="2" role="tab" aria-selected="false"><span>03</span>必守红线</button>
         <button class="g-tab" type="button" data-guide-tab="3" role="tab" aria-selected="false"><span>04</span>7天后加固</button>
+        <button class="g-tab" type="button" data-guide-tab="4" role="tab" aria-selected="false"><span>05</span>地区与风控</button>
       </div>
 
       <div class="g-stage-wrap">
@@ -492,12 +493,12 @@
 
         <!-- 账号使用 · 01 登录步骤 -->
         <div class="g-pane" data-guide-pane-mode="account" data-guide-pane="0" hidden>
-          <div class="g-step-cards">
+          <div class="g-step-cards g-step-cards--2col">
             <article class="g-step-card">
               <div class="g-step-card__top">
                 <div class="g-step-card__num">01</div>
                 <h4 class="g-step-card__h">获取 2FA 验证码（格式 1 / 2 / 4）</h4>
-                <p class="g-step-card__p">含 <code>2FA密钥</code> 的账号，复制对应的 <code>2FA密钥</code> 段粘贴到工具站生成 6 位动态码（<strong>格式 4 取第 3 段，勿复制末段 Refresh token</strong>；Refresh token 仅供工具/脚本使用，日常网页登录忽略即可）。<strong>格式 3（无 2FA）跳过本步直接登录</strong>。</p>
+                <p class="g-step-card__p">含 <code>2FA密钥</code> 的账号，把密钥段粘贴到工具站生成 6 位动态码（<strong>格式 4 取第 3 段，忽略末段 Refresh token</strong>）。<strong>格式 3（无 2FA）跳过本步直接登录</strong>。</p>
               </div>
               <div class="g-step-card__foot">
                 <a class="g-ext-link" href="https://2fa.live" target="_blank" rel="noopener noreferrer">2fa.live ↗</a>
@@ -508,7 +509,7 @@
               <div class="g-step-card__top">
                 <div class="g-step-card__num">02</div>
                 <h4 class="g-step-card__h">输入账密登录</h4>
-                <p class="g-step-card__p">打开 Google 登录页，输入发货内容里的账号和密码，点击下一步。</p>
+                <p class="g-step-card__p">打开 Google 登录页输入账号密码。首次登录若弹出绑定手机号、住址等提示，直接点<strong>跳过</strong>。</p>
               </div>
               <div class="g-step-card__foot">
                 <a class="g-ext-link" href="https://accounts.google.com/" target="_blank" rel="noopener noreferrer">Google 登录页 ↗</a>
@@ -518,10 +519,20 @@
               <div class="g-step-card__top">
                 <div class="g-step-card__num">03</div>
                 <h4 class="g-step-card__h">通过安全验证</h4>
-                <p class="g-step-card__p"><strong>格式 1 / 2 / 4</strong> 选「两步验证 / 身份验证器」填 6 位动态码；<strong>格式 3</strong> 若提示验证，选「确认辅助邮箱」填入发货给你的辅助邮箱即可。</p>
+                <p class="g-step-card__p"><strong>格式 1 / 2 / 4</strong> 选「身份验证器」填 6 位动态码；<strong>格式 3</strong> 若提示验证，选「确认辅助邮箱」填入发货辅助邮箱即可。</p>
               </div>
               <div class="g-step-card__foot">
                 <span class="g-step-card__meta">按所发格式对应验证</span>
+              </div>
+            </article>
+            <article class="g-step-card">
+              <div class="g-step-card__top">
+                <div class="g-step-card__num">04</div>
+                <h4 class="g-step-card__h">开启或换绑自己的 TOTP 2FA</h4>
+                <p class="g-step-card__p">进两步验证页 → 选「身份验证器」→ 点<strong>无法扫描</strong>并备份密钥 → 生成 6 位码验证 → 弹绑定手机时点<strong>跳过</strong>。已有旧验证器务必<strong>先加新的、再删旧的</strong>。</p>
+              </div>
+              <div class="g-step-card__foot">
+                <a class="g-ext-link" href="https://myaccount.google.com/signinoptions/twosv" target="_blank" rel="noopener noreferrer">两步验证设置 ↗</a>
               </div>
             </article>
           </div>
@@ -568,8 +579,8 @@
             <div class="g-h-item g-h-item--full">
               <span class="g-h-item__n">05</span>
               <div class="g-h-item__c">
-                <strong>验证跟着账号走</strong>
-                <p>新买或更换的账号，都需要重新确认它的验证状态。</p>
+                <strong>验证跟着账号走 · 未弹入口可手动触发</strong>
+                <p>新号需重新确认状态；若受年龄限制却未弹认证入口，可将生日年份短暂改到 18 岁以下再改回 18 以上触发刷脸验证。</p>
               </div>
             </div>
           </div>
@@ -582,21 +593,28 @@
               <span class="g-risk-item__num">01</span>
               <div class="g-risk-item__body">
                 <strong>立刻更换或开启 2FA 权限</strong>
-                <p>登录后第一时间换成自己的 2FA 身份验证器（格式 3 无 2FA 则立刻开启）并绑定个人安全信息。本站绝无售后，不换/不开 2FA 导致被找回，后果自负。</p>
+                <p>登录后第一时间换成自己的 2FA 身份验证器（格式 3 无 2FA 则立刻开启），先增后删。本站绝无售后，不换/不开 2FA 导致被找回，后果自负。</p>
               </div>
             </div>
             <div class="g-risk-item">
               <span class="g-risk-item__num">02</span>
               <div class="g-risk-item__body">
                 <strong>7 天内严禁改密码</strong>
-                <p>登录后务必满 7 天再改密码。立即改密极易触发 Google 风控封号；未满 7 天改密导致的封号，后果自负。</p>
+                <p>登录后务必满 7 天再改密码。新环境立即改密极易触发 Google 风控封号；未满 7 天改密导致的封号，后果自负。</p>
               </div>
             </div>
             <div class="g-risk-item">
               <span class="g-risk-item__num">03</span>
               <div class="g-risk-item__body">
-                <strong>清除邮件转发后门</strong>
-                <p>登录成功后立刻访问 <a class="g-ext-link" href="https://mail.google.com/mail/u/0/#settings/fwdandpop" target="_blank" rel="noopener noreferrer">Gmail 转发设置 ↗</a>，删除或替换陌生转发地址，防止验证码被截获。</p>
+                <strong>清除邮件转发与授权后门</strong>
+                <p>立刻打开 <a class="g-ext-link" href="https://mail.google.com/mail/u/0/#settings/fwdandpop" target="_blank" rel="noopener noreferrer">Gmail 转发设置 ↗</a> 删陌生转发地址，并顺手清理「过滤器和已屏蔽的地址」里的自动转发规则，以及 <a class="g-ext-link" href="https://myaccount.google.com/security" target="_blank" rel="noopener noreferrer">安全设置 ↗</a> 中的未知应用专用密码。</p>
+              </div>
+            </div>
+            <div class="g-risk-item">
+              <span class="g-risk-item__num">04</span>
+              <div class="g-risk-item__body">
+                <strong>固定环境，严禁跨国乱跳 IP</strong>
+                <p>保持固定设备、固定浏览器、固定纯净节点；短时间高频切换节点或集中批量修改资料，是触发风控封号的头号原因。</p>
               </div>
             </div>
           </div>
@@ -605,44 +623,98 @@
         <!-- 账号使用 · 04 7天后加固 -->
         <div class="g-pane" data-guide-pane-mode="account" data-guide-pane="3" hidden>
           <div class="g-harden-banner">
-            干净、稳定的固定 IP 环境下正常使用满 <strong>7 天</strong>后，按以下顺序操作：
+            干净、稳定的固定 IP 环境下正常使用满 <strong>7 天</strong>后，按以下顺序收尾：
           </div>
           <div class="g-harden-grid">
             <div class="g-h-item">
               <span class="g-h-item__n">01</span>
               <div class="g-h-item__c">
-                <strong>绑定手机号</strong>
-                <p>绑定本人长期可用的手机号。</p>
+                <strong>绑定恢复手机号</strong>
+                <p>绑定本人长期可用手机号；<code>+86</code> 多数可绑，但不保证所有风控场景都能收到短信。</p>
               </div>
             </div>
             <div class="g-h-item">
               <span class="g-h-item__n">02</span>
               <div class="g-h-item__c">
-                <strong>添加辅助邮箱</strong>
-                <p>设置本人常用的恢复邮箱。</p>
+                <strong>更换辅助邮箱</strong>
+                <p>替换为本人常用的恢复邮箱，删除不认识的原辅助项。</p>
               </div>
             </div>
             <div class="g-h-item">
               <span class="g-h-item__n">03</span>
               <div class="g-h-item__c">
                 <strong>核验 2FA 验证器</strong>
-                <p>在 <a class="g-ext-link" href="https://myaccount.google.com/security" target="_blank" rel="noopener noreferrer">安全设置 ↗</a> 确认已更换为自己的验证器。</p>
+                <p>在 <a class="g-ext-link" href="https://myaccount.google.com/signinoptions/twosv" target="_blank" rel="noopener noreferrer">两步验证 ↗</a> 确认只保留自己的验证器并妥善备份密钥。</p>
               </div>
             </div>
             <div class="g-h-item">
               <span class="g-h-item__n">04</span>
               <div class="g-h-item__c">
-                <strong>登出陌生设备</strong>
-                <p>在 <a class="g-ext-link" href="https://myaccount.google.com/device-activity" target="_blank" rel="noopener noreferrer">设备管理 ↗</a> 剔除残留的其他登录设备。</p>
+                <strong>踢出陌生设备 &amp; 改语言</strong>
+                <p>在 <a class="g-ext-link" href="https://myaccount.google.com/device-activity" target="_blank" rel="noopener noreferrer">设备管理 ↗</a> 登出残留设备；需切中文去 <a class="g-ext-link" href="https://myaccount.google.com/language" target="_blank" rel="noopener noreferrer">语言设置 ↗</a>。</p>
               </div>
             </div>
-            <div class="g-h-item g-h-item--full">
+            <div class="g-h-item">
               <span class="g-h-item__n">05</span>
               <div class="g-h-item__c">
-                <strong>最后一步：修改密码</strong>
-                <p>切记将修改密码作为最后一步操作，严禁前置。</p>
+                <strong>手机端顺手登录</strong>
+                <p>主力号建议顺手登手机 Google App，电脑端遇风控弹手机验证时，常可借手机 App + 2FA 直接放行。</p>
               </div>
             </div>
+            <div class="g-h-item">
+              <span class="g-h-item__n">06</span>
+              <div class="g-h-item__c">
+                <strong>最后一步：修改密码</strong>
+                <p>切记将修改密码留在最后一步操作，严禁前置。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 账号使用 · 05 地区与风控 -->
+        <div class="g-pane" data-guide-pane-mode="account" data-guide-pane="4" hidden>
+          <div class="g-step-cards g-step-cards--2col">
+            <article class="g-step-card">
+              <div class="g-step-card__top">
+                <div class="g-step-card__num">01</div>
+                <h4 class="g-step-card__h">Gemini / 地区不可用排查</h4>
+                <p class="g-step-card__p">地区判定不只看梯子，还受节点纯净度、隐私关联地区和支付资料影响。先换纯净美/日节点；Gemini 无法对话可先打开 Gem 页随便建一个 Gem 激活，仍受限则走年龄认证。</p>
+              </div>
+              <div class="g-step-card__foot">
+                <a class="g-ext-link" href="https://gemini.google.com/gems/create?hl=en-US&amp;pli=1" target="_blank" rel="noopener noreferrer">Gem 激活页 ↗</a>
+                <a class="g-ext-link" href="https://policies.google.com/country-association-form" target="_blank" rel="noopener noreferrer">隐私地区 ↗</a>
+              </div>
+            </article>
+            <article class="g-step-card">
+              <div class="g-step-card__top">
+                <div class="g-step-card__num">02</div>
+                <h4 class="g-step-card__h">关闭旧支付资料（解地区锁）</h4>
+                <p class="g-step-card__p">开目标区节点仍提示地区不可用时：进支付中心 → 顶部点<strong>设置</strong> → 滑到底部点<strong>关闭支付资料</strong> → 验证密码/2FA 后任选原因确认关闭。清空即可，通常不必新建。</p>
+              </div>
+              <div class="g-step-card__foot">
+                <a class="g-ext-link" href="https://payments.google.com/gp/w/home/paymentmethods" target="_blank" rel="noopener noreferrer">Google 支付中心 ↗</a>
+              </div>
+            </article>
+            <article class="g-step-card">
+              <div class="g-step-card__top">
+                <div class="g-step-card__num">03</div>
+                <h4 class="g-step-card__h">能登但提示「无法验证本人」</h4>
+                <p class="g-step-card__p">这是 Google 低级保护风控，不等于号废了。停止反复尝试改密码或安全项，保持同一设备 + 同一纯净节点正常轻度使用 <strong>7～14 天</strong>，等风控自然释放。</p>
+              </div>
+              <div class="g-step-card__foot">
+                <span class="g-step-card__meta">稳养 7～14 天 · 忌反复硬试</span>
+              </div>
+            </article>
+            <article class="g-step-card">
+              <div class="g-step-card__top">
+                <div class="g-step-card__num">04</div>
+                <h4 class="g-step-card__h">账号停用 / 误封申诉</h4>
+                <p class="g-step-card__p">打开官方恢复页提交复核，对应停用提示简明说明正常真人使用场景（如更换设备/网络后首次登录、个人日常使用），不要空着不试。</p>
+              </div>
+              <div class="g-step-card__foot">
+                <a class="g-ext-link" href="https://accounts.google.com/signin/recovery" target="_blank" rel="noopener noreferrer">官方账号恢复 ↗</a>
+              </div>
+            </article>
           </div>
         </div>
       </div>
@@ -670,6 +742,6 @@
   <script src="./vendor/Flip.min.js"></script>
   <script src="./shaders.js?v=20261205f"></script>
   <script src="./qrcode.min.js?v=1.4.4"></script>
-  <script src="./app.js?v=20261206d"></script>
+  <script src="./app.js?v=20261206e"></script>
 </body>
 </html>
