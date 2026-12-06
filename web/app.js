@@ -1961,9 +1961,22 @@
     panelTitle.textContent = ord.sku_title || ord.sku;
 
     const qrContent = ord.qrcode_url || ord.pay_url || "";
-    const qrImgSrc = qrContent
-      ? `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(qrContent)}`
-      : "";
+    let qrImgSrc = "";
+    if (qrContent) {
+      if (typeof window.qrcode === "function") {
+        try {
+          const qr = window.qrcode(0, "M");
+          qr.addData(qrContent);
+          qr.make();
+          qrImgSrc = qr.createDataURL(6, 2);
+        } catch {
+          qrImgSrc = "";
+        }
+      }
+      if (!qrImgSrc) {
+        qrImgSrc = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=8&data=${encodeURIComponent(qrContent)}`;
+      }
+    }
     const jumpUrl = ord.pay_url || ord.qrcode_url || "";
 
     const exactMoney = ord.actual_money || formatPriceShort(ord.amount);

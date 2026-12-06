@@ -3339,6 +3339,7 @@ body.is-gate-open .progress {
   display: block;
   width: 200px;
   height: 200px;
+  image-rendering: pixelated;
 }
 .pay-amount-warn {
   margin: 12px 0 10px;
