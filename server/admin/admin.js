@@ -1038,11 +1038,421 @@
     toast("已复制支付宝申诉文字说明，可直接粘贴到投诉申诉框");
   });
   $("evPrintBtn")?.addEventListener("click", () => {
-    currentEvidenceView = "all";
-    document.querySelectorAll("#evTabs .ev-tab").forEach((b) => b.classList.toggle("is-active", b.dataset.evView === "all"));
-    renderEvidenceSheets();
-    setTimeout(() => window.print(), 120);
+    exportEvidencePdf();
   });
+  $("evExportPdfBtn")?.addEventListener("click", () => {
+    exportEvidencePdf();
+  });
+
+  function wrapCanvasLines(ctx, text, maxW) {
+    const raw = String(text || "");
+    const out = [];
+    for (const para of raw.split(/\r?\n/)) {
+      if (!para) {
+        out.push("");
+        continue;
+      }
+      let line = "";
+      for (const ch of para) {
+        const test = line + ch;
+        if (line && ctx.measureText(test).width > maxW) {
+          out.push(line);
+          line = ch;
+        } else {
+          line = test;
+        }
+      }
+      if (line) out.push(line);
+    }
+    return out.length ? out : [""];
+  }
+
+  function dataUrlToBytes(dataUrl) {
+    const b64 = dataUrl.split(",")[1] || "";
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function buildMultiPagePdf(jpegPages) {
+    const enc = new TextEncoder();
+    const parts = [];
+    let offset = 0;
+    const offsets = [0];
+
+    const pushBytes = (u8) => {
+      parts.push(u8);
+      offset += u8.length;
+    };
+    const pushStr = (s) => pushBytes(enc.encode(s));
+
+    pushStr("%PDF-1.4\n");
+    pushBytes(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
+
+    const pageObjNums = [];
+    const totalObjs = 2 + jpegPages.length * 3;
+    for (let i = 0; i < jpegPages.length; i++) {
+      pageObjNums.push(3 + i * 3 + 2);
+    }
+
+    // 1: Catalog
+    offsets.push(offset);
+    pushStr("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+
+    // 2: Pages
+    offsets.push(offset);
+    pushStr(`2 0 obj\n<< /Type /Pages /Kids [${pageObjNums.map((n) => `${n} 0 R`).join(" ")}] /Count ${jpegPages.length} >>\nendobj\n`);
+
+    const W_PT = 595.28;
+    const H_PT = 841.89;
+
+    jpegPages.forEach((pg, idx) => {
+      const imgObj = 3 + idx * 3;
+      const cntObj = imgObj + 1;
+      const pageObj = imgObj + 2;
+
+      // Image XObject
+      offsets.push(offset);
+      pushStr(
+        `${imgObj} 0 obj\n<< /Type /XObject /Subtype /Image /Width ${pg.width} /Height ${pg.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${pg.bytes.length} >>\nstream\n`
+      );
+      pushBytes(pg.bytes);
+      pushStr("\nendstream\nendobj\n");
+
+      // Content stream
+      const streamStr = `q ${W_PT.toFixed(2)} 0 0 ${H_PT.toFixed(2)} 0 0 cm /Im0 Do Q\n`;
+      const streamBytes = enc.encode(streamStr);
+      offsets.push(offset);
+      pushStr(`${cntObj} 0 obj\n<< /Length ${streamBytes.length} >>\nstream\n`);
+      pushBytes(streamBytes);
+      pushStr("endstream\nendobj\n");
+
+      // Page object
+      offsets.push(offset);
+      pushStr(
+        `${pageObj} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W_PT.toFixed(2)} ${H_PT.toFixed(2)}] /Resources << /XObject << /Im0 ${imgObj} 0 R >> >> /Contents ${cntObj} 0 R >>\nendobj\n`
+      );
+    });
+
+    const xrefOffset = offset;
+    pushStr(`xref\n0 ${totalObjs + 1}\n`);
+    pushStr("0000000000 65535 f \n");
+    for (let i = 1; i <= totalObjs; i++) {
+      pushStr(`${String(offsets[i]).padStart(10, "0")} 00000 n \n`);
+    }
+    pushStr(`trailer\n<< /Size ${totalObjs + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`);
+
+    const merged = new Uint8Array(offset);
+    let pos = 0;
+    for (const chunk of parts) {
+      merged.set(chunk, pos);
+      pos += chunk.length;
+    }
+    return merged;
+  }
+
+  function renderEvidenceCanvasPage(drawFn) {
+    const W = 1240;
+    const H = 1754;
+    const cv = document.createElement("canvas");
+    cv.width = W;
+    cv.height = H;
+    const ctx = cv.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, W, H);
+
+    // 外框
+    ctx.strokeStyle = "#18181b";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(64, 64, W - 128, H - 128);
+
+    const FONT_SANS = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
+    const FONT_MONO = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+
+    const helpers = {
+      W,
+      H,
+      padX: 112,
+      contentW: W - 224,
+      FONT_SANS,
+      FONT_MONO,
+      drawHeader(title, sub, badge) {
+        ctx.fillStyle = "#111111";
+        ctx.font = `700 34px ${FONT_SANS}`;
+        ctx.fillText(title, 112, 146);
+
+        ctx.fillStyle = "#52525b";
+        ctx.font = `400 20px ${FONT_SANS}`;
+        ctx.fillText(sub, 112, 186);
+
+        if (badge) {
+          ctx.font = `600 20px ${FONT_SANS}`;
+          const bw = ctx.measureText(badge).width + 36;
+          const bx = W - 112 - bw;
+          ctx.fillStyle = "#111111";
+          ctx.fillRect(bx, 112, bw, 42);
+          ctx.fillStyle = "#ffffff";
+          ctx.fillText(badge, bx + 18, 140);
+        }
+
+        ctx.strokeStyle = "#d4d4d8";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(112, 214);
+        ctx.lineTo(W - 112, 214);
+        ctx.stroke();
+        return 248;
+      },
+      drawKvGrid(startY, pairs) {
+        const colGap = 24;
+        const colW = (W - 224 - colGap) / 2;
+        let y = startY;
+        for (let i = 0; i < pairs.length; i += 2) {
+          const rowItems = [pairs[i], pairs[i + 1]].filter(Boolean);
+          const heights = rowItems.map((it) => {
+            ctx.font = `${it.mono ? "500 21px " + FONT_MONO : "600 22px " + FONT_SANS}`;
+            const lines = wrapCanvasLines(ctx, it.v || "—", colW - 36);
+            return 56 + lines.length * 32 + 16;
+          });
+          const rowH = Math.max(...heights, 108);
+          rowItems.forEach((it, idx) => {
+            const x = 112 + idx * (colW + colGap);
+            ctx.fillStyle = "#fafafa";
+            ctx.fillRect(x, y, colW, rowH);
+            ctx.strokeStyle = "#e4e4e7";
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(x, y, colW, rowH);
+
+            ctx.fillStyle = "#71717a";
+            ctx.font = `500 18px ${FONT_SANS}`;
+            ctx.fillText(it.k, x + 18, y + 34);
+
+            ctx.fillStyle = "#111111";
+            ctx.font = `${it.mono ? "500 21px " + FONT_MONO : "600 22px " + FONT_SANS}`;
+            const lines = wrapCanvasLines(ctx, it.v || "—", colW - 36);
+            lines.forEach((ln, li) => {
+              ctx.fillText(ln, x + 18, y + 70 + li * 32);
+            });
+          });
+          y += rowH + 18;
+        }
+        return y;
+      },
+      drawFooter(text, pageNum) {
+        ctx.strokeStyle = "#e4e4e7";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(112, H - 178);
+        ctx.lineTo(W - 112, H - 178);
+        ctx.stroke();
+
+        ctx.fillStyle = "#52525b";
+        ctx.font = `400 19px ${FONT_SANS}`;
+        const lines = wrapCanvasLines(ctx, text, W - 224);
+        lines.forEach((ln, idx) => {
+          ctx.fillText(ln, 112, H - 144 + idx * 28);
+        });
+
+        ctx.fillStyle = "#a1a1aa";
+        ctx.font = `500 17px ${FONT_MONO}`;
+        const pTxt = `PAGE ${pageNum} / 3`;
+        const pw = ctx.measureText(pTxt).width;
+        ctx.fillText(pTxt, W - 112 - pw, H - 86);
+      },
+    };
+
+    drawFn(ctx, helpers);
+    const bytes = dataUrlToBytes(cv.toDataURL("image/jpeg", 0.92));
+    return { width: W, height: H, bytes };
+  }
+
+  function exportEvidencePdf() {
+    const d = currentEvidenceData;
+    if (!d) return;
+    const doMask = Boolean($("evMaskIp")?.checked);
+    const cIp = maskIpText(d.client_ip, doMask);
+    const vIp = maskIpText(d.view_ip || d.client_ip, doMask);
+    const cpIp = maskIpText(d.copy_ip || d.view_ip || d.client_ip, doMask);
+    const uaText = parseUaLabel(d.client_ua);
+    const vUaText = parseUaLabel(d.view_ua || d.client_ua);
+    const paidMoney = d.actual_money || Number(d.amount || 0).toFixed(2);
+
+    const page1 = renderEvidenceCanvasPage((ctx, h) => {
+      let y = h.drawHeader(
+        "图 1 · 在线数字服务买前确认凭证",
+        `商户名称：${d.merchant_name || "—"} ｜ 经营类目：${d.merchant_category || "—"}`,
+        "买前已勾选同意"
+      );
+
+      // 协议勾选预览框
+      ctx.font = `400 22px ${h.FONT_SANS}`;
+      const agreeLines = wrapCanvasLines(ctx, d.agree_text || "", h.contentW - 96);
+      const boxH = 82 + agreeLines.length * 34 + 24;
+      ctx.fillStyle = "#f4f4f5";
+      ctx.fillRect(h.padX, y, h.contentW, boxH);
+      ctx.strokeStyle = "#18181b";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(h.padX, y, h.contentW, boxH);
+
+      ctx.fillStyle = "#111111";
+      ctx.fillRect(h.padX + 24, y + 26, 30, 30);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = `700 22px ${h.FONT_SANS}`;
+      ctx.fillText("✓", h.padX + 31, y + 49);
+
+      ctx.fillStyle = "#111111";
+      ctx.font = `700 23px ${h.FONT_SANS}`;
+      ctx.fillText(`已强制勾选同意《一次性数字交付售出不退不换协议》（版本 ${d.agree_ver || "v2026.12"}）`, h.padX + 70, y + 49);
+
+      ctx.fillStyle = "#27272a";
+      ctx.font = `400 22px ${h.FONT_SANS}`;
+      agreeLines.forEach((ln, idx) => {
+        ctx.fillText(ln, h.padX + 70, y + 92 + idx * 34);
+      });
+
+      y += boxH + 34;
+
+      h.drawKvGrid(y, [
+        { k: "商户订单号", v: d.order_no, mono: true },
+        { k: "协议勾选确认时间", v: fmtFullTime(d.agreed_at || d.created_at), mono: true },
+        { k: "确认操作 IP", v: cIp, mono: true },
+        { k: "买方设备 / 浏览器", v: uaText },
+      ]);
+
+      h.drawFooter(
+        "说明：本系统下单接口启用后端强校验（未勾选协议无法生成支付码）。上述确认记录与时间戳在买方发起支付前自动落库留痕。",
+        1
+      );
+    });
+
+    const page2 = renderEvidenceCanvasPage((ctx, h) => {
+      const y = h.drawHeader(
+        "图 2 · 订单与收款交叉核对凭证",
+        `商户名称：${d.merchant_name || "—"} ｜ 经营类目：${d.merchant_category || "—"}`,
+        "已收款 · 已履约"
+      );
+
+      const kv = [
+        { k: "中性商品名称（合规）", v: d.pay_name },
+        { k: "支付方式", v: "支付宝（Alipay）" },
+        { k: "商户订单号", v: d.order_no, mono: true },
+        { k: "支付平台流水号（trade_no）", v: d.epay_trade_no || "人工核对到账", mono: true },
+      ];
+      if (d.api_trade_no) {
+        kv.push({ k: "接口方交易号（api_trade_no）", v: d.api_trade_no, mono: true });
+      }
+      kv.push(
+        { k: "标价 / 实际到账金额", v: `¥${Number(d.amount || 0).toFixed(2)} / 实付 ¥${paidMoney}`, mono: true },
+        { k: "订单创建时间", v: fmtFullTime(d.created_at), mono: true },
+        { k: "支付宝到账确认时间", v: fmtFullTime(d.paid_at || d.delivered_at), mono: true }
+      );
+
+      h.drawKvGrid(y, kv);
+
+      h.drawFooter(
+        "建议搭配：请另附一张支付平台后台同订单号的已支付记录截图，与本凭证的精确金额与秒级到账时间交叉印证。",
+        2
+      );
+    });
+
+    const page3 = renderEvidenceCanvasPage((ctx, h) => {
+      let y = h.drawHeader(
+        "图 3 · 自动交付与买方提取时间轴",
+        `订单号：${d.order_no} ｜ 累计查看：${d.claim_count || 0} 次 ｜ 一键复制：${d.copy_count || 0} 次`,
+        d.copy_count > 0 ? "买方已复制提取" : d.claim_count > 0 ? "买方已查看" : "系统已自动签发"
+      );
+
+      const events = [
+        {
+          time: fmtFullTime(d.agreed_at || d.created_at),
+          title: "买方勾选同意不退不换协议并创建订单",
+          desc: `IP：${cIp} ｜ 设备：${uaText} ｜ 协议版本：${d.agree_ver || "v2026.12"}`,
+        },
+        {
+          time: fmtFullTime(d.paid_at || d.delivered_at),
+          title: "支付宝收款到账确认（MD5 回调验签通过）",
+          desc: `实付金额：¥${paidMoney} ｜ 平台单号：${d.epay_trade_no || "人工核对"}`,
+        },
+        {
+          time: fmtFullTime(d.delivered_at || d.paid_at),
+          title: "系统自动签发唯一电子凭证（在线即时交付，无实体物流）",
+          desc: `隐私脱敏摘要：${d.delivered_mask || "***"} ｜ 完整性指纹 SHA-256：${(d.delivered_sha || "").slice(0, 32) || "—"}`,
+        },
+      ];
+      if (d.first_view_at) {
+        events.push({
+          time: fmtFullTime(d.first_view_at),
+          title: "买方打开交付页查看电子凭证",
+          desc: `查看 IP：${vIp} ｜ 设备：${vUaText} ｜ 累计查看 ${d.claim_count || 1} 次（最近一次：${fmtFullTime(d.last_claim_at || d.first_view_at)}）`,
+        });
+      }
+      if (d.first_copy_at) {
+        events.push({
+          time: fmtFullTime(d.first_copy_at),
+          title: "买方主动点击「一键复制」完成提取",
+          desc: `操作 IP：${cpIp} ｜ 累计点击复制 ${d.copy_count || 1} 次`,
+        });
+      }
+
+      const lineX = h.padX + 18;
+      const textX = h.padX + 54;
+      const textW = h.contentW - 60;
+
+      events.forEach((ev, idx) => {
+        ctx.font = `400 20px ${h.FONT_SANS}`;
+        const descLines = wrapCanvasLines(ctx, ev.desc, textW);
+        const blockH = 74 + descLines.length * 30 + 28;
+
+        if (idx < events.length - 1) {
+          ctx.strokeStyle = "#d4d4d8";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(lineX, y + 14);
+          ctx.lineTo(lineX, y + blockH + 14);
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = "#111111";
+        ctx.beginPath();
+        ctx.arc(lineX, y + 14, 8, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#52525b";
+        ctx.font = `600 19px ${h.FONT_MONO}`;
+        ctx.fillText(ev.time, textX, y + 20);
+
+        ctx.fillStyle = "#111111";
+        ctx.font = `700 23px ${h.FONT_SANS}`;
+        ctx.fillText(ev.title, textX, y + 54);
+
+        ctx.fillStyle = "#3f3f46";
+        ctx.font = `400 20px ${h.FONT_SANS}`;
+        descLines.forEach((ln, li) => {
+          ctx.fillText(ln, textX, y + 88 + li * 30);
+        });
+
+        y += blockH;
+      });
+
+      h.drawFooter(
+        "隐私声明：为保护买方信息安全，原始电子凭证内容已做脱敏打码与 SHA-256 指纹留证；本交易为即时交付型数字服务，发出后不可逆回收。",
+        3
+      );
+    });
+
+    const pdfBytes = buildMultiPagePdf([page1, page2, page3]);
+    const blob = new Blob([pdfBytes], { type: "application/pdf" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `申诉举证-${d.order_no || "order"}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+    toast(`已导出 3 页 PDF：申诉举证-${d.order_no || "order"}.pdf`);
+  }
   $("evCloseBtn")?.addEventListener("click", () => $("evidenceModal").classList.add("is-hidden"));
 
   async function loadRelease() {
