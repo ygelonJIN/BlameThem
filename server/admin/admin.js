@@ -1037,6 +1037,9 @@
     copyText(buildAlipaySpeech(currentEvidenceData));
     toast("已复制支付宝申诉文字说明，可直接粘贴到投诉申诉框");
   });
+  $("evExportImgBtn")?.addEventListener("click", () => {
+    exportEvidenceImages();
+  });
   $("evPrintBtn")?.addEventListener("click", () => {
     exportEvidencePdf();
   });
@@ -1264,12 +1267,10 @@
 
     drawFn(ctx, helpers);
     const bytes = dataUrlToBytes(cv.toDataURL("image/jpeg", 0.92));
-    return { width: W, height: H, bytes };
+    return { canvas: cv, width: W, height: H, bytes };
   }
 
-  function exportEvidencePdf() {
-    const d = currentEvidenceData;
-    if (!d) return;
+  function buildEvidenceCanvases(d) {
     const doMask = Boolean($("evMaskIp")?.checked);
     const cIp = maskIpText(d.client_ip, doMask);
     const vIp = maskIpText(d.view_ip || d.client_ip, doMask);
@@ -1441,7 +1442,23 @@
       );
     });
 
-    const pdfBytes = buildMultiPagePdf([page1, page2, page3]);
+    return [page1, page2, page3];
+  }
+
+  function triggerDataUrlDownload(dataUrl, filename) {
+    const a = document.createElement("a");
+    a.href = dataUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  function exportEvidencePdf() {
+    const d = currentEvidenceData;
+    if (!d) return;
+    const pages = buildEvidenceCanvases(d);
+    const pdfBytes = buildMultiPagePdf(pages);
     const blob = new Blob([pdfBytes], { type: "application/pdf" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -1452,6 +1469,38 @@
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 3000);
     toast(`已导出 3 页 PDF：申诉举证-${d.order_no || "order"}.pdf`);
+  }
+
+  function exportEvidenceImages() {
+    const d = currentEvidenceData;
+    if (!d) return;
+    const ono = d.order_no || "order";
+    const pages = buildEvidenceCanvases(d);
+
+    // 拼合第 4 张：全部 3 页纵向合集长图
+    const combined = document.createElement("canvas");
+    combined.width = pages[0].width;
+    combined.height = pages.reduce((acc, p) => acc + p.height, 0);
+    const cctx = combined.getContext("2d");
+    cctx.fillStyle = "#ffffff";
+    cctx.fillRect(0, 0, combined.width, combined.height);
+    let cy = 0;
+    for (const p of pages) {
+      cctx.drawImage(p.canvas, 0, cy);
+      cy += p.height;
+    }
+
+    const jobs = [
+      { url: pages[0].canvas.toDataURL("image/png"), name: `申诉举证-${ono}-1-买前同意.png` },
+      { url: pages[1].canvas.toDataURL("image/png"), name: `申诉举证-${ono}-2-订单核对.png` },
+      { url: pages[2].canvas.toDataURL("image/png"), name: `申诉举证-${ono}-3-交付时间轴.png` },
+      { url: combined.toDataURL("image/png"), name: `申诉举证-${ono}-4-全部合集.png` },
+    ];
+
+    jobs.forEach((job, idx) => {
+      setTimeout(() => triggerDataUrlDownload(job.url, job.name), idx * 220);
+    });
+    toast(`正在导出 4 张申诉举证图片（订单 ${ono}）`);
   }
   $("evCloseBtn")?.addEventListener("click", () => $("evidenceModal").classList.add("is-hidden"));
 
