@@ -3152,73 +3152,163 @@ body.is-gate-open .progress {
 }
 
 /* ============================================================================
-   支付宝扫码下单与自动发货弹窗组件
+   支付宝扫码下单与自动发货弹窗组件（全站直角冷峻工业风）
    ============================================================================ */
 .pay-summary-card {
-  margin-top: 12px;
   padding: 12px 14px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.025);
   display: grid;
   gap: 8px;
   font-size: 13px;
 }
 .pay-summary-card > div {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: 12px;
 }
 .pay-summary-card span {
-  color: var(--ink-dim, rgba(255, 255, 255, 0.6));
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--dim);
+  flex-shrink: 0;
 }
-.pay-agree-box {
+.pay-summary-card strong {
+  color: var(--paper);
+  text-align: right;
+}
+.pay-summary-card__amt {
+  font-family: var(--f-mono);
+  font-size: 16px;
+  color: var(--red) !important;
+}
+
+.pay-checks {
   margin-top: 12px;
-  padding: 12px 14px;
-  border: 1px solid rgba(255, 62, 62, 0.35);
-  border-radius: 10px;
-  background: rgba(255, 42, 42, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pay-check-card {
+  position: relative;
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  font-size: 13px;
-  line-height: 1.6;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 255, 255, 0.025);
   cursor: pointer;
+  user-select: none;
+  transition: border-color 0.18s ease, background 0.18s ease;
 }
-.pay-agree-box input {
-  margin-top: 3px;
+.pay-check-card:hover {
+  border-color: rgba(255, 255, 255, 0.35);
+}
+.pay-check-card.is-checked {
+  border-color: rgba(255, 51, 0, 0.72);
+  background: rgba(255, 51, 0, 0.07);
+}
+.pay-check-card.is-warn {
+  border-color: var(--red);
+  background: rgba(255, 51, 0, 0.12);
+}
+.pay-check-card.is-shake {
+  animation: payCheckShake 0.36s ease;
+}
+@keyframes payCheckShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-5px); }
+  40% { transform: translateX(5px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(3px); }
+}
+.pay-check-card__input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+.pay-check-card__box {
+  margin-top: 2px;
   width: 16px;
   height: 16px;
-  accent-color: var(--accent, #ff3333);
   flex: none;
+  border: 1px solid var(--line-strong);
+  background: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
+.pay-check-card__box::after {
+  content: "";
+  width: 8px;
+  height: 4px;
+  border-left: 2px solid var(--paper);
+  border-bottom: 2px solid var(--paper);
+  transform: rotate(-45deg) translate(0.5px, -0.5px);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.pay-check-card.is-checked .pay-check-card__box {
+  border-color: var(--red);
+  background: var(--red);
+}
+.pay-check-card.is-checked .pay-check-card__box::after {
+  opacity: 1;
+}
+.pay-check-card__body {
+  flex: 1;
+  min-width: 0;
+}
+.pay-check-card__tag {
+  display: block;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--red);
+  margin-bottom: 4px;
+}
+.pay-check-card__text {
+  display: block;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--paper);
+}
+.btn-solid.is-pending {
+  opacity: 0.62;
+}
+
 .pay-order-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.025);
 }
 .pay-order-bar__lbl {
   display: block;
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.55);
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--dim);
 }
 .pay-order-bar__no {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--f-mono);
   font-size: 13px;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.04em;
+  color: var(--paper);
 }
 .pay-qr-card {
   margin-top: 12px;
   padding: 16px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.025);
   text-align: center;
 }
 .pay-qr-card__price {
@@ -3228,40 +3318,61 @@ body.is-gate-open .progress {
   margin-bottom: 12px;
 }
 .pay-qr-card__price span {
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.65);
+  font-family: var(--f-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--dim);
 }
 .pay-qr-card__price strong {
-  font-size: 26px;
-  font-family: var(--font-mono, monospace);
-  color: var(--accent, #ff3333);
+  font-size: 32px;
+  line-height: 1.1;
+  font-family: var(--f-mono);
+  color: var(--red);
 }
 .pay-qr-card__img-wrap {
   display: inline-flex;
   padding: 10px;
-  border-radius: 12px;
   background: #ffffff;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--line-strong);
 }
 .pay-qr-card__img-wrap img {
   display: block;
   width: 200px;
   height: 200px;
 }
-.pay-qr-card__tip {
+.pay-amount-warn {
   margin: 12px 0 10px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 51, 0, 0.72);
+  background: rgba(255, 51, 0, 0.12);
+  text-align: left;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--paper);
+}
+.pay-amount-warn strong {
+  color: var(--red);
+  font-family: var(--f-mono);
+}
+.pay-qr-card__tip {
+  margin: 0 0 10px;
   font-size: 12px;
   line-height: 1.55;
-  color: rgba(255, 255, 255, 0.72);
+  color: var(--dim);
+}
+.pay-qr-card__tip strong {
+  color: var(--paper);
 }
 .pay-qr-card__status {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   padding: 6px 12px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
-  font-size: 12px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  font-family: var(--f-mono);
+  font-size: 11.5px;
+  color: var(--paper);
 }
 .pay-pulse {
   width: 8px;

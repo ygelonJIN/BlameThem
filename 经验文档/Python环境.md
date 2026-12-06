@@ -62,7 +62,9 @@ venv 创建时把绝对路径写死在两处：`bin/activate` 里的 `VIRTUAL_EN
 - **本机（测试服，`DEV=1`）**：日常改代码、改表结构、本地测试用；本机 `shop.db` 为测试沙盒，**不反向同步**到树莓派。
 - **树莓派（正式服，`DEV=0`，Tailscale SSH 别名 `ygelonpi`，目录 `~/BlameThem.shop`）**：唯一真实数据源。正式上架、调价、灌库存、处理订单统一在树莓派 `/admin` 操作。
 - **常驻托管**：`/etc/systemd/system/blamethem.service`（开机自启、崩溃 3 秒自拉、读 `server/.env`、监听 `PORT=8000`）。
-- **公网入口**：通过 Cloudflare Tunnel（`cloudflared`）把域名转发到树莓派 `http://localhost:8000`，无需公网 IP 或额外云服务器。
+- **公网入口**：通过 Cloudflare Tunnel（`cloudflared` CLI 本地配置模式，免激活 Zero Trust、免绑卡）把 `blamethem.shop` 与 `www.blamethem.shop` 转发到树莓派 `http://127.0.0.1:8000`；配置位于树莓派 `/etc/cloudflared/config.yml`，已装为 `cloudflared.service` 开机自启。
+  - 查看隧道状态：`ssh ygelonpi 'sudo systemctl status cloudflared --no-pager'`
+  - 新增子域名路由：`ssh ygelonpi 'cloudflared tunnel route dns ygelonpi <子域名>'`，并在 `/etc/cloudflared/config.yml` 补一条 `ingress` 后 `sudo systemctl restart cloudflared`。
 
 ### 手动同步正式服（平时绝不自动触发）
 仅当用户明确要求「同步正式服」时执行：

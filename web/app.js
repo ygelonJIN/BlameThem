@@ -1944,6 +1944,8 @@
       : "";
     const jumpUrl = ord.pay_url || ord.qrcode_url || "";
 
+    const exactMoney = ord.actual_money || formatPriceShort(ord.amount);
+
     panelBody.innerHTML = `
       <div class="pay-order-bar">
         <div>
@@ -1955,15 +1957,18 @@
 
       <div class="pay-qr-card">
         <div class="pay-qr-card__price">
-          <span>请使用支付宝扫码支付</span>
-          <strong>¥${escapeHTML(ord.actual_money || formatPriceShort(ord.amount))}</strong>
+          <span>请使用支付宝扫码 · 精确付款金额</span>
+          <strong>¥${escapeHTML(exactMoney)}</strong>
         </div>
         ${
           qrImgSrc
             ? `<div class="pay-qr-card__img-wrap"><img src="${qrImgSrc}" alt="支付宝收款二维码" width="210" height="210"></div>`
             : `<p class="xy-step__muted" style="text-align:center">请点击下方按钮前往支付宝收银台完成付款</p>`
         }
-        <p class="pay-qr-card__tip">请严格按显示金额支付，付款后本页面将在 <strong>2～5 秒内自动发货</strong>，无需刷新。</p>
+        <div class="pay-amount-warn">
+          <strong>[ 金额核对 ]</strong> 扫码后需手动输入付款金额，请务必严格输入 <strong>¥${escapeHTML(exactMoney)}</strong>（一分都不能多或少）。金额填错将无法自动识别发货！
+        </div>
+        <p class="pay-qr-card__tip">按精确金额付款后，本页面将在 <strong>2～5 秒内自动发货</strong>，无需刷新。</p>
         <div class="pay-qr-card__status">
           <span class="pay-pulse"></span>
           <span id="payStatusText">正在等待支付宝到账…</span>
@@ -2044,7 +2049,9 @@
     const pr = getSkuPricing(sku);
     const cfg = state.pubCfg || {};
     const ruleBanner = cfg.rule_banner || "本商品为在线即时交付数字凭证，无实体快递物流，一经发出无法回收，售出不退不换、无任何售后。";
-    const agreeText = cfg.agree_text || "我已知晓并确认：本次购买为在线即时交付的数字凭证服务（无实体快递物流），支付成功后系统自动发放，一经发出无法回收，不支持任何理由退款、换货或售后。";
+    const oldDefaultAgree = "我已知晓并确认：本次购买为在线即时交付的数字凭证服务（无实体快递物流），支付成功后系统自动发放，一经发出无法回收，不支持任何理由退款、换货或售后。";
+    const newDefaultAgree = "我已知晓并确认：支付宝扫码后需手动输入并严格核对页面显示的精确金额（金额不对无法自动发货）；支付成功后系统自动发放数字凭证，即视为履约完成。";
+    const agreeText = (cfg.agree_text && cfg.agree_text !== oldDefaultAgree) ? cfg.agree_text : newDefaultAgree;
 
     state.activeDetailSkuId = null;
     openModal();
@@ -2052,37 +2059,69 @@
     panelTitle.textContent = sku.title;
 
     panelBody.innerHTML = `
-      <div class="xy-rule-banner">
-        <strong>交易铁律 · 确认后再付款</strong>
-        <p>${escapeHTML(ruleBanner)}</p>
-      </div>
-
       <div class="pay-summary-card">
         <div><span>购买商品</span><strong>${escapeHTML(sku.title)}</strong></div>
         <div><span>支付方式</span><strong>支付宝（24 小时自动秒发）</strong></div>
-        <div><span>应付金额</span><strong style="color:var(--accent)">¥${formatPriceShort(pr.price)}</strong></div>
+        <div><span>应付金额</span><strong class="pay-summary-card__amt">¥${formatPriceShort(pr.price)}</strong></div>
       </div>
 
-      <label class="pay-agree-box">
-        <input type="checkbox" id="payAgreeChk">
-        <span>${escapeHTML(agreeText)}</span>
-      </label>
+      <div class="pay-checks">
+        <label class="pay-check-card" id="payRuleCard">
+          <input class="pay-check-card__input" type="checkbox" id="payRuleChk">
+          <span class="pay-check-card__box" aria-hidden="true"></span>
+          <span class="pay-check-card__body">
+            <span class="pay-check-card__tag">01 / 交易铁律 · 勾选确认</span>
+            <span class="pay-check-card__text">${escapeHTML(ruleBanner)}</span>
+          </span>
+        </label>
 
-      <div class="w-err" id="payCreateErr" style="margin-top:8px"></div>
+        <label class="pay-check-card" id="payAgreeCard">
+          <input class="pay-check-card__input" type="checkbox" id="payAgreeChk">
+          <span class="pay-check-card__box" aria-hidden="true"></span>
+          <span class="pay-check-card__body">
+            <span class="pay-check-card__tag">02 / 精确金额与自动交付 · 勾选确认</span>
+            <span class="pay-check-card__text">${escapeHTML(agreeText)}</span>
+          </span>
+        </label>
+      </div>
+
+      <div class="w-err" id="payCreateErr" style="margin-top:10px"></div>
 
       <div class="btn-row" style="margin-top:14px">
-        <button class="btn-solid" type="button" id="payCreateBtn" disabled>确认条款并生成支付宝付款码 →</button>
+        <button class="btn-solid is-pending" type="button" id="payCreateBtn">确认条款并生成支付宝付款码 →</button>
         <button class="btn-ghost" type="button" id="payCancelBtn">返回</button>
       </div>
     `;
 
-    const chk = $("#payAgreeChk");
+    const ruleChk = $("#payRuleChk");
+    const agreeChk = $("#payAgreeChk");
+    const ruleCard = $("#payRuleCard");
+    const agreeCard = $("#payAgreeCard");
     const createBtn = $("#payCreateBtn");
     const errEl = $("#payCreateErr");
+    let submitting = false;
 
-    chk?.addEventListener("change", () => {
-      if (createBtn) createBtn.disabled = !chk.checked;
-    });
+    function syncCheckUi() {
+      const rOk = !!ruleChk?.checked;
+      const aOk = !!agreeChk?.checked;
+      ruleCard?.classList.toggle("is-checked", rOk);
+      agreeCard?.classList.toggle("is-checked", aOk);
+      if (rOk) ruleCard?.classList.remove("is-warn");
+      if (aOk) agreeCard?.classList.remove("is-warn");
+      createBtn?.classList.toggle("is-pending", !(rOk && aOk));
+      if (rOk && aOk && errEl) errEl.textContent = "";
+    }
+
+    function shakeCard(el) {
+      if (!el) return;
+      el.classList.add("is-warn");
+      el.classList.remove("is-shake");
+      void el.offsetWidth;
+      el.classList.add("is-shake");
+    }
+
+    ruleChk?.addEventListener("change", syncCheckUi);
+    agreeChk?.addEventListener("change", syncCheckUi);
 
     $("#payCancelBtn")?.addEventListener("click", () => {
       stopPayPolling();
@@ -2090,7 +2129,24 @@
     });
 
     createBtn?.addEventListener("click", async () => {
-      if (!chk?.checked) return;
+      if (submitting) return;
+      const rOk = !!ruleChk?.checked;
+      const aOk = !!agreeChk?.checked;
+      if (!rOk || !aOk) {
+        if (!rOk && !aOk) {
+          errEl.textContent = "请先勾选上方两项确认条款（01 交易铁律、02 精确金额与自动交付），再生成付款码。";
+          shakeCard(ruleCard);
+          shakeCard(agreeCard);
+        } else if (!rOk) {
+          errEl.textContent = "请先勾选「01 / 交易铁律」确认条款。";
+          shakeCard(ruleCard);
+        } else {
+          errEl.textContent = "请先勾选「02 / 精确金额与自动交付」确认条款。";
+          shakeCard(agreeCard);
+        }
+        return;
+      }
+      submitting = true;
       errEl.textContent = "";
       createBtn.disabled = true;
       createBtn.textContent = "正在生成支付宝付款码…";
@@ -2101,6 +2157,7 @@
         });
         renderPayQrView(ord);
       } catch (err) {
+        submitting = false;
         errEl.textContent = err.message || "拉起支付失败，请稍后重试";
         createBtn.disabled = false;
         createBtn.textContent = "确认条款并生成支付宝付款码 →";
