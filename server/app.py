@@ -712,7 +712,8 @@ def _fulfill_order_tx(
 
             joined = "\n---\n".join(plains)
             d_sha = hashlib.sha256(joined.encode("utf-8")).hexdigest()
-            d_mask = mask_delivered_text(plains[0] if plains else "")
+            first_mask = mask_delivered_text(plains[0] if plains else "")
+            d_mask = f"{first_mask} 等 {qty} 件" if qty > 1 else first_mask
             final_money = actual_money or orow["actual_money"] or f"{int(orow['amount']) / 100:.2f}"
             final_note = (note or orow["note"] or "").strip()[:300]
 
@@ -902,6 +903,7 @@ def api_restock_request(sku_id: str, req: Request):
 
 class OrderCreateIn(BaseModel):
     sku: str
+    qty: int = 1
     agreed: bool = False
 
 
@@ -920,7 +922,8 @@ def api_create_order(body: OrderCreateIn, req: Request):
 
     pid = cfg_epay_pid()
     key = cfg_epay_key()
-    if not pid or not key:
+    dev_mock = bool(DEV and (not pid or not key))
+    if not dev_mock and (not pid or not key):
         raise HTTPException(503, "支付通道尚未配置完成，请联系店主在后台设置 PID 与 KEY")
 
     sid = body.sku.strip()
@@ -931,13 +934,20 @@ def api_create_order(body: OrderCreateIn, req: Request):
     if not srow:
         raise HTTPException(404, "商品不存在或已下架")
 
+    qty = int(body.qty)
+    if qty < 1:
+        raise HTTPException(400, "购买数量至少为 1")
+
     avail = q1("SELECT COUNT(*) n FROM stock WHERE sku=? AND status='available'", (sid,))["n"]
     if avail < 1:
         raise HTTPException(409, "该商品暂时缺货，请稍后再试")
+    if qty > avail:
+        raise HTTPException(409, f"库存不足：当前最多可购买 {avail} 件")
 
     now = int(time.time())
     pr = resolve_sku_pricing(srow, now)
-    amount_cents = pr["effective_cents"]
+    unit_cents = pr["effective_cents"]
+    amount_cents = unit_cents * qty
     money_str = f"{amount_cents / 100:.2f}"
 
     order_no = gen_id("BT")
@@ -950,34 +960,40 @@ def api_create_order(body: OrderCreateIn, req: Request):
     device = detect_epay_device(ua)
     agree_text = cfg_agree_text()
 
-    epay_params: dict[str, Any] = {
-        "pid": pid,
-        "type": "alipay",
-        "out_trade_no": order_no,
-        "notify_url": notify_url,
-        "return_url": return_url,
-        "name": pay_name,
-        "money": money_str,
-        "clientip": ip,
-        "device": device,
-        "param": sid,
-    }
-    ch_id = cfg_epay_channel_id()
-    if ch_id.isdigit():
-        epay_params["channel_id"] = int(ch_id)
-    epay_params["sign"] = epay_sign(epay_params, key)
-    epay_params["sign_type"] = "MD5"
+    if dev_mock:
+        epay_trade_no = f"DEV_{order_no}"
+        pay_url = ""
+        qrcode_url = f"DEV_MOCK_ALIPAY://{order_no}?money={money_str}&qty={qty}"
+        actual_money = money_str
+    else:
+        epay_params: dict[str, Any] = {
+            "pid": pid,
+            "type": "alipay",
+            "out_trade_no": order_no,
+            "notify_url": notify_url,
+            "return_url": return_url,
+            "name": pay_name,
+            "money": money_str,
+            "clientip": ip,
+            "device": device,
+            "param": sid,
+        }
+        ch_id = cfg_epay_channel_id()
+        if ch_id.isdigit():
+            epay_params["channel_id"] = int(ch_id)
+        epay_params["sign"] = epay_sign(epay_params, key)
+        epay_params["sign_type"] = "MD5"
 
-    gw = cfg_epay_gateway()
-    res = _http_post_form_json(f"{gw}/xpay/epay/mapi.php", epay_params, timeout=15)
-    if str(res.get("code")) != "1":
-        msg = str(res.get("msg") or res.get("message") or "拉起支付失败")
-        raise HTTPException(502, f"支付通道返回失败：{msg}")
+        gw = cfg_epay_gateway()
+        res = _http_post_form_json(f"{gw}/xpay/epay/mapi.php", epay_params, timeout=15)
+        if str(res.get("code")) != "1":
+            msg = str(res.get("msg") or res.get("message") or "拉起支付失败")
+            raise HTTPException(502, f"支付通道返回失败：{msg}")
 
-    epay_trade_no = str(res.get("trade_no") or "").strip()
-    pay_url = str(res.get("payurl") or "").strip()
-    qrcode_url = str(res.get("qrcode") or res.get("urlscheme") or "").strip()
-    actual_money = str(res.get("money") or money_str).strip()
+        epay_trade_no = str(res.get("trade_no") or "").strip()
+        pay_url = str(res.get("payurl") or "").strip()
+        qrcode_url = str(res.get("qrcode") or res.get("urlscheme") or "").strip()
+        actual_money = str(res.get("money") or money_str).strip()
     expires_at = now + ORDER_TTL_SEC
 
     x(
@@ -986,12 +1002,13 @@ def api_create_order(body: OrderCreateIn, req: Request):
              epay_trade_no, pay_url, qrcode_url, address, secret_hash, status,
              created_at, expires_at, ip_tag, client_ip, client_ua,
              agreed_at, agree_ver, agree_text
-           ) VALUES(?,?,?,?,1,?,?,'alipay',?,?,?,'ALIPAY','','pending',?,?,?,?,?,?,?,?)""",
+           ) VALUES(?,?,?,?,?,?,?,'alipay',?,?,?,'ALIPAY','','pending',?,?,?,?,?,?,?,?)""",
         (
             order_no,
             sid,
             srow["title"],
             pay_name,
+            qty,
             amount_cents,
             actual_money,
             epay_trade_no,
@@ -1014,6 +1031,8 @@ def api_create_order(body: OrderCreateIn, req: Request):
         "sku": sid,
         "sku_title": srow["title"],
         "pay_name": pay_name,
+        "qty": qty,
+        "unit_amount": unit_cents / 100,
         "amount": amount_cents / 100,
         "actual_money": actual_money,
         "pay_type": "alipay",
@@ -1022,7 +1041,27 @@ def api_create_order(body: OrderCreateIn, req: Request):
         "qrcode_url": qrcode_url,
         "expires_at": expires_at,
         "server_now": now,
+        "dev_mock": dev_mock,
     }
+
+
+@app.post("/api/dev/orders/{order_no}/mock-pay")
+def api_dev_mock_pay(order_no: str):
+    """仅本地开发模式（DEV=1）可用：模拟支付宝付款到账并触发真实发货事务。"""
+    if not DEV:
+        raise HTTPException(404, "Not Found")
+    ono = normalize_order_no(order_no)
+    orow = q1("SELECT order_no, amount, actual_money FROM orders WHERE order_no=?", (ono,))
+    if not orow:
+        raise HTTPException(404, "订单不存在")
+    actual = orow["actual_money"] or f"{int(orow['amount']) / 100:.2f}"
+    res = _fulfill_order_tx(
+        ono,
+        epay_trade_no=f"DEV_{ono}",
+        actual_money=actual,
+        note="本地 DEV 模式模拟付款",
+    )
+    return {"ok": True, "already": res["already"], "order_no": ono}
 
 
 async def _handle_epay_notify(req: Request) -> PlainTextResponse:
@@ -1167,6 +1206,7 @@ def api_order_status(order_no: str, req: Request):
                 "found": True,
                 "status": "pending",
                 "order_no": ono,
+                "qty": row["qty"] or 1,
                 "amount": row["amount"] / 100,
                 "actual_money": row["actual_money"] or f"{row['amount'] / 100:.2f}",
                 "expires_at": row["expires_at"],

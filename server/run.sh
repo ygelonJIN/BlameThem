@@ -85,7 +85,9 @@ fi
 export PORT
 log "启动：http://127.0.0.1:$PORT"
 if [[ "${DEV:-1}" == "1" ]]; then
+  export DEV=1
   exec "$VENV/bin/uvicorn" app:app --host 0.0.0.0 --port "$PORT" --reload --reload-include "*.py"
 else
+  export DEV=0
   exec "$VENV/bin/python" app.py
 fi

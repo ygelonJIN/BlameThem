@@ -881,13 +881,15 @@
     const agreedStr = fmtFullTime(d.agreed_at || d.created_at);
     const paidStr = fmtFullTime(d.paid_at || d.delivered_at);
     const delivStr = fmtFullTime(d.delivered_at || d.paid_at);
+    const qty = Math.max(1, Number(d.qty || 1));
+    const qtyText = qty > 1 ? `（共 ${qty} 件）` : "";
     const viewPart = d.first_view_at
-      ? `后台日志显示买家同设备于 ${fmtFullTime(d.first_view_at)} 打开交付页查看（累计查看 ${d.claim_count || 1} 次）`
-      : "系统已完成唯一数字凭证自动发放，买家可凭订单号随时提取";
+      ? `系统日志记录买方同设备于 ${fmtFullTime(d.first_view_at)} 打开页面查看交付内容（累计查看 ${d.claim_count || 1} 次）`
+      : "系统已完成唯一数字凭证发放，买方可凭订单号随时查看提取";
     const copyPart = d.first_copy_at
       ? `，并于 ${fmtFullTime(d.first_copy_at)} 点击「一键复制」完成提取（累计复制 ${d.copy_count || 1} 次）`
       : "";
-    return `本交易为在线即时交付型数字服务（无实体快递物流）。买家于 ${agreedStr} 主动勾选同意《一次性数字交付售出不退不换协议》（${d.agree_ver || "v2026.12"}）后发起支付；${paidStr} 支付宝实付 ¥${d.actual_money || Number(d.amount || 0).toFixed(2)} 到账，${delivStr} 系统已自动完成唯一数字凭证发放；${viewPart}${copyPart}。商品已完整履约且发出后不可回收，拒绝恶意退款，烦请核实驳回。`;
+    return `本交易为在线即时交付型数字服务${qtyText}（无实体快递物流）。买方于 ${agreedStr} 阅读并勾选同意《在线数字服务交付须知》（${d.agree_ver || "v2026.12"}）后发起付款；${paidStr} 支付宝实付 ¥${d.actual_money || Number(d.amount || 0).toFixed(2)} 到账，${delivStr} 系统自动完成数字凭证发放；${viewPart}${copyPart}。服务已按约完整交付，且数字凭证发出后不可逆回收，烦请核实交易记录。`;
   }
 
   let currentEvidenceData = null;
@@ -904,31 +906,35 @@
     const uaText = parseUaLabel(d.client_ua);
     const vUaText = parseUaLabel(d.view_ua || d.client_ua);
 
+    const qty = Math.max(1, Number(d.qty || 1));
+    const refNo = d.api_trade_no || d.epay_trade_no || "人工核对到账";
+    const proofCode = (d.delivered_sha || "").slice(0, 16).toUpperCase() || "—";
+
     const card1 = `
       <section class="ev-sheet" data-ev-card="card1">
         <div class="ev-sheet__head">
           <div>
-            <h3 class="ev-sheet__title">图 1 · 在线数字服务买前确认凭证</h3>
-            <div class="ev-sheet__sub">商户名称：${esc(d.merchant_name)} ｜ 经营类目：${esc(d.merchant_category)}</div>
+            <h3 class="ev-sheet__title">服务须知确认记录</h3>
+            <div class="ev-sheet__sub">服务提供方：${esc(d.merchant_name)} ｜ 服务类目：${esc(d.merchant_category)}</div>
           </div>
-          <span class="ev-sheet__badge">买前已勾选同意</span>
+          <span class="ev-sheet__badge">买前已勾选确认</span>
         </div>
         <div class="ev-agree-preview">
           <div class="ev-agree-preview__row">
             <span class="ev-agree-check">✓</span>
             <div>
-              <strong>已强制勾选同意《一次性数字交付售出不退不换协议》（版本 ${esc(d.agree_ver || "v2026.12")}）</strong><br>
+              <strong>买方下单前已阅读并勾选同意《在线数字服务交付须知》（版本 ${esc(d.agree_ver || "v2026.12")}）</strong><br>
               ${esc(d.agree_text || "")}
             </div>
           </div>
         </div>
         <div class="ev-grid">
-          <div class="ev-kv"><div class="ev-kv__k">商户订单号</div><div class="ev-kv__v ev-kv__v--mono">${esc(d.order_no)}</div></div>
-          <div class="ev-kv"><div class="ev-kv__k">协议勾选确认时间</div><div class="ev-kv__v ev-kv__v--mono">${esc(fmtFullTime(d.agreed_at || d.created_at))}</div></div>
-          <div class="ev-kv"><div class="ev-kv__k">确认操作 IP</div><div class="ev-kv__v ev-kv__v--mono">${esc(cIp)}</div></div>
+          <div class="ev-kv"><div class="ev-kv__k">订单编号</div><div class="ev-kv__v ev-kv__v--mono">${esc(d.order_no)}</div></div>
+          <div class="ev-kv"><div class="ev-kv__k">勾选确认时间</div><div class="ev-kv__v ev-kv__v--mono">${esc(fmtFullTime(d.agreed_at || d.created_at))}</div></div>
+          <div class="ev-kv"><div class="ev-kv__k">下单网络 IP</div><div class="ev-kv__v ev-kv__v--mono">${esc(cIp)}</div></div>
           <div class="ev-kv"><div class="ev-kv__k">买方设备 / 浏览器</div><div class="ev-kv__v">${esc(uaText)}</div></div>
         </div>
-        <div class="ev-foot">说明：本系统下单接口启用后端强校验（未勾选协议无法生成支付码）。上述确认记录与时间戳在买方发起支付前自动落库留痕。</div>
+        <div class="ev-foot">注：买方需先勾选上述服务须知方可提交订单，确认时间与终端信息由系统在下单时自动记录。</div>
       </section>
     `;
 
@@ -936,22 +942,22 @@
       <section class="ev-sheet" data-ev-card="card2">
         <div class="ev-sheet__head">
           <div>
-            <h3 class="ev-sheet__title">图 2 · 订单与收款交叉核对凭证</h3>
-            <div class="ev-sheet__sub">商户名称：${esc(d.merchant_name)} ｜ 经营类目：${esc(d.merchant_category)}</div>
+            <h3 class="ev-sheet__title">订单交易明细单</h3>
+            <div class="ev-sheet__sub">服务提供方：${esc(d.merchant_name)} ｜ 服务类目：${esc(d.merchant_category)}</div>
           </div>
-          <span class="ev-sheet__badge">已收款 · 已履约</span>
+          <span class="ev-sheet__badge">已收款 · 已交付</span>
         </div>
         <div class="ev-grid">
-          <div class="ev-kv"><div class="ev-kv__k">中性商品名称（合规）</div><div class="ev-kv__v">${esc(d.pay_name)}</div></div>
-          <div class="ev-kv"><div class="ev-kv__k">支付方式</div><div class="ev-kv__v">支付宝（Alipay）</div></div>
-          <div class="ev-kv"><div class="ev-kv__k">商户订单号</div><div class="ev-kv__v ev-kv__v--mono">${esc(d.order_no)}</div></div>
-          <div class="ev-kv"><div class="ev-kv__k">支付平台流水号（trade_no）</div><div class="ev-kv__v ev-kv__v--mono">${esc(d.epay_trade_no || "人工核对到账")}</div></div>
-          ${d.api_trade_no ? `<div class="ev-kv"><div class="ev-kv__k">接口方交易号（api_trade_no）</div><div class="ev-kv__v ev-kv__v--mono">${esc(d.api_trade_no)}</div></div>` : ""}
-          <div class="ev-kv"><div class="ev-kv__k">标价 / 实际到账金额</div><div class="ev-kv__v ev-kv__v--mono">¥${Number(d.amount || 0).toFixed(2)} / 实付 ¥${esc(d.actual_money || Number(d.amount || 0).toFixed(2))}</div></div>
+          <div class="ev-kv"><div class="ev-kv__k">服务项目名称</div><div class="ev-kv__v">${esc(d.pay_name)}</div></div>
+          <div class="ev-kv"><div class="ev-kv__k">购买数量</div><div class="ev-kv__v ev-kv__v--mono">${qty} 件</div></div>
+          <div class="ev-kv"><div class="ev-kv__k">付款方式</div><div class="ev-kv__v">支付宝</div></div>
+          <div class="ev-kv"><div class="ev-kv__k">订单编号</div><div class="ev-kv__v ev-kv__v--mono">${esc(d.order_no)}</div></div>
+          <div class="ev-kv"><div class="ev-kv__k">交易参考号</div><div class="ev-kv__v ev-kv__v--mono">${esc(refNo)}</div></div>
+          <div class="ev-kv"><div class="ev-kv__k">订单金额 / 实际到账</div><div class="ev-kv__v ev-kv__v--mono">¥${Number(d.amount || 0).toFixed(2)} / 实付 ¥${esc(d.actual_money || Number(d.amount || 0).toFixed(2))}</div></div>
           <div class="ev-kv"><div class="ev-kv__k">订单创建时间</div><div class="ev-kv__v ev-kv__v--mono">${esc(fmtFullTime(d.created_at))}</div></div>
-          <div class="ev-kv"><div class="ev-kv__k">支付宝到账确认时间</div><div class="ev-kv__v ev-kv__v--mono">${esc(fmtFullTime(d.paid_at || d.delivered_at))}</div></div>
+          <div class="ev-kv"><div class="ev-kv__k">收款确认时间</div><div class="ev-kv__v ev-kv__v--mono">${esc(fmtFullTime(d.paid_at || d.delivered_at))}</div></div>
         </div>
-        <div class="ev-foot">建议搭配：请另附一张支付平台（pay.xioz.cn）后台同订单号的已支付记录截图，与本凭证的精确金额与秒级到账时间交叉印证。</div>
+        <div class="ev-foot">注：本单据为系统订单交易明细记录，订单金额与收款时间可与支付宝账单明细相互核对。</div>
       </section>
     `;
 
@@ -959,32 +965,32 @@
       <section class="ev-sheet" data-ev-card="card3">
         <div class="ev-sheet__head">
           <div>
-            <h3 class="ev-sheet__title">图 3 · 自动交付与买方提取时间轴</h3>
-            <div class="ev-sheet__sub">订单号：${esc(d.order_no)} ｜ 累计查看：${d.claim_count || 0} 次 ｜ 一键复制：${d.copy_count || 0} 次</div>
+            <h3 class="ev-sheet__title">服务交付与使用记录</h3>
+            <div class="ev-sheet__sub">订单编号：${esc(d.order_no)} ｜ 累计查看：${d.claim_count || 0} 次 ｜ 累计复制：${d.copy_count || 0} 次</div>
           </div>
-          <span class="ev-sheet__badge">${d.copy_count > 0 ? "买方已复制提取" : d.claim_count > 0 ? "买方已查看" : "系统已自动签发"}</span>
+          <span class="ev-sheet__badge">${d.copy_count > 0 ? "买方已复制提取" : d.claim_count > 0 ? "买方已查看" : "系统已自动交付"}</span>
         </div>
         <ul class="ev-timeline">
           <li>
             <div class="ev-tl__time">${esc(fmtFullTime(d.agreed_at || d.created_at))}</div>
-            <div class="ev-tl__title">买方勾选同意不退不换协议并创建订单</div>
-            <div class="ev-tl__desc">IP：${esc(cIp)} ｜ 设备：${esc(uaText)} ｜ 协议版本：${esc(d.agree_ver || "v2026.12")}</div>
+            <div class="ev-tl__title">买方勾选同意服务须知并创建订单</div>
+            <div class="ev-tl__desc">IP：${esc(cIp)} ｜ 设备：${esc(uaText)} ｜ 数量：${qty} 件</div>
           </li>
           <li>
             <div class="ev-tl__time">${esc(fmtFullTime(d.paid_at || d.delivered_at))}</div>
-            <div class="ev-tl__title">支付宝收款到账确认（MD5 回调验签通过）</div>
-            <div class="ev-tl__desc">实付金额：¥${esc(d.actual_money || Number(d.amount || 0).toFixed(2))} ｜ 平台单号：${esc(d.epay_trade_no || "人工核对")}</div>
+            <div class="ev-tl__title">系统确认收款到账</div>
+            <div class="ev-tl__desc">实付金额：¥${esc(d.actual_money || Number(d.amount || 0).toFixed(2))} ｜ 交易参考号：${esc(refNo)}</div>
           </li>
           <li>
             <div class="ev-tl__time">${esc(fmtFullTime(d.delivered_at || d.paid_at))}</div>
-            <div class="ev-tl__title">系统自动签发唯一电子凭证（在线即时交付，无实体物流）</div>
-            <div class="ev-tl__desc">隐私脱敏摘要：<code>${esc(d.delivered_mask || "***")}</code> ｜ 完整性指纹 SHA-256：<code>${esc((d.delivered_sha || "").slice(0, 32) || "—")}</code></div>
+            <div class="ev-tl__title">系统自动完成在线交付（即时数字服务，无实体物流）</div>
+            <div class="ev-tl__desc">交付内容脱敏摘要：<code>${esc(d.delivered_mask || "***")}</code> ｜ 存证编号：<code>${esc(proofCode)}</code></div>
           </li>
           ${
             d.first_view_at
               ? `<li>
                   <div class="ev-tl__time">${esc(fmtFullTime(d.first_view_at))}</div>
-                  <div class="ev-tl__title">买方打开交付页查看电子凭证</div>
+                  <div class="ev-tl__title">买方打开交付页查看服务内容</div>
                   <div class="ev-tl__desc">查看 IP：${esc(vIp)} ｜ 设备：${esc(vUaText)} ｜ 累计查看 ${d.claim_count || 1} 次（最近一次：${esc(fmtFullTime(d.last_claim_at || d.first_view_at))}）</div>
                 </li>`
               : ""
@@ -993,13 +999,13 @@
             d.first_copy_at
               ? `<li>
                   <div class="ev-tl__time">${esc(fmtFullTime(d.first_copy_at))}</div>
-                  <div class="ev-tl__title">买方主动点击「一键复制」完成提取</div>
+                  <div class="ev-tl__title">买方主动点击「一键复制」提取内容</div>
                   <div class="ev-tl__desc">操作 IP：${esc(cpIp)} ｜ 累计点击复制 ${d.copy_count || 1} 次</div>
                 </li>`
               : ""
           }
         </ul>
-        <div class="ev-foot">隐私声明：为保护买方信息安全，原始电子凭证内容已做脱敏打码与 SHA-256 指纹留证；本交易为即时交付型数字服务，发出后不可逆回收。</div>
+        <div class="ev-foot">隐私保护说明：为保障买方信息安全，交付内容在此仅展示脱敏摘要与存证编号；本服务属在线即时交付，发出后不可逆回收。</div>
       </section>
     `;
 
@@ -1281,9 +1287,9 @@
 
     const page1 = renderEvidenceCanvasPage((ctx, h) => {
       let y = h.drawHeader(
-        "图 1 · 在线数字服务买前确认凭证",
-        `商户名称：${d.merchant_name || "—"} ｜ 经营类目：${d.merchant_category || "—"}`,
-        "买前已勾选同意"
+        "服务须知确认记录",
+        `服务提供方：${d.merchant_name || "—"} ｜ 服务类目：${d.merchant_category || "—"}`,
+        "买前已勾选确认"
       );
 
       // 协议勾选预览框
@@ -1304,7 +1310,7 @@
 
       ctx.fillStyle = "#111111";
       ctx.font = `700 23px ${h.FONT_SANS}`;
-      ctx.fillText(`已强制勾选同意《一次性数字交付售出不退不换协议》（版本 ${d.agree_ver || "v2026.12"}）`, h.padX + 70, y + 49);
+      ctx.fillText(`买方下单前已阅读并勾选同意《在线数字服务交付须知》（版本 ${d.agree_ver || "v2026.12"}）`, h.padX + 70, y + 49);
 
       ctx.fillStyle = "#27272a";
       ctx.font = `400 22px ${h.FONT_SANS}`;
@@ -1315,83 +1321,83 @@
       y += boxH + 34;
 
       h.drawKvGrid(y, [
-        { k: "商户订单号", v: d.order_no, mono: true },
-        { k: "协议勾选确认时间", v: fmtFullTime(d.agreed_at || d.created_at), mono: true },
-        { k: "确认操作 IP", v: cIp, mono: true },
+        { k: "订单编号", v: d.order_no, mono: true },
+        { k: "勾选确认时间", v: fmtFullTime(d.agreed_at || d.created_at), mono: true },
+        { k: "下单网络 IP", v: cIp, mono: true },
         { k: "买方设备 / 浏览器", v: uaText },
       ]);
 
       h.drawFooter(
-        "说明：本系统下单接口启用后端强校验（未勾选协议无法生成支付码）。上述确认记录与时间戳在买方发起支付前自动落库留痕。",
+        "注：买方需先勾选上述服务须知方可提交订单，确认时间与终端信息由系统在下单时自动记录。",
         1
       );
     });
 
+    const qty = Math.max(1, Number(d.qty || 1));
+    const refNo = d.api_trade_no || d.epay_trade_no || "人工核对到账";
+    const proofCode = (d.delivered_sha || "").slice(0, 16).toUpperCase() || "—";
+
     const page2 = renderEvidenceCanvasPage((ctx, h) => {
       const y = h.drawHeader(
-        "图 2 · 订单与收款交叉核对凭证",
-        `商户名称：${d.merchant_name || "—"} ｜ 经营类目：${d.merchant_category || "—"}`,
-        "已收款 · 已履约"
+        "订单交易明细单",
+        `服务提供方：${d.merchant_name || "—"} ｜ 服务类目：${d.merchant_category || "—"}`,
+        "已收款 · 已交付"
       );
 
       const kv = [
-        { k: "中性商品名称（合规）", v: d.pay_name },
-        { k: "支付方式", v: "支付宝（Alipay）" },
-        { k: "商户订单号", v: d.order_no, mono: true },
-        { k: "支付平台流水号（trade_no）", v: d.epay_trade_no || "人工核对到账", mono: true },
-      ];
-      if (d.api_trade_no) {
-        kv.push({ k: "接口方交易号（api_trade_no）", v: d.api_trade_no, mono: true });
-      }
-      kv.push(
-        { k: "标价 / 实际到账金额", v: `¥${Number(d.amount || 0).toFixed(2)} / 实付 ¥${paidMoney}`, mono: true },
+        { k: "服务项目名称", v: d.pay_name },
+        { k: "购买数量", v: `${qty} 件`, mono: true },
+        { k: "付款方式", v: "支付宝" },
+        { k: "订单编号", v: d.order_no, mono: true },
+        { k: "交易参考号", v: refNo, mono: true },
+        { k: "订单金额 / 实际到账", v: `¥${Number(d.amount || 0).toFixed(2)} / 实付 ¥${paidMoney}`, mono: true },
         { k: "订单创建时间", v: fmtFullTime(d.created_at), mono: true },
-        { k: "支付宝到账确认时间", v: fmtFullTime(d.paid_at || d.delivered_at), mono: true }
-      );
+        { k: "收款确认时间", v: fmtFullTime(d.paid_at || d.delivered_at), mono: true },
+      ];
 
       h.drawKvGrid(y, kv);
 
       h.drawFooter(
-        "建议搭配：请另附一张支付平台后台同订单号的已支付记录截图，与本凭证的精确金额与秒级到账时间交叉印证。",
+        "注：本单据为系统订单交易明细记录，订单金额与收款时间可与支付宝账单明细相互核对。",
         2
       );
     });
 
     const page3 = renderEvidenceCanvasPage((ctx, h) => {
       let y = h.drawHeader(
-        "图 3 · 自动交付与买方提取时间轴",
-        `订单号：${d.order_no} ｜ 累计查看：${d.claim_count || 0} 次 ｜ 一键复制：${d.copy_count || 0} 次`,
-        d.copy_count > 0 ? "买方已复制提取" : d.claim_count > 0 ? "买方已查看" : "系统已自动签发"
+        "服务交付与使用记录",
+        `订单编号：${d.order_no} ｜ 累计查看：${d.claim_count || 0} 次 ｜ 累计复制：${d.copy_count || 0} 次`,
+        d.copy_count > 0 ? "买方已复制提取" : d.claim_count > 0 ? "买方已查看" : "系统已自动交付"
       );
 
       const events = [
         {
           time: fmtFullTime(d.agreed_at || d.created_at),
-          title: "买方勾选同意不退不换协议并创建订单",
-          desc: `IP：${cIp} ｜ 设备：${uaText} ｜ 协议版本：${d.agree_ver || "v2026.12"}`,
+          title: "买方勾选同意服务须知并创建订单",
+          desc: `IP：${cIp} ｜ 设备：${uaText} ｜ 数量：${qty} 件`,
         },
         {
           time: fmtFullTime(d.paid_at || d.delivered_at),
-          title: "支付宝收款到账确认（MD5 回调验签通过）",
-          desc: `实付金额：¥${paidMoney} ｜ 平台单号：${d.epay_trade_no || "人工核对"}`,
+          title: "系统确认收款到账",
+          desc: `实付金额：¥${paidMoney} ｜ 交易参考号：${refNo}`,
         },
         {
           time: fmtFullTime(d.delivered_at || d.paid_at),
-          title: "系统自动签发唯一电子凭证（在线即时交付，无实体物流）",
-          desc: `隐私脱敏摘要：${d.delivered_mask || "***"} ｜ 完整性指纹 SHA-256：${(d.delivered_sha || "").slice(0, 32) || "—"}`,
+          title: "系统自动完成在线交付（即时数字服务，无实体物流）",
+          desc: `交付内容脱敏摘要：${d.delivered_mask || "***"} ｜ 存证编号：${proofCode}`,
         },
       ];
       if (d.first_view_at) {
         events.push({
           time: fmtFullTime(d.first_view_at),
-          title: "买方打开交付页查看电子凭证",
+          title: "买方打开交付页查看服务内容",
           desc: `查看 IP：${vIp} ｜ 设备：${vUaText} ｜ 累计查看 ${d.claim_count || 1} 次（最近一次：${fmtFullTime(d.last_claim_at || d.first_view_at)}）`,
         });
       }
       if (d.first_copy_at) {
         events.push({
           time: fmtFullTime(d.first_copy_at),
-          title: "买方主动点击「一键复制」完成提取",
+          title: "买方主动点击「一键复制」提取内容",
           desc: `操作 IP：${cpIp} ｜ 累计点击复制 ${d.copy_count || 1} 次`,
         });
       }
@@ -1437,7 +1443,7 @@
       });
 
       h.drawFooter(
-        "隐私声明：为保护买方信息安全，原始电子凭证内容已做脱敏打码与 SHA-256 指纹留证；本交易为即时交付型数字服务，发出后不可逆回收。",
+        "隐私保护说明：为保障买方信息安全，交付内容在此仅展示脱敏摘要与存证编号；本服务属在线即时交付，发出后不可逆回收。",
         3
       );
     });
@@ -1538,7 +1544,7 @@
             <div class="num xy-row__no">${esc(o.order_no)}</div>
             <div class="mono-dim xy-row__time">${fmtTime(o.created_at)}</div>
           </div>
-          <div>${esc(o.sku_title)}</div>
+          <div>${esc(o.sku_title)}${(o.qty || 1) > 1 ? ` <span class="mono-dim">× ${o.qty}</span>` : ""}</div>
           <div class="num">¥${esc(o.actual_money || Number(o.amount || 0).toFixed(2))}</div>
           <div>
             <span class="tag ${esc(o.status === "delivered" ? "claimed" : o.status === "pending" ? "released" : "need_confirm")}">${esc(ORD_STATUS_TEXT[o.status] || o.status)}</span>
@@ -1588,9 +1594,11 @@
     el.querySelectorAll("[data-ord-fulfill]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const ono = btn.dataset.ordFulfill;
+        const ordObj = state.xyOrders.find((x) => x.order_no === ono);
+        const qty = Math.max(1, Number(ordObj?.qty || 1));
         const ok = await confirmModal({
           title: `确认人工补单 ${ono}？`,
-          desc: "请先在支付宝小号账单核对已实际收到该笔款项。确认后将立即扣减 1 条库存并标记为已发货。",
+          desc: `请先在支付宝小号账单核对已实际收到该笔款项。确认后将立即扣减 ${qty} 条库存并标记为已发货。`,
           okText: "确认收款并补发",
           danger: false,
         });

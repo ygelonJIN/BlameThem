@@ -1267,8 +1267,10 @@
 
       if (state.pendingSku) {
         const sku = state.pendingSku;
+        const qty = state.pendingQty || 1;
         state.pendingSku = null;
-        setTimeout(() => createOrder(sku), 820);
+        state.pendingQty = 1;
+        setTimeout(() => createOrder(sku, qty), 820);
       }
       return;
     }
@@ -1554,6 +1556,9 @@
     const descText = (sku.desc || "").trim();
     const detailText = (sku.detail || "").trim();
     const noticeText = (sku.notice || "").trim();
+    const maxQty = Math.max(1, stock);
+    const unitCents = Math.round(Number(pr.price) * 100);
+    let selectedQty = 1;
 
     panelBody.innerHTML = `
       <div class="sku-detail-meta">
@@ -1586,15 +1591,61 @@
           ? `<div class="sku-notice"><div class="sku-notice__title">注意事项</div><div class="sku-notice__body">${escapeHTML(noticeText)}</div></div>`
           : ""
       }
-      <div class="btn-row" style="margin-top:20px">
+      ${
+        soldOut
+          ? ""
+          : `<div class="sku-detail-qty">
+               <div class="sku-detail-qty__lbl">
+                 <span>购买数量</span>
+                 <small>${maxQty > 1 ? `最多可选 ${maxQty} 件` : "仅剩 1 件"}</small>
+               </div>
+               <div class="pay-qty">
+                 <button type="button" class="pay-qty__btn" id="detailQtyMinus" aria-label="减少数量" disabled>−</button>
+                 <input type="number" class="pay-qty__input" id="detailQtyInput" min="1" max="${maxQty}" step="1" value="1" inputmode="numeric" aria-label="购买数量"${maxQty <= 1 ? " readonly" : ""}>
+                 <button type="button" class="pay-qty__btn" id="detailQtyPlus" aria-label="增加数量"${maxQty <= 1 ? " disabled" : ""}>+</button>
+               </div>
+             </div>`
+      }
+      <div class="btn-row" style="margin-top:16px">
         ${
           soldOut
             ? `<button class="btn-solid" type="button" id="detailRestockBtn" ${restocked ? "disabled" : ""}>${restocked ? "已提醒补货 ✓" : "提醒补货"}</button>`
-            : `<button class="btn-solid" type="button" id="detailBuyBtn" data-buy-sku="${escapeHTML(sku.id)}">立即下单（¥${formatPriceShort(pr.price)}）→</button>`
+            : `<button class="btn-solid" type="button" id="detailBuyBtn" data-buy-sku="${escapeHTML(sku.id)}" data-buy-qty="1">立即下单（¥${formatPriceShort(pr.price)}）→</button>`
         }
         <button class="btn-ghost" type="button" id="detailCloseBtn" data-close-modal="1">关闭</button>
       </div>
     `;
+
+    if (!soldOut) {
+      const qtyInput = $("#detailQtyInput");
+      const qtyMinus = $("#detailQtyMinus");
+      const qtyPlus = $("#detailQtyPlus");
+      const buyBtnEl = $("#detailBuyBtn");
+
+      function syncDetailQty(nextVal) {
+        let n = parseInt(nextVal, 10);
+        if (!Number.isFinite(n) || n < 1) n = 1;
+        if (n > maxQty) n = maxQty;
+        selectedQty = n;
+        if (qtyInput) qtyInput.value = String(selectedQty);
+        if (qtyMinus) qtyMinus.disabled = selectedQty <= 1;
+        if (qtyPlus) qtyPlus.disabled = selectedQty >= maxQty;
+        const totalStr = formatPriceShort((unitCents * selectedQty) / 100);
+        if (buyBtnEl) {
+          buyBtnEl.dataset.buyQty = String(selectedQty);
+          buyBtnEl.textContent = selectedQty > 1 ? `立即下单 · ${selectedQty} 件（¥${totalStr}）→` : `立即下单（¥${totalStr}）→`;
+        }
+      }
+
+      qtyMinus?.addEventListener("click", () => syncDetailQty(selectedQty - 1));
+      qtyPlus?.addEventListener("click", () => syncDetailQty(selectedQty + 1));
+      qtyInput?.addEventListener("input", () => {
+        const raw = qtyInput.value.trim();
+        if (raw === "") return;
+        syncDetailQty(raw);
+      });
+      qtyInput?.addEventListener("blur", () => syncDetailQty(qtyInput.value));
+    }
 
     $("#detailRestockBtn")?.addEventListener("click", (ev) => {
       requestRestock(sku.id, card, ev.currentTarget);
@@ -1810,7 +1861,8 @@
   panelBody?.addEventListener("click", (e) => {
     const buyBtn = e.target.closest("[data-buy-sku]");
     if (buyBtn) {
-      createOrder(buyBtn.dataset.buySku);
+      const qVal = Math.max(1, parseInt(buyBtn.dataset.buyQty || "1", 10) || 1);
+      createOrder(buyBtn.dataset.buySku, qVal);
       return;
     }
     if (e.target.closest("[data-close-modal]")) {
@@ -1957,8 +2009,9 @@
     const ono = ord.order_no;
     saveRecentOrder(ono, ord.sku_title || ord.sku);
 
+    const qty = Math.max(1, Number(ord.qty || 1));
     panelHead.textContent = `支付宝扫码支付 · ¥${ord.actual_money || formatPriceShort(ord.amount)}`;
-    panelTitle.textContent = ord.sku_title || ord.sku;
+    panelTitle.textContent = qty > 1 ? `${ord.sku_title || ord.sku} × ${qty}` : (ord.sku_title || ord.sku);
 
     const qrContent = ord.qrcode_url || ord.pay_url || "";
     let qrImgSrc = "";
@@ -2012,7 +2065,8 @@
       </div>
 
       <div class="btn-row" style="margin-top:14px">
-        ${jumpUrl ? `<a class="btn-solid" href="${escapeHTML(jumpUrl)}" target="_blank" rel="noopener noreferrer" style="text-align:center;text-decoration:none">打开支付宝付款 →</a>` : ""}
+        ${ord.dev_mock ? `<button class="btn-solid" type="button" id="payDevMockBtn">[本地测试] 模拟付款成功 →</button>` : ""}
+        ${!ord.dev_mock && jumpUrl ? `<a class="btn-solid" href="${escapeHTML(jumpUrl)}" target="_blank" rel="noopener noreferrer" style="text-align:center;text-decoration:none">打开支付宝付款 →</a>` : ""}
         <button class="btn-ghost" type="button" id="payCheckNowBtn">我已付款，立即查单</button>
       </div>
     `;
@@ -2065,12 +2119,27 @@
     }
 
     $("#payCheckNowBtn")?.addEventListener("click", () => checkStatusOnce(true));
+    $("#payDevMockBtn")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = "正在模拟到账发货…";
+      try {
+        await reqJSON(`/api/dev/orders/${encodeURIComponent(ono)}/mock-pay`, { method: "POST" });
+        await checkStatusOnce(true);
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = "[本地测试] 模拟付款成功 →";
+        toast(err.message || "模拟付款失败");
+      }
+    });
     payPollTimer = setInterval(() => checkStatusOnce(false), 2500);
   }
 
-  function createOrder(skuId) {
+  function createOrder(skuId, selectedQty = 1) {
+    const maxAllowed = Math.max(1, parseInt(selectedQty, 10) || 1);
     if (!state.accepted) {
       state.pendingSku = skuId;
+      state.pendingQty = maxAllowed;
       closeModal();
       openGate();
       return;
@@ -2088,16 +2157,22 @@
     const newDefaultAgree = "我已知晓并确认：支付宝扫码后需手动输入并严格核对页面显示的精确金额（金额不对无法自动发货）；支付成功后系统自动发放数字凭证，即视为履约完成。";
     const agreeText = (cfg.agree_text && cfg.agree_text !== oldDefaultAgree) ? cfg.agree_text : newDefaultAgree;
 
+    const maxQty = Math.max(1, Number(sku.stock) || 1);
+    const qty = Math.min(maxAllowed, maxQty);
+    const unitCents = Math.round(Number(pr.price) * 100);
+    const totalPriceStr = formatPriceShort((unitCents * qty) / 100);
+
     state.activeDetailSkuId = null;
     openModal();
-    panelHead.textContent = `支付宝扫码下单 · ¥${formatPriceShort(pr.price)}`;
-    panelTitle.textContent = sku.title;
+    panelHead.textContent = `支付宝扫码下单 · ¥${totalPriceStr}`;
+    panelTitle.textContent = qty > 1 ? `${sku.title} × ${qty}` : sku.title;
 
     panelBody.innerHTML = `
       <div class="pay-summary-card">
         <div><span>购买商品</span><strong>${escapeHTML(sku.title)}</strong></div>
+        <div><span>购买数量</span><strong>${qty} 件（单价 ¥${formatPriceShort(pr.price)}）</strong></div>
         <div><span>支付方式</span><strong>支付宝（24 小时自动秒发）</strong></div>
-        <div><span>应付金额</span><strong class="pay-summary-card__amt">¥${formatPriceShort(pr.price)}</strong></div>
+        <div><span>应付金额</span><strong class="pay-summary-card__amt">¥${totalPriceStr}</strong></div>
       </div>
 
       <div class="pay-checks">
@@ -2160,7 +2235,7 @@
 
     $("#payCancelBtn")?.addEventListener("click", () => {
       stopPayPolling();
-      closeModal();
+      openSkuDetail(sku.id);
     });
 
     createBtn?.addEventListener("click", async () => {
@@ -2188,7 +2263,7 @@
       try {
         const ord = await reqJSON("/api/orders/create", {
           method: "POST",
-          body: { sku: sku.id, agreed: true },
+          body: { sku: sku.id, qty, agreed: true },
         });
         renderPayQrView(ord);
       } catch (err) {
