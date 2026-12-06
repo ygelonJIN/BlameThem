@@ -1126,6 +1126,21 @@ def _record_view_and_build_delivery(order_no: str, req: Request) -> dict[str, An
     }
 
 
+def _sweep_expired_orders(grace_sec: int = 30) -> int:
+    """将已超过有效期的 pending 订单批量归档为 expired（不锁库存，不影响已发货订单）。"""
+    cutoff = int(time.time()) - max(0, int(grace_sec))
+    return x(
+        """UPDATE orders
+           SET status='expired'
+           WHERE status='pending'
+             AND (
+               (expires_at > 0 AND expires_at < ?)
+               OR (COALESCE(expires_at, 0) <= 0 AND created_at > 0 AND created_at + ? < ?)
+             )""",
+        (cutoff, ORDER_TTL_SEC, cutoff),
+    )
+
+
 @app.get("/api/orders/{order_no}/status")
 def api_order_status(order_no: str, req: Request):
     """前端扫码页轮询订单状态；若未收到异步回调则自动主动查单兜底。"""
@@ -1210,6 +1225,12 @@ def api_claim_order(body: ClaimIn, req: Request):
     if row["status"] == "pending":
         if _query_epay_order_and_sync(order_no):
             row = q1("SELECT * FROM orders WHERE order_no=?", (order_no,))
+        else:
+            now = int(time.time())
+            exp = int(row["expires_at"] or 0) or (int(row["created_at"] or 0) + ORDER_TTL_SEC)
+            if exp > 0 and now > exp:
+                x("UPDATE orders SET status='expired' WHERE order_no=? AND status='pending'", (order_no,))
+                row = q1("SELECT * FROM orders WHERE order_no=?", (order_no,))
 
     if row["status"] == "pending":
         return {
@@ -1524,6 +1545,7 @@ MANUAL_PRICE_SQL = """COALESCE(
 
 @app.get("/api/admin/overview")
 def admin_overview(_: None = Depends(admin_guard)):
+    _sweep_expired_orders()
     now = int(time.time())
     lt = time.localtime(now)
     today_start = int(time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1)))
@@ -2324,6 +2346,7 @@ def admin_wb_stock_push(body: WorkbenchStockPushIn, _: None = Depends(admin_guar
 
 @app.get("/api/admin/orders")
 def admin_orders(q_str: str = "", status: str = "", limit: int = 120, _: None = Depends(admin_guard)):
+    _sweep_expired_orders()
     conds, args = [], []
     kw = q_str.strip()
     if kw:
@@ -3490,6 +3513,7 @@ def admin_export_stock_xlsx(_: None = Depends(admin_guard)):
 @app.get("/api/admin/export/orders.xlsx")
 def admin_export_orders_xlsx(_: None = Depends(admin_guard)):
     """导出订单与账目明细（.xlsx 双 Sheet：出货记录 / 进货成本，均按时间从新到旧）。"""
+    _sweep_expired_orders()
     ord_status_map = {
         "pending": "待支付",
         "delivered": "已发货",
