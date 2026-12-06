@@ -2599,32 +2599,35 @@ body.is-gate-open .progress {
 .g-fmt__code b.is-key { color: var(--red); }
 .g-fmt__code i { font-style: normal; color: var(--muted); }
 .g-fmt--multi {
-  align-items: flex-start;
+  align-items: stretch;
   justify-content: flex-start;
-  gap: 0.55rem 1.25rem;
-  padding-top: 0.65rem;
-  padding-bottom: 0.65rem;
+  padding-top: 0.45rem;
+  padding-bottom: 0.45rem;
 }
 .g-fmt__list {
   display: flex;
   flex-direction: column;
-  gap: 0.28rem;
+  gap: 0.2rem;
   flex: 1;
-  min-width: 240px;
+  min-width: 0;
 }
 .g-fmt__row {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.55rem;
+  align-items: baseline;
+  flex-wrap: nowrap;
+  gap: 0.42rem;
 }
 .g-fmt__tag {
-  display: inline-block;
-  padding: 0.08rem 0.42rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.15rem;
+  padding: 0 0.28rem;
   border: 1px solid var(--line-strong);
   color: var(--dim);
-  font-size: 0.68rem;
-  line-height: 1.4;
+  font-size: 0.66rem;
+  line-height: 1.35;
+  flex-shrink: 0;
 }
 
 .g-tabs {
@@ -2998,29 +3001,29 @@ body.is-gate-open .progress {
   .g-risk-item { grid-template-columns: 1fr; gap: 0.35rem; }
   .g-panel__head, .g-entry, .g-fmt, .g-stage, .g-foot { padding-left: 1.1rem; padding-right: 1.1rem; }
   .g-fmt--multi {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0.45rem;
+    padding-top: 0.38rem;
+    padding-bottom: 0.38rem;
   }
   .g-fmt__list {
     width: 100%;
     min-width: 0;
-    gap: 0.35rem;
+    gap: 0.16rem;
   }
   .g-fmt__row {
     width: 100%;
     gap: 0.35rem;
-    padding: 0.32rem 0.48rem;
-    border: 1px solid var(--line);
-    background: rgba(255, 255, 255, 0.02);
+    align-items: baseline;
   }
   .g-fmt__tag {
-    flex-shrink: 0;
-    font-size: 0.65rem;
+    min-width: 1.05rem;
+    padding: 0 0.22rem;
+    font-size: 0.62rem;
+    line-height: 1.3;
   }
   .g-fmt__code {
-    font-size: 0.7rem;
-    gap: 0.22rem;
+    font-size: 0.68rem;
+    line-height: 1.35;
+    gap: 0.16rem;
     min-width: 0;
   }
   .g-entry__desc { display: none; }
