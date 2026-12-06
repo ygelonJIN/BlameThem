@@ -311,6 +311,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
   transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
 }
 .nav-dock button em {
@@ -494,10 +495,10 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 /* ---------- 02 仓库：响应式商品行（宽屏表格式 / 窄屏自动堆叠卡） ---------- */
 .sku-row {
   display: grid;
-  grid-template-columns: 58px minmax(140px, 1fr) 118px 72px 66px 254px;
+  grid-template-columns: 28px minmax(120px, 1fr) minmax(88px, auto) 64px 58px auto;
   align-items: center;
   gap: 10px;
-  padding: 15px 18px;
+  padding: 15px 16px;
   border-bottom: 1px solid var(--line);
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
@@ -1306,13 +1307,14 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
     grid-column: 1 / -1;
     order: 3;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 5px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
   }
   .nav-dock button {
     justify-content: center;
-    padding: 8px 4px;
-    font-size: 12.5px;
+    padding: 8px 2px;
+    font-size: 12px;
+    gap: 3px;
     border-color: var(--line);
     white-space: nowrap;
   }
@@ -1336,17 +1338,17 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   .hero-rev { grid-template-columns: 1fr; }
   .metrics { grid-template-columns: 1fr; }
 
-  /* 仓库：窄屏自动转为紧凑卡片，零横向滚动 */
+  /* 仓库：<= 760px 再转为紧凑卡片，有余量时保持一整行 */
   .sku-row--head { display: none; }
   .sku-row {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     gap: 10px 12px;
     padding: 16px;
   }
   .sku-sort { grid-column: 1 / -1; justify-content: flex-start; }
-  .sku-info { grid-column: 1 / -1; }
+  .sku-info { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
   .sku-price { grid-column: 1; }
-  .sku-stock { grid-column: 2; text-align: right; }
+  .sku-stock { grid-column: 2; align-items: flex-end; text-align: right; }
   .sku-toggle { grid-column: 1; }
   .sku-acts {
     grid-column: 1 / -1;
@@ -1966,8 +1968,14 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   padding-top: 4px;
 }
 @media (max-width: 820px) {
-  .release-toolbar input {
+  .release-toolbar {
     width: 100%;
+  }
+  .release-toolbar input,
+  .release-toolbar .ui-select,
+  .release-toolbar .ui-select__trigger {
+    width: 100%;
+    min-width: 0;
   }
   .release-form__row--top,
   .release-form__row--bot {
@@ -1980,7 +1988,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 
 .xy-row {
   display: grid;
-  grid-template-columns: minmax(190px, 1.35fr) minmax(140px, 1fr) 70px 96px 104px minmax(110px, 0.9fr) auto;
+  grid-template-columns: minmax(155px, 1.45fr) minmax(100px, 1.1fr) 76px 116px minmax(115px, 1.2fr) 160px;
   align-items: center;
   gap: 12px;
   padding: 14px 20px;
@@ -1995,6 +2003,10 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   letter-spacing: 0.08em;
   background: rgba(255, 255, 255, 0.02);
 }
+.xy-row__main,
+.xy-row__sku {
+  min-width: 0;
+}
 .xy-row__no {
   font-weight: 700;
   word-break: break-all;
@@ -2003,11 +2015,47 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   font-size: 11px;
   margin-top: 2px;
 }
+.xy-row__amount {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.xy-row__status-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+.xy-row__trace {
+  font-size: 12px;
+  margin-top: 4px;
+}
+.xy-row__meta {
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-all;
+  min-width: 0;
+}
 .xy-row__act {
   display: flex;
   gap: 6px;
   justify-content: flex-end;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+}
+.xy-row__act button {
+  white-space: nowrap;
+}
+.xy-row__fulfill {
+  padding: 2px 7px;
+  min-height: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--dim);
+  border-color: var(--line);
+  white-space: nowrap;
+}
+.xy-row__fulfill:hover {
+  color: var(--paper);
+  border-color: var(--line-strong);
 }
 .tag.is-xianyu {
   background: rgba(255, 51, 0, 0.14);
@@ -2035,12 +2083,82 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   .xy-row--head { display: none; }
   .xy-row {
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: 8px 12px;
-    padding: 14px;
+    align-items: start;
+    gap: 10px 12px;
+    padding: 16px;
+  }
+  .xy-row__main {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .xy-row__status {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: right;
+    justify-self: end;
+    white-space: nowrap;
+  }
+  .xy-row__sku {
+    grid-column: 1;
+    grid-row: 2;
+    align-self: center;
+    font-weight: 500;
+    line-height: 1.45;
+  }
+  .xy-row__amount {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+    align-self: center;
+    font-size: 16px;
+  }
+  .xy-row__meta {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    padding: 8px 10px;
+    background: rgba(255, 255, 255, 0.025);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+  .xy-row__trade::before {
+    content: "流水 ";
+    opacity: 0.65;
+  }
+  .xy-row__ip::before {
+    content: "IP ";
+    opacity: 0.65;
   }
   .xy-row__act {
     grid-column: 1 / -1;
-    justify-content: flex-start;
+    grid-row: 4;
+    justify-content: flex-end;
+    gap: 8px;
+    padding-top: 10px;
+    margin-top: 2px;
+    border-top: 1px dashed var(--line);
+  }
+  .xy-row.is-unpaid .xy-row__act {
+    display: none;
+  }
+}
+
+@media (max-width: 600px) {
+  .xy-row {
+    padding: 14px;
+  }
+  .xy-row__act {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .xy-row__act button {
+    width: 100%;
+    justify-content: center;
+  }
+  .xy-row.is-unpaid .xy-row__act {
+    display: none;
   }
 }
 

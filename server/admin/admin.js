@@ -1532,39 +1532,39 @@
         <div>本站订单号 / 下单时间</div>
         <div>商品</div>
         <div>实付金额</div>
-        <div>状态 / 提货留痕</div>
+        <div>状态</div>
         <div>平台流水号 / IP</div>
         <div style="text-align:right">操作</div>
       </div>
       ${state.xyOrders
         .map(
           (o) => `
-        <div class="xy-row" style="grid-template-columns:1.5fr 1.1fr .8fr 1.1fr 1.2fr 1.4fr">
-          <div>
+        <div class="xy-row${o.status === "delivered" ? "" : " is-unpaid"}">
+          <div class="xy-row__main">
             <div class="num xy-row__no">${esc(o.order_no)}</div>
             <div class="mono-dim xy-row__time">${fmtTime(o.created_at)}</div>
           </div>
-          <div>${esc(o.sku_title)}${(o.qty || 1) > 1 ? ` <span class="mono-dim">× ${o.qty}</span>` : ""}</div>
-          <div class="num">¥${esc(o.actual_money || Number(o.amount || 0).toFixed(2))}</div>
-          <div>
-            <span class="tag ${esc(o.status === "delivered" ? "claimed" : o.status === "pending" ? "released" : "need_confirm")}">${esc(ORD_STATUS_TEXT[o.status] || o.status)}</span>
-            ${o.status === "delivered" ? `<div class="mono-dim" style="margin-top:2px">查 ${o.claim_count || 0} 次 · 复 ${o.copy_count || 0} 次</div>` : ""}
+          <div class="xy-row__sku">${esc(o.sku_title)}${(o.qty || 1) > 1 ? ` <span class="mono-dim">× ${o.qty}</span>` : ""}</div>
+          <div class="num xy-row__amount">¥${esc(o.actual_money || Number(o.amount || 0).toFixed(2))}</div>
+          <div class="xy-row__status">
+            <div class="xy-row__status-line">
+              <span class="tag ${esc(o.status === "delivered" ? "claimed" : o.status === "pending" ? "released" : "need_confirm")}">${esc(ORD_STATUS_TEXT[o.status] || o.status)}</span>
+              ${o.status !== "delivered" ? `<button type="button" class="btn-ghost xy-row__fulfill" data-ord-fulfill="${esc(o.order_no)}">补单</button>` : ""}
+            </div>
+            ${o.status === "delivered" ? `<div class="mono-dim xy-row__trace">查 ${o.claim_count || 0} 次 · 复 ${o.copy_count || 0} 次</div>` : ""}
           </div>
-          <div class="mono-dim" style="font-size:12px;word-break:break-all">
-            ${esc(o.epay_trade_no || "—")}<br>
-            ${esc(o.client_ip || "")}
+          <div class="mono-dim xy-row__meta">
+            <div class="xy-row__trade">${esc(o.epay_trade_no || "—")}</div>
+            ${o.client_ip ? `<div class="xy-row__ip">${esc(o.client_ip)}</div>` : ""}
           </div>
           <div class="xy-row__act">
             ${
               o.status === "delivered"
                 ? `
-                  <button type="button" class="btn-solid btn-sm" data-ord-evidence="${esc(o.order_no)}">申诉举证套件</button>
-                  <button type="button" class="btn-ghost btn-sm" data-ord-detail="${esc(o.order_no)}">查看账号</button>
+                  <button type="button" class="btn-solid btn-sm" data-ord-detail="${esc(o.order_no)}">查看账号</button>
+                  <button type="button" class="btn-ghost btn-sm" data-ord-evidence="${esc(o.order_no)}">申诉</button>
                 `
-                : `
-                  <button type="button" class="btn-ghost btn-sm" data-ord-sync="${esc(o.order_no)}">查单同步</button>
-                  <button type="button" class="btn-solid btn-sm" data-ord-fulfill="${esc(o.order_no)}">人工补单</button>
-                `
+                : ""
             }
           </div>
         </div>
@@ -1752,8 +1752,6 @@
         <div class="sku-row" draggable="true" data-sku-row="${esc(s.id)}">
           <div class="sku-sort">
             <span class="drag-handle" title="拖拽调整顺序">⋮⋮</span>
-            <button type="button" class="sort-btn" data-move-up="${esc(s.id)}" ${idx === 0 ? "disabled" : ""} title="上移">↑</button>
-            <button type="button" class="sort-btn" data-move-down="${esc(s.id)}" ${idx === state.skus.length - 1 ? "disabled" : ""} title="下移">↓</button>
           </div>
           <div class="sku-info">
             <div class="sku-info__title">${esc(s.title)}</div>

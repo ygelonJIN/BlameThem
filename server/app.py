@@ -2509,8 +2509,15 @@ def admin_order_sync(order_no: str, _: None = Depends(admin_guard)):
 
 @app.post("/api/admin/orders/{order_no}/fulfill")
 def admin_order_fulfill(order_no: str, body: OrderFulfillIn, _: None = Depends(admin_guard)):
-    """人工补单发货：当码支付掉线漏回调时，店主核对支付宝到账后一键扣库存发货。"""
+    """人工补单发货：先静默查一次支付平台以尽可能补全流水号，查不到则直接人工扣库存发货。"""
     ono = normalize_order_no(order_no)
+    try:
+        if _query_epay_order_and_sync(ono):
+            return {"ok": True, "already": False, "order_no": ono, "synced": True}
+    except HTTPException:
+        raise
+    except Exception:
+        pass
     note = (body.note or "店主核对支付宝到账后人工补单").strip()[:200]
     res = _fulfill_order_tx(ono, actual_money=(body.actual_money or "").strip(), note=note)
     return {"ok": True, "already": res["already"], "order_no": ono}

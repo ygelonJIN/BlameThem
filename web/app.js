@@ -1685,13 +1685,28 @@
     syncStockCursorVisibility();
   }
 
+  let activePayOrderNo = "";
+
   function closeModal() {
+    const hadPendingPay = Boolean(payPollTimer && activePayOrderNo);
+    stopPayPolling();
+    activePayOrderNo = "";
     modalProtected = false;
     modal.classList.remove("is-open");
     state.activeDetailSkuId = null;
     clearInterval(state.pollTimer);
     clearInterval(state.countdownTimer);
     syncStockCursorVisibility();
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("order")) {
+        url.searchParams.delete("order");
+        window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+      }
+    } catch {}
+    if (hadPendingPay) {
+      toast("订单号已自动保存，如需继续可在右上角「提货」查询");
+    }
   }
 
   $("#panelClose")?.addEventListener("click", closeModal);
@@ -2008,7 +2023,13 @@
     stopPayPolling();
     modalProtected = true;
     const ono = ord.order_no;
+    activePayOrderNo = ono;
     saveRecentOrder(ono, ord.sku_title || ord.sku);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("order", ono);
+      window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    } catch {}
 
     const qty = Math.max(1, Number(ord.qty || 1));
     panelHead.textContent = `支付宝扫码支付 · ¥${ord.actual_money || formatPriceShort(ord.amount)}`;
@@ -2037,27 +2058,26 @@
 
     panelBody.innerHTML = `
       <div class="pay-order-bar">
-        <div>
-          <span class="pay-order-bar__lbl">本站订单号（提货凭证）</span>
-          <strong class="pay-order-bar__no">${escapeHTML(ono)}</strong>
+        <div class="pay-order-bar__top">
+          <div class="pay-order-bar__info">
+            <span class="pay-order-bar__lbl">订单号（提货凭证 · 请先复制保存）</span>
+            <strong class="pay-order-bar__no">${escapeHTML(ono)}</strong>
+          </div>
+          <button type="button" class="pay-copy-btn" id="payCopyNoBtn">复制订单号</button>
         </div>
-        <button type="button" class="copy-btn" id="payCopyNoBtn">复制订单号</button>
       </div>
 
       <div class="pay-qr-card">
         <div class="pay-qr-card__price">
-          <span>请使用支付宝扫码 · 精确付款金额</span>
-          <strong>¥${escapeHTML(exactMoney)}</strong>
+          <span class="pay-qr-card__rule">支付宝扫码 · 须严格输入此精确金额<em>（差 1 分无法自动发货）</em></span>
+          <strong class="pay-qr-card__amt">¥${escapeHTML(exactMoney)}</strong>
         </div>
         ${
           qrImgSrc
             ? `<div class="pay-qr-card__img-wrap"><img src="${qrImgSrc}" alt="支付宝收款二维码" width="210" height="210"></div>`
             : `<p class="xy-step__muted" style="text-align:center">请点击下方按钮前往支付宝收银台完成付款</p>`
         }
-        <div class="pay-amount-warn">
-          <strong>[ 金额核对 ]</strong> 扫码后需手动输入付款金额，请务必严格输入 <strong>¥${escapeHTML(exactMoney)}</strong>（一分都不能多或少）。金额填错将无法自动识别发货！
-        </div>
-        <p class="pay-qr-card__tip">按精确金额付款后，本页面将在 <strong>2～5 秒内自动发货</strong>，无需刷新。</p>
+        <p class="pay-qr-card__tip" style="margin-top:10px">付款后 <strong>2～5 秒自动发货</strong>，无需刷新。</p>
         <div class="pay-qr-card__status">
           <span class="pay-pulse"></span>
           <span id="payStatusText">正在等待支付宝到账…</span>
@@ -2072,8 +2092,16 @@
       </div>
     `;
 
-    $("#payCopyNoBtn")?.addEventListener("click", () => {
+    $("#payCopyNoBtn")?.addEventListener("click", (e) => {
+      const btn = e.currentTarget;
       copyText(ono, "已复制订单号，随时可用于提货复查");
+      if (btn) {
+        const old = btn.textContent;
+        btn.textContent = "已复制 ✓";
+        setTimeout(() => {
+          btn.textContent = old;
+        }, 2000);
+      }
     });
 
     const expAt = Number(ord.expires_at || 0);
@@ -2103,6 +2131,7 @@
         const res = await reqJSON(`/api/orders/${encodeURIComponent(ono)}/status`);
         if (res.status === "delivered") {
           stopPayPolling();
+          activePayOrderNo = "";
           panelHead.textContent = "付款成功 · 已自动发货";
           renderDeliveredView(panelBody, res);
           loadSkus();
@@ -2176,12 +2205,19 @@
         <div><span>应付金额</span><strong class="pay-summary-card__amt">¥${totalPriceStr}</strong></div>
       </div>
 
+      <div class="pay-checks__head">
+        <span>请点击勾选以下 2 项后继续</span>
+        <strong id="payCheckProgress">0 / 2</strong>
+      </div>
       <div class="pay-checks">
         <label class="pay-check-card" id="payRuleCard">
           <input class="pay-check-card__input" type="checkbox" id="payRuleChk">
           <span class="pay-check-card__box" aria-hidden="true"></span>
           <span class="pay-check-card__body">
-            <span class="pay-check-card__tag">01 / 交易铁律 · 勾选确认</span>
+            <span class="pay-check-card__head">
+              <span class="pay-check-card__tag">01 / 交易铁律</span>
+              <span class="pay-check-card__state" id="payRuleState">必选 · 点此勾选</span>
+            </span>
             <span class="pay-check-card__text">${escapeHTML(ruleBanner)}</span>
           </span>
         </label>
@@ -2190,7 +2226,10 @@
           <input class="pay-check-card__input" type="checkbox" id="payAgreeChk">
           <span class="pay-check-card__box" aria-hidden="true"></span>
           <span class="pay-check-card__body">
-            <span class="pay-check-card__tag">02 / 精确金额与自动交付 · 勾选确认</span>
+            <span class="pay-check-card__head">
+              <span class="pay-check-card__tag">02 / 精确金额与自动交付</span>
+              <span class="pay-check-card__state" id="payAgreeState">必选 · 点此勾选</span>
+            </span>
             <span class="pay-check-card__text">${escapeHTML(agreeText)}</span>
           </span>
         </label>
@@ -2198,9 +2237,9 @@
 
       <div class="w-err" id="payCreateErr" style="margin-top:10px"></div>
 
-      <div class="btn-row" style="margin-top:14px">
-        <button class="btn-solid is-pending" type="button" id="payCreateBtn">确认条款并生成支付宝付款码 →</button>
-        <button class="btn-ghost" type="button" id="payCancelBtn">返回</button>
+      <div class="pay-confirm-acts">
+        <button class="btn-solid pay-create-btn is-pending" type="button" id="payCreateBtn">请先勾选上方 2 项条款（0/2）</button>
+        <button class="btn-ghost pay-cancel-btn" type="button" id="payCancelBtn">返回商品详情</button>
       </div>
     `;
 
@@ -2208,6 +2247,9 @@
     const agreeChk = $("#payAgreeChk");
     const ruleCard = $("#payRuleCard");
     const agreeCard = $("#payAgreeCard");
+    const ruleState = $("#payRuleState");
+    const agreeState = $("#payAgreeState");
+    const progEl = $("#payCheckProgress");
     const createBtn = $("#payCreateBtn");
     const errEl = $("#payCreateErr");
     let submitting = false;
@@ -2215,12 +2257,28 @@
     function syncCheckUi() {
       const rOk = !!ruleChk?.checked;
       const aOk = !!agreeChk?.checked;
+      const done = (rOk ? 1 : 0) + (aOk ? 1 : 0);
       ruleCard?.classList.toggle("is-checked", rOk);
       agreeCard?.classList.toggle("is-checked", aOk);
+      if (ruleState) ruleState.textContent = rOk ? "已勾选 ✓" : "必选 · 点此勾选";
+      if (agreeState) agreeState.textContent = aOk ? "已勾选 ✓" : "必选 · 点此勾选";
+      if (progEl) {
+        progEl.textContent = done === 2 ? "2 / 2 ✓" : `${done} / 2`;
+        progEl.classList.toggle("is-done", done === 2);
+      }
       if (rOk) ruleCard?.classList.remove("is-warn");
       if (aOk) agreeCard?.classList.remove("is-warn");
-      createBtn?.classList.toggle("is-pending", !(rOk && aOk));
-      if (rOk && aOk && errEl) errEl.textContent = "";
+      createBtn?.classList.toggle("is-pending", done < 2);
+      createBtn?.classList.toggle("is-ready", done === 2);
+      if (createBtn && !submitting) {
+        createBtn.textContent =
+          done === 2
+            ? "确认条款并生成支付宝付款码 →"
+            : done === 1
+            ? "还差 1 项未勾选（1/2）"
+            : "请先勾选上方 2 项条款（0/2）";
+      }
+      if (done === 2 && errEl) errEl.textContent = "";
     }
 
     function shakeCard(el) {
