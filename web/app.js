@@ -1625,12 +1625,17 @@
     return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
   }
 
+  let modalProtected = false;
+  let lastGuideCloseAt = 0;
+
   function openModal() {
+    modalProtected = false;
     modal.classList.add("is-open");
     syncStockCursorVisibility();
   }
 
   function closeModal() {
+    modalProtected = false;
     modal.classList.remove("is-open");
     state.activeDetailSkuId = null;
     clearInterval(state.pollTimer);
@@ -1639,7 +1644,12 @@
   }
 
   $("#panelClose")?.addEventListener("click", closeModal);
-  modal?.addEventListener("click", (e) => { if (e.target === modal) closeModal(); });
+  modal?.addEventListener("click", (e) => {
+    if (e.target !== modal) return;
+    if (modalProtected) return;
+    if (Date.now() - lastGuideCloseAt < 400) return;
+    closeModal();
+  });
   window.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     if (guideModal?.classList.contains("is-open")) {
@@ -1751,8 +1761,19 @@
   guideBtn?.addEventListener("click", () => {
     guideModal?.classList.contains("is-open") ? closeGuideModal() : openGuideModal();
   });
-  guideClose?.addEventListener("click", closeGuideModal);
-  guideModal?.addEventListener("click", (e) => { if (e.target === guideModal) closeGuideModal(); });
+  guideClose?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    lastGuideCloseAt = Date.now();
+    closeGuideModal();
+  });
+  guideModal?.addEventListener("click", (e) => {
+    if (e.target === guideModal) {
+      e.stopPropagation();
+      e.preventDefault();
+      lastGuideCloseAt = Date.now();
+      closeGuideModal();
+    }
+  });
   guideEntries.forEach((btn) => btn.addEventListener("click", () => setGuideMode(btn.dataset.guideMode, 0)));
   guideTabGroups.forEach((grp) => {
     $$("[data-guide-tab]", grp).forEach((t) => {
@@ -1880,6 +1901,7 @@
   }
 
   function renderDeliveredView(container, res) {
+    modalProtected = true;
     const items = Array.isArray(res.items) ? res.items : [];
     const allText = items.join("\n\n");
     const ono = res.order_no || "";
@@ -1931,6 +1953,7 @@
 
   function renderPayQrView(ord) {
     stopPayPolling();
+    modalProtected = true;
     const ono = ord.order_no;
     saveRecentOrder(ono, ord.sku_title || ord.sku);
 
