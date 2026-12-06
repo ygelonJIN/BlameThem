@@ -1925,7 +1925,6 @@
     });
     $("#claimOpenAccGuideBtn", container)?.addEventListener("click", () => {
       stopPayPolling();
-      closeModal();
       openGuideModal("account");
     });
   }

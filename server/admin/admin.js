@@ -887,7 +887,7 @@
     const copyPart = d.first_copy_at
       ? `，并于 ${fmtFullTime(d.first_copy_at)} 点击「一键复制」完成提取（累计复制 ${d.copy_count || 1} 次）`
       : "";
-    return `本交易为在线即时交付型数字服务（无实体快递物流）。买家于 ${agreedStr} 在本站主动勾选同意《一次性数字交付售出不退不换协议》（${d.agree_ver || "v2026.12"}）后发起支付；${paidStr} 支付宝实付 ¥${d.actual_money || Number(d.amount || 0).toFixed(2)} 到账，${delivStr} 系统已自动完成唯一数字凭证发放；${viewPart}${copyPart}。商品已完整履约且发出后不可回收，拒绝恶意退款，烦请核实驳回。`;
+    return `本交易为在线即时交付型数字服务（无实体快递物流）。买家于 ${agreedStr} 主动勾选同意《一次性数字交付售出不退不换协议》（${d.agree_ver || "v2026.12"}）后发起支付；${paidStr} 支付宝实付 ¥${d.actual_money || Number(d.amount || 0).toFixed(2)} 到账，${delivStr} 系统已自动完成唯一数字凭证发放；${viewPart}${copyPart}。商品已完整履约且发出后不可回收，拒绝恶意退款，烦请核实驳回。`;
   }
 
   let currentEvidenceData = null;
@@ -903,14 +903,13 @@
     const cpIp = maskIpText(d.copy_ip || d.view_ip || d.client_ip, doMask);
     const uaText = parseUaLabel(d.client_ua);
     const vUaText = parseUaLabel(d.view_ua || d.client_ua);
-    const originTxt = d.site_origin || window.location.origin;
 
     const card1 = `
       <section class="ev-sheet" data-ev-card="card1">
         <div class="ev-sheet__head">
           <div>
             <h3 class="ev-sheet__title">图 1 · 在线数字服务买前确认凭证</h3>
-            <div class="ev-sheet__sub">商户名称：${esc(d.merchant_name)} ｜ 经营类目：${esc(d.merchant_category)} ｜ 站点：${esc(originTxt)}</div>
+            <div class="ev-sheet__sub">商户名称：${esc(d.merchant_name)} ｜ 经营类目：${esc(d.merchant_category)}</div>
           </div>
           <span class="ev-sheet__badge">买前已勾选同意</span>
         </div>
@@ -924,7 +923,7 @@
           </div>
         </div>
         <div class="ev-grid">
-          <div class="ev-kv"><div class="ev-kv__k">本站订单号</div><div class="ev-kv__v ev-kv__v--mono">${esc(d.order_no)}</div></div>
+          <div class="ev-kv"><div class="ev-kv__k">商户订单号</div><div class="ev-kv__v ev-kv__v--mono">${esc(d.order_no)}</div></div>
           <div class="ev-kv"><div class="ev-kv__k">协议勾选确认时间</div><div class="ev-kv__v ev-kv__v--mono">${esc(fmtFullTime(d.agreed_at || d.created_at))}</div></div>
           <div class="ev-kv"><div class="ev-kv__k">确认操作 IP</div><div class="ev-kv__v ev-kv__v--mono">${esc(cIp)}</div></div>
           <div class="ev-kv"><div class="ev-kv__k">买方设备 / 浏览器</div><div class="ev-kv__v">${esc(uaText)}</div></div>
@@ -945,7 +944,7 @@
         <div class="ev-grid">
           <div class="ev-kv"><div class="ev-kv__k">中性商品名称（合规）</div><div class="ev-kv__v">${esc(d.pay_name)}</div></div>
           <div class="ev-kv"><div class="ev-kv__k">支付方式</div><div class="ev-kv__v">支付宝（Alipay）</div></div>
-          <div class="ev-kv"><div class="ev-kv__k">本站订单号</div><div class="ev-kv__v ev-kv__v--mono">${esc(d.order_no)}</div></div>
+          <div class="ev-kv"><div class="ev-kv__k">商户订单号</div><div class="ev-kv__v ev-kv__v--mono">${esc(d.order_no)}</div></div>
           <div class="ev-kv"><div class="ev-kv__k">支付平台流水号（trade_no）</div><div class="ev-kv__v ev-kv__v--mono">${esc(d.epay_trade_no || "人工核对到账")}</div></div>
           ${d.api_trade_no ? `<div class="ev-kv"><div class="ev-kv__k">接口方交易号（api_trade_no）</div><div class="ev-kv__v ev-kv__v--mono">${esc(d.api_trade_no)}</div></div>` : ""}
           <div class="ev-kv"><div class="ev-kv__k">标价 / 实际到账金额</div><div class="ev-kv__v ev-kv__v--mono">¥${Number(d.amount || 0).toFixed(2)} / 实付 ¥${esc(d.actual_money || Number(d.amount || 0).toFixed(2))}</div></div>
