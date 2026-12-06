@@ -1,0 +1,175 @@
+{
+  "rival": {
+    "durationInFrames": 919,
+    "laserFrame": 632,
+    "marks": {
+      "m1": {
+        "side": "rival",
+        "startS": 0.12,
+        "endS": 1.739,
+        "at": 7,
+        "end": 104
+      },
+      "m2": {
+        "side": "seller",
+        "startS": 1.859,
+        "endS": 2.251,
+        "at": 112,
+        "end": 135
+      },
+      "m3": {
+        "side": "rival",
+        "startS": 2.391,
+        "endS": 5.239,
+        "at": 143,
+        "end": 314
+      },
+      "m4": {
+        "side": "seller",
+        "startS": 5.399,
+        "endS": 8.36,
+        "at": 324,
+        "end": 502
+      },
+      "m5": {
+        "side": "rival",
+        "startS": 8.78,
+        "endS": 10.475,
+        "at": 527,
+        "end": 628
+      },
+      "outro": {
+        "side": "outro",
+        "startS": 10.715,
+        "endS": 14.162,
+        "at": 643,
+        "end": 850
+      }
+    }
+  },
+  "midnight": {
+    "durationInFrames": 641,
+    "slashFrame": 188,
+    "marks": {
+      "crash": {
+        "startS": 0.14,
+        "endS": 3.096,
+        "at": 8,
+        "end": 186
+      },
+      "slash": {
+        "startS": 3.316,
+        "endS": 7.603,
+        "at": 199,
+        "end": 456
+      },
+      "outro": {
+        "startS": 7.803,
+        "endS": 9.533,
+        "at": 468,
+        "end": 572
+      }
+    }
+  },
+  "deadly": {
+    "durationInFrames": 858,
+    "laserFrame": 548,
+    "stampFrames": {
+      "d1": 251,
+      "d2": 408,
+      "d3": 525
+    },
+    "marks": {
+      "intro": {
+        "startS": 0.12,
+        "endS": 2.348,
+        "at": 7,
+        "end": 141
+      },
+      "d1": {
+        "startS": 2.488,
+        "endS": 4.53,
+        "at": 149,
+        "end": 272
+      },
+      "d2": {
+        "startS": 4.69,
+        "endS": 7.134,
+        "at": 281,
+        "end": 428
+      },
+      "d3": {
+        "startS": 7.294,
+        "endS": 9.085,
+        "at": 438,
+        "end": 545
+      },
+      "outro": {
+        "startS": 9.325,
+        "endS": 13.154,
+        "at": 559,
+        "end": 789
+      }
+    }
+  },
+  "quiz": {
+    "durationInFrames": 970,
+    "laserFrame": 697,
+    "marks": {
+      "intro": {
+        "startS": 0.12,
+        "endS": 2.723,
+        "at": 7,
+        "end": 163
+      },
+      "q1": {
+        "startS": 2.863,
+        "endS": 5.198,
+        "at": 172,
+        "end": 312
+      },
+      "q2": {
+        "startS": 5.338,
+        "endS": 8.356,
+        "at": 320,
+        "end": 501
+      },
+      "q3": {
+        "startS": 8.496,
+        "endS": 11.564,
+        "at": 510,
+        "end": 694
+      },
+      "outro": {
+        "startS": 11.784,
+        "endS": 15.013,
+        "at": 707,
+        "end": 901
+      }
+    }
+  },
+  "native": {
+    "durationInFrames": 570,
+    "slashFrame": 189,
+    "marks": {
+      "bad": {
+        "startS": 0.12,
+        "endS": 3.107,
+        "at": 7,
+        "end": 186
+      },
+      "good": {
+        "startS": 3.307,
+        "endS": 4.831,
+        "at": 198,
+        "end": 290
+      },
+      "outro": {
+        "startS": 4.971,
+        "endS": 8.023,
+        "at": 298,
+        "end": 481
+      }
+    }
+  }
+}

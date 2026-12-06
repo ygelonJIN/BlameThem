@@ -1,7 +1,8 @@
 # BlameThem.shop 工作区
 
 ## 读取规则
-- 动 `server/`、装依赖、改运行方式、碰 `.master.key` 或执行「同步正式服」之前，先读 `经验文档/Python环境.md`。
+- 动 `server/`、装依赖、改 `run.sh` 或碰 `.master.key` 之前，先读 `经验文档/Python环境.md`。
+- 执行「同步正式服」、改表结构、排查树莓派 `systemd` / `cloudflared` 隧道或回退线上代码/数据库之前，先读 `经验文档/开发与部署运维.md`。
 - 动 `web/` 里的翻页、视差动效或 WebGL/Canvas 背景之前，先读 `经验文档/前端架构与动效.md`。
 - 动 `video/` 里的宣发视频工程、角标或抖音文案之前，先读 `经验文档/宣发视频制作.md`。
 - 动支付接入、易支付/码支付回调、订单自动发货或商品名称风控文案之前，先读 `经验文档/支付对接.md`。
@@ -13,7 +14,7 @@
 目录在移动硬盘上，**路径含空格**，命令行里一律加引号。
 
 ## 目录
-- `server/` —— 后端：`app.py`、`admin/`（后台多页静态资源）、`requirements.txt`、`run.sh`、`.env.example`（运行期生成的 `.env`、`.master.key`、`shop.db`、`.venv/` 不入库）
+- `server/` —— 后端：`app.py`、`admin/`（后台 5 页静态资源）、`requirements.txt`、`run.sh`、`sync-prod.sh`、`deploy-pi.sh`、`.env.example`（运行期生成的 `.env`、`.master.key`、`shop.db`、`backups/`、`.venv/` 不入库）
 - `web/` —— 前端静态页（5 页整屏舞台 + WebGL/Canvas 背景），由 server 直接托管
 - `video/` —— 宣发视频 Remotion 工程（`src/`、`scripts/`、`抖音文案.md`；`node_modules/` 与 `out/` 不入库）
 - `经验文档/` —— 领域经验，一个领域一篇
@@ -21,9 +22,13 @@
 
 ## 经验索引
 - `经验文档/Python环境.md`
-  - 什么时候读：建或重建 venv、`activate` 报错、`python: command not found`、启动服务、改 `run.sh`、动 `.master.key`、迁移到树莓派或其他机器、执行「同步正式服」或排查树莓派正式服
-  - 包含什么：venv 为什么不能搬、`run.sh` 的职责边界、主密钥和库存加密的关系、端口占用、换机/树莓派迁移防丢库存清单、树莓派 `systemd` 正式服与手动 `sync-prod.sh` 同步/热备/回退规程
-  - 不用读：只改 `web/` 里的 HTML/CSS/JS 时
+  - 什么时候读：建或重建 venv、`activate` 报错、`python: command not found`、启动本地服务、改 `run.sh`、动 `.master.key` 或整体迁移后端到新机器时
+  - 包含什么：venv 为什么不能搬、`run.sh` 的职责边界、主密钥和库存加密的关系、端口占用、换机迁移防丢库存清单
+  - 不用读：只改 `web/` 里的 HTML/CSS/JS 或只执行树莓派发版运维时
+- `经验文档/开发与部署运维.md`
+  - 什么时候读：做日常开发提交、改数据库表结构、执行「同步正式服」、排查树莓派 `systemd` / `cloudflared` 公网隧道、新增子域名路由或回退线上代码/数据库之前
+  - 包含什么：测试服与树莓派正式服分工、日常开发到发版 SOP、`sync-prod.sh` + `deploy-pi.sh` 经 GitHub `origin/main` 拉取与 SQLite 热备机制、`migrate()` 表变更铁律、隧道运维与线上代码/库回退规程
+  - 不用读：只改前端动效、写宣发视频或查码支付协议参数时
 - `经验文档/后台与上架.md`
   - 什么时候读：要上架/改价/灌库存、`/admin` 打不开、忘记后台密码、配置支付宝码支付通道、处理扫码订单补单或申诉举证、库存导入异常或清空数据之前
   - 包含什么：单密码登录与应急重置、支付宝码支付自动发货与补单流程、库存录入规则、每个后台动作改哪些表（回退用）、后台与 `DEV` 开关的关系

@@ -13,7 +13,12 @@
     "render:v6": "remotion render src/index.ts BlameThemError \"out/09_红字报错_换个干净的.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
     "render:v7": "remotion render src/index.ts BlameThemCipher \"out/10_地下接头_暗号放行.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
     "render:v8": "remotion render src/index.ts BlameThemCompare \"out/11_极简对比_少点废话.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
-    "render:v9": "remotion render src/index.ts BlameThemPrice \"out/12_物价反差_39元入场券.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p"
+    "render:v9": "remotion render src/index.ts BlameThemPrice \"out/12_物价反差_39元入场券.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
+    "render:v10": "remotion render src/index.ts BlameThemRival \"out/13_同行破防_进货倒卖.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
+    "render:v11": "remotion render src/index.ts BlameThemMidnight \"out/14_凌晨三点_算力断电.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
+    "render:v12": "remotion render src/index.ts BlameThemDeadly \"out/15_三个死刑操作_防风控.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
+    "render:v13": "remotion render src/index.ts BlameThemQuiz \"out/16_三题劝退测试_敢进吗.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
+    "render:v14": "remotion render src/index.ts BlameThemNative \"out/17_拒绝套壳降智_原生直连.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p"
   },
   "dependencies": {
     "@remotion/cli": "4.0.242",

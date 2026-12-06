@@ -10,9 +10,15 @@ import { BlameThemError } from "./BlameThemError";
 import { BlameThemCipher } from "./BlameThemCipher";
 import { BlameThemCompare } from "./BlameThemCompare";
 import { BlameThemPrice } from "./BlameThemPrice";
+import { BlameThemRival } from "./BlameThemRival";
+import { BlameThemMidnight } from "./BlameThemMidnight";
+import { BlameThemDeadly } from "./BlameThemDeadly";
+import { BlameThemQuiz } from "./BlameThemQuiz";
+import { BlameThemNative } from "./BlameThemNative";
 import { BrandCornerBadge } from "./BrandCornerBadge";
 import chatTimeline from "./chatTimeline.json";
 import batch2Timelines from "./batch2Timelines.json";
+import batch3Timelines from "./batch3Timelines.json";
 
 export const RemotionRoot: React.FC = () => {
   return (
@@ -93,6 +99,46 @@ export const RemotionRoot: React.FC = () => {
         id="BlameThemPrice"
         component={BlameThemPrice}
         durationInFrames={batch2Timelines.price.durationInFrames}
+        fps={60}
+        width={1080}
+        height={1920}
+      />
+      <Composition
+        id="BlameThemRival"
+        component={BlameThemRival}
+        durationInFrames={batch3Timelines.rival.durationInFrames}
+        fps={60}
+        width={1080}
+        height={1920}
+      />
+      <Composition
+        id="BlameThemMidnight"
+        component={BlameThemMidnight}
+        durationInFrames={batch3Timelines.midnight.durationInFrames}
+        fps={60}
+        width={1080}
+        height={1920}
+      />
+      <Composition
+        id="BlameThemDeadly"
+        component={BlameThemDeadly}
+        durationInFrames={batch3Timelines.deadly.durationInFrames}
+        fps={60}
+        width={1080}
+        height={1920}
+      />
+      <Composition
+        id="BlameThemQuiz"
+        component={BlameThemQuiz}
+        durationInFrames={batch3Timelines.quiz.durationInFrames}
+        fps={60}
+        width={1080}
+        height={1920}
+      />
+      <Composition
+        id="BlameThemNative"
+        component={BlameThemNative}
+        durationInFrames={batch3Timelines.native.durationInFrames}
         fps={60}
         width={1080}
         height={1920}
