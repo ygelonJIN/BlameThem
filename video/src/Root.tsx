@@ -20,11 +20,14 @@ import { BlameThemTwelveWords } from "./BlameThemTwelveWords";
 import { BlameThemKickOut } from "./BlameThemKickOut";
 import { BlameThemKinetic } from "./BlameThemKinetic";
 import { BlameThemMidnightTaboo } from "./BlameThemMidnightTaboo";
+import { BlameThemReactor3D } from "./BlameThemReactor3D";
+import { BlameThemForge3D } from "./BlameThemForge3D";
 import { BrandCornerBadge } from "./BrandCornerBadge";
 import chatTimeline from "./chatTimeline.json";
 import batch2Timelines from "./batch2Timelines.json";
 import batch3Timelines from "./batch3Timelines.json";
 import batch4Timelines from "./batch4Timelines.json";
+import batch5Timelines from "./batch5Timelines.json";
 
 export const RemotionRoot: React.FC = () => {
   return (
@@ -185,6 +188,22 @@ export const RemotionRoot: React.FC = () => {
         id="BlameThemMidnightTaboo"
         component={BlameThemMidnightTaboo}
         durationInFrames={batch4Timelines.taboo.durationInFrames}
+        fps={60}
+        width={1080}
+        height={1920}
+      />
+      <Composition
+        id="BlameThemReactor3D"
+        component={BlameThemReactor3D}
+        durationInFrames={batch5Timelines.reactor.durationInFrames}
+        fps={60}
+        width={1080}
+        height={1920}
+      />
+      <Composition
+        id="BlameThemForge3D"
+        component={BlameThemForge3D}
+        durationInFrames={batch5Timelines.forge.durationInFrames}
         fps={60}
         width={1080}
         height={1920}

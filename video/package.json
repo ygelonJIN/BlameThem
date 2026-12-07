@@ -23,13 +23,17 @@
     "render:v16": "remotion render src/index.ts BlameThemTwelveWords \"out/19_12字协议_激光劈书.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
     "render:v17": "remotion render src/index.ts BlameThemKickOut \"out/20_赶走顾客_碎裂按钮.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
     "render:v18": "remotion render src/index.ts BlameThemKinetic \"out/21_72小时_极致解压动效.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
-    "render:v19": "remotion render src/index.ts BlameThemMidnightTaboo \"out/22_半夜别开_CRT关机.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p"
+    "render:v19": "remotion render src/index.ts BlameThemMidnightTaboo \"out/22_半夜别开_CRT关机.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
+    "render:v20": "remotion render src/index.ts BlameThemReactor3D \"out/23_反重力额度红了_3D能量核续命.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p --gl=angle",
+    "render:v23": "remotion render src/index.ts BlameThemForge3D \"out/26_账单粉碎_145元与39元3D金属卡.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p --gl=angle"
   },
   "dependencies": {
     "@remotion/cli": "4.0.242",
+    "@types/three": "^0.187.0",
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "remotion": "4.0.242"
+    "remotion": "4.0.242",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@types/react": "18.3.1",
