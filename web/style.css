@@ -3789,6 +3789,12 @@ body.is-gate-open .progress {
   font-family: var(--f-mono);
   color: var(--paper);
 }
+.status-bar__order {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 
 @media (max-width: 720px) {
   .stock-group {

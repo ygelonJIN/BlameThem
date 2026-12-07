@@ -1991,7 +1991,10 @@
     container.innerHTML = `
       <div class="status-bar is-done">
         <span>已自动发货 · ${escapeHTML(res.sku_title || res.sku)} × ${res.qty || 1}</span>
-        <span>订单 ${escapeHTML(ono)}</span>
+        <span class="status-bar__order">
+          <span>订单 ${escapeHTML(ono)}</span>
+          <button type="button" class="copy-btn" data-copy="${escapeHTML(ono)}" data-copy-msg="已复制订单号 ${escapeHTML(ono)}">复制单号</button>
+        </span>
       </div>
       ${items
         .map(
