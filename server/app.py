@@ -220,13 +220,16 @@ def _http_post_form_json(url: str, data: dict[str, Any], timeout: int = 12) -> d
             body = resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as e:
         body = e.read().decode("utf-8", errors="replace")
-        raise HTTPException(502, f"支付网关返回异常 HTTP {e.code}: {body[:160]}")
+        print(f"[epay] POST {url} HTTP {e.code}: {body[:200]}", flush=True)
+        raise HTTPException(503, f"支付网关返回异常 HTTP {e.code}")
     except Exception as e:
-        raise HTTPException(502, f"无法连接支付网关：{e}")
+        print(f"[epay] POST {url} failed: {e}", flush=True)
+        raise HTTPException(503, f"无法连接支付网关：{e}")
     try:
         return json.loads(body)
     except Exception:
-        raise HTTPException(502, f"支付网关返回非 JSON 数据：{body[:160]}")
+        print(f"[epay] POST {url} non-JSON: {body[:200]}", flush=True)
+        raise HTTPException(503, "支付网关返回非 JSON 数据，请稍后重试")
 
 
 def _http_get_json(url: str, timeout: int = 10) -> dict[str, Any]:
@@ -236,11 +239,13 @@ def _http_get_json(url: str, timeout: int = 10) -> dict[str, Any]:
         with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
             body = resp.read().decode("utf-8", errors="replace")
     except Exception as e:
-        raise HTTPException(502, f"查询支付网关失败：{e}")
+        print(f"[epay] GET {url} failed: {e}", flush=True)
+        raise HTTPException(503, f"查询支付网关失败：{e}")
     try:
         return json.loads(body)
     except Exception:
-        raise HTTPException(502, f"支付网关返回非 JSON 数据：{body[:160]}")
+        print(f"[epay] GET {url} non-JSON: {body[:200]}", flush=True)
+        raise HTTPException(503, "支付网关返回非 JSON 数据，请稍后重试")
 
 
 # ============================================================================
@@ -988,7 +993,8 @@ def api_create_order(body: OrderCreateIn, req: Request):
         res = _http_post_form_json(f"{gw}/xpay/epay/mapi.php", epay_params, timeout=15)
         if str(res.get("code")) != "1":
             msg = str(res.get("msg") or res.get("message") or "拉起支付失败")
-            raise HTTPException(502, f"支付通道返回失败：{msg}")
+            print(f"[epay] mapi rejected order={order_no} money={money_str}: {msg}", flush=True)
+            raise HTTPException(503, f"支付通道返回失败：{msg}")
 
         epay_trade_no = str(res.get("trade_no") or "").strip()
         pay_url = str(res.get("payurl") or "").strip()

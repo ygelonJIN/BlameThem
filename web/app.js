@@ -1667,7 +1667,11 @@
   const panelTitle = $("#panelTitle");
   const panelBody = $("#panelBody");
   const claimBtn = $("#claimBtn");
-  const stockClaimBtn = $("#stockClaimBtn");
+  const douyinQrBtn = $("#douyinQrBtn");
+  const DOUYIN_GROUP_ID = "997068769557";
+  const DOUYIN_GROUP_NAME = "BlameThem出海号货源";
+  const DOUYIN_GROUP_NOTICE = "仅用于防失联、换域名与补货通知。群内无售后、不答疑、不解封。";
+  const DOUYIN_GROUP_QR = "./douyin-group.jpg?v=20261207b";
 
   function fmtTimeShort(ts) {
     if (!ts) return "—";
@@ -1906,7 +1910,16 @@
     });
     const text = await r.text();
     let data = {};
-    try { data = text ? JSON.parse(text) : {}; } catch { data = { detail: text }; }
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch {
+      const isHtml = /<(?:!doctype|html|head|body)\b/i.test(text);
+      data = {
+        detail: isHtml
+          ? `服务器响应异常 (${r.status})，请稍后重试`
+          : text.trim().slice(0, 160),
+      };
+    }
     if (!r.ok) {
       const err = new Error(data.detail || `请求失败 (${r.status})`);
       err.status = r.status;
@@ -1999,6 +2012,10 @@
       <div class="btn-row">
         <button class="btn-solid" type="button" id="claimCopyAllBtn">一键复制全部账号</button>
         <button class="btn-ghost" type="button" id="claimOpenAccGuideBtn">看账号使用教程 →</button>
+      </div>
+      <div class="deliver-group">
+        <span>防失联抖音群 <strong>${DOUYIN_GROUP_ID}</strong> · ${DOUYIN_GROUP_NOTICE}</span>
+        <button type="button" class="copy-btn" data-copy="${DOUYIN_GROUP_ID}" data-copy-msg="已复制抖音群号 ${DOUYIN_GROUP_ID}">复制群号</button>
       </div>
     `;
 
@@ -2438,8 +2455,30 @@
     }
   }
 
+  function openDouyinGroupModal() {
+    stopPayPolling();
+    state.activeDetailSkuId = null;
+    modalProtected = false;
+    openModal();
+    panelHead.textContent = "防失联 · 抖音群";
+    panelTitle.textContent = DOUYIN_GROUP_NAME;
+    panelBody.innerHTML = `
+      <div class="dy-modal">
+        <p class="dy-modal__warn">${DOUYIN_GROUP_NOTICE}</p>
+        <div class="dy-modal__qr">
+          <img src="${DOUYIN_GROUP_QR}" alt="抖音群二维码（群号 ${DOUYIN_GROUP_ID}）" loading="lazy">
+        </div>
+        <div class="dy-modal__num">抖音群号：<strong>${DOUYIN_GROUP_ID}</strong></div>
+        <p class="dy-modal__tip">手机端可直接复制群号，打开抖音搜索加群；电脑端可打开抖音扫一扫。</p>
+        <div class="btn-row" style="width:100%">
+          <button class="btn-solid" type="button" data-copy="${DOUYIN_GROUP_ID}" data-copy-msg="已复制抖音群号 ${DOUYIN_GROUP_ID}">一键复制群号</button>
+        </div>
+      </div>
+    `;
+  }
+
   claimBtn?.addEventListener("click", () => openClaimModal());
-  stockClaimBtn?.addEventListener("click", () => openClaimModal());
+  douyinQrBtn?.addEventListener("click", () => openDouyinGroupModal());
 
   /* --------------------------------------------------------------------------
      10. 启动入口
