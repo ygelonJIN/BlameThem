@@ -51,6 +51,10 @@ except ImportError:  # pragma: no cover
 
 BASE = Path(__file__).resolve().parent
 WEB = BASE.parent / "web"
+UPLOADS_DIR = BASE / "uploads"
+DOUYIN_GROUP_TTL_SEC = 7 * 86400
+DEFAULT_DOUYIN_GROUP_ID = "997068769557"
+DEFAULT_DOUYIN_OWNER_ID = "allforhumans"
 DB_PATH = os.environ.get("DB_PATH", str(BASE / "shop.db"))
 KEY_FILE = BASE / ".master.key"
 
@@ -850,8 +854,58 @@ def health():
 # 买家公开接口（免登录：配置、商品、支付宝扫码下单、回调自动发货、留痕打点、提货）
 # ============================================================================
 
+def _find_qr_file(kind: str) -> Path | None:
+    if kind not in ("douyin-group", "douyin-owner"):
+        return None
+    for ext in ("jpg", "jpeg", "png", "webp"):
+        p = UPLOADS_DIR / f"{kind}.{ext}"
+        if p.is_file():
+            return p
+    fallback = WEB / f"{kind}.jpg"
+    return fallback if fallback.is_file() else None
+
+
+def _qr_info() -> dict[str, Any]:
+    now = int(time.time())
+    group_id = (get_setting("douyin_group_id", DEFAULT_DOUYIN_GROUP_ID) or DEFAULT_DOUYIN_GROUP_ID).strip()
+    owner_id = (get_setting("douyin_owner_id", DEFAULT_DOUYIN_OWNER_ID) or DEFAULT_DOUYIN_OWNER_ID).strip()
+
+    grp_file = _find_qr_file("douyin-group")
+    own_file = _find_qr_file("douyin-owner")
+    grp_ts_raw = get_setting("douyin_group_qr_ts", "").strip()
+    own_ts_raw = get_setting("douyin_owner_qr_ts", "").strip()
+    grp_ts = int(grp_ts_raw) if grp_ts_raw.isdigit() else (int(grp_file.stat().st_mtime) if grp_file else now)
+    own_ts = int(own_ts_raw) if own_ts_raw.isdigit() else (int(own_file.stat().st_mtime) if own_file else now)
+
+    expires_at = grp_ts + DOUYIN_GROUP_TTL_SEC
+    remain_sec = expires_at - now
+    return {
+        "douyin_group_id": group_id,
+        "douyin_owner_id": owner_id,
+        "douyin_group_updated_at": grp_ts,
+        "douyin_group_expires_at": expires_at,
+        "douyin_group_remain_sec": remain_sec,
+        "douyin_group_expired": remain_sec <= 0,
+        "douyin_group_expiring_soon": 0 < remain_sec <= 2 * 86400,
+        "douyin_group_qr_url": f"/api/media/douyin-group?v={grp_ts}",
+        "douyin_owner_updated_at": own_ts,
+        "douyin_owner_qr_url": f"/api/media/douyin-owner?v={own_ts}",
+    }
+
+
+@app.get("/api/media/{kind}")
+def api_media_qr(kind: str):
+    if kind not in ("douyin-group", "douyin-owner"):
+        raise HTTPException(404, "资源不存在")
+    p = _find_qr_file(kind)
+    if not p:
+        raise HTTPException(404, "二维码图片不存在")
+    return FileResponse(p, headers={"Cache-Control": "public, max-age=3600"})
+
+
 @app.get("/api/config")
 def api_public_config():
+    qr = _qr_info()
     return {
         "merchant_name": cfg_merchant_name(),
         "merchant_category": cfg_merchant_category(),
@@ -860,6 +914,10 @@ def api_public_config():
         "agree_ver": AGREE_VER,
         "pay_ready": bool(cfg_epay_pid() and cfg_epay_key()),
         "pay_types": ["alipay"],
+        "douyin_group_id": qr["douyin_group_id"],
+        "douyin_owner_id": qr["douyin_owner_id"],
+        "douyin_group_qr_url": qr["douyin_group_qr_url"],
+        "douyin_owner_qr_url": qr["douyin_owner_qr_url"],
     }
 
 
@@ -1795,6 +1853,7 @@ def admin_overview(_: None = Depends(admin_guard)):
             "total": restock_row["n"],
             "skus": restock_row["s"],
         },
+        "qr": _qr_info(),
         "dev": DEV,
     }
 
@@ -3813,7 +3872,51 @@ def admin_get_settings(_: None = Depends(admin_guard)):
         "agree_ver": AGREE_VER,
         "dev": DEV,
         "env_password": bool(ENV_ADMIN_PASSWORD),
+        "qr": _qr_info(),
     }
+
+
+class QrUploadIn(BaseModel):
+    data_url: str = ""
+    account_id: str = ""
+
+
+@app.post("/api/admin/qr/{kind}")
+def admin_upload_qr(kind: str, body: QrUploadIn, _: None = Depends(admin_guard)):
+    if kind not in ("douyin-group", "douyin-owner"):
+        raise HTTPException(400, "不支持的二维码类型")
+
+    now = int(time.time())
+    acc = (body.account_id or "").strip()[:64]
+    if acc:
+        set_setting("douyin_group_id" if kind == "douyin-group" else "douyin_owner_id", acc)
+
+    raw_url = (body.data_url or "").strip()
+    if raw_url:
+        m = re.match(r"^data:image/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\s]+)$", raw_url)
+        if not m:
+            raise HTTPException(400, "仅支持 PNG / JPG / WEBP 图片上传")
+        ext = "jpg" if m.group(1) in ("jpeg", "jpg") else m.group(1)
+        try:
+            img_bytes = base64.b64decode(m.group(2), validate=False)
+        except Exception:
+            raise HTTPException(400, "图片解码失败，请重新选择图片")
+        if len(img_bytes) < 64 or len(img_bytes) > 5 * 1024 * 1024:
+            raise HTTPException(400, "图片大小需在 5MB 以内")
+        UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+        for old_ext in ("jpg", "jpeg", "png", "webp"):
+            old_p = UPLOADS_DIR / f"{kind}.{old_ext}"
+            if old_p.is_file():
+                try:
+                    old_p.unlink()
+                except Exception:
+                    pass
+        (UPLOADS_DIR / f"{kind}.{ext}").write_bytes(img_bytes)
+        set_setting("douyin_group_qr_ts" if kind == "douyin-group" else "douyin_owner_qr_ts", str(now))
+    elif not acc:
+        raise HTTPException(400, "请选择新二维码图片或填写号码")
+
+    return {"ok": True, "qr": _qr_info()}
 
 
 @app.post("/api/admin/settings")

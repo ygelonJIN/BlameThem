@@ -437,6 +437,7 @@
      ========================================================================= */
   async function loadOverview() {
     const ov = await api("/api/admin/overview");
+    renderOverviewQrAlert(ov.qr);
     const ord = ov.orders || { total: 0, total_count: 0, total_qty: 0, pending_count: 0, viewed_count: 0, today: 0, today_count: 0, week: 0, week_count: 0 };
     updateWaitingBadge(ord.pending_count);
 
@@ -4649,7 +4650,118 @@
 
     $("pwForm").classList.toggle("is-hidden", Boolean(s.env_password));
     $("pwEnvNote").classList.toggle("is-hidden", !s.env_password);
+    renderQrManage(s.qr);
   }
+
+  function formatQrRemainText(qr) {
+    if (!qr) return "未记录更新时间";
+    const remain = Number(qr.douyin_group_remain_sec || 0);
+    if (remain <= 0) {
+      const overDays = Math.max(1, Math.ceil(Math.abs(remain) / 86400));
+      return `已过期约 ${overDays} 天（请尽快重新上传群二维码）`;
+    }
+    const days = Math.floor(remain / 86400);
+    const hrs = Math.floor((remain % 86400) / 3600);
+    return days > 0 ? `剩余 ${days} 天 ${hrs} 小时到期` : `仅剩 ${Math.max(1, hrs)} 小时到期`;
+  }
+
+  function renderOverviewQrAlert(qr) {
+    const box = $("ovQrAlert");
+    if (!box) return;
+    if (!qr || (!qr.douyin_group_expired && !qr.douyin_group_expiring_soon)) {
+      box.classList.add("is-hidden");
+      box.innerHTML = "";
+      return;
+    }
+    const isExp = Boolean(qr.douyin_group_expired);
+    box.classList.remove("is-hidden");
+    box.classList.toggle("is-expired", isExp);
+    box.innerHTML = `
+      <div class="ov-qr-alert__text">
+        <strong>${isExp ? "抖音群二维码已过期" : "抖音群二维码即将过期"}</strong>
+        <span>${esc(formatQrRemainText(qr))}（上次更新：${fmtTime(qr.douyin_group_updated_at)}）</span>
+      </div>
+      <button type="button" class="btn-solid btn-sm" id="btnGoQrSettings">去设置页换图 →</button>
+    `;
+    $("btnGoQrSettings")?.addEventListener("click", () => switchTab("settings"));
+  }
+
+  function renderQrManage(qr) {
+    if (!qr) return;
+    if ($("qrGroupIdInput")) $("qrGroupIdInput").value = qr.douyin_group_id || "";
+    if ($("qrOwnerIdInput")) $("qrOwnerIdInput").value = qr.douyin_owner_id || "";
+    if ($("qrGroupPreview")) $("qrGroupPreview").src = qr.douyin_group_qr_url || "/api/media/douyin-group";
+    if ($("qrOwnerPreview")) $("qrOwnerPreview").src = qr.douyin_owner_qr_url || "/api/media/douyin-owner";
+    const badge = $("qrGroupBadge");
+    if (badge) {
+      if (qr.douyin_group_expired) {
+        badge.className = "tag need_confirm";
+        badge.textContent = "已过期 · 需换图";
+      } else if (qr.douyin_group_expiring_soon) {
+        badge.className = "tag released";
+        badge.textContent = "即将过期";
+      } else {
+        badge.className = "tag claimed";
+        badge.textContent = "7 天有效 · 正常";
+      }
+    }
+    if ($("qrGroupMeta")) {
+      $("qrGroupMeta").textContent = `上次更新：${fmtTime(qr.douyin_group_updated_at)} · ${formatQrRemainText(qr)}`;
+    }
+    if ($("qrOwnerMeta")) {
+      $("qrOwnerMeta").textContent = `永久有效 · 上次更新：${fmtTime(qr.douyin_owner_updated_at)}`;
+    }
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("读取图片失败"));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function uploadQrAsset(kind, file, accountId) {
+    try {
+      let dataUrl = "";
+      if (file) {
+        if (file.size > 5 * 1024 * 1024) {
+          toast("图片不能超过 5MB", true);
+          return;
+        }
+        dataUrl = await readFileAsDataUrl(file);
+      }
+      const res = await api(`/api/admin/qr/${encodeURIComponent(kind)}`, {
+        method: "POST",
+        body: { data_url: dataUrl, account_id: (accountId || "").trim() },
+      });
+      renderQrManage(res.qr);
+      renderOverviewQrAlert(res.qr);
+      toast(file ? "二维码已更新并立即生效（已重置时效）" : "号码已保存");
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+
+  $("qrGroupFileInput")?.addEventListener("change", async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    await uploadQrAsset("douyin-group", f, $("qrGroupIdInput")?.value || "");
+  });
+  $("qrOwnerFileInput")?.addEventListener("change", async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    await uploadQrAsset("douyin-owner", f, $("qrOwnerIdInput")?.value || "");
+  });
+  $("btnSaveQrGroupId")?.addEventListener("click", () => {
+    uploadQrAsset("douyin-group", null, $("qrGroupIdInput")?.value || "");
+  });
+  $("btnSaveQrOwnerId")?.addEventListener("click", () => {
+    uploadQrAsset("douyin-owner", null, $("qrOwnerIdInput")?.value || "");
+  });
 
   $("settingsForm").addEventListener("submit", async (e) => {
     e.preventDefault();

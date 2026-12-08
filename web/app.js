@@ -1742,14 +1742,14 @@
   const claimBtn = $("#claimBtn");
   const douyinQrBtn = $("#douyinQrBtn");
   const douyinOwnerQrBtn = $("#douyinOwnerQrBtn");
-  const DOUYIN_GROUP_ID = "997068769557";
+  let DOUYIN_GROUP_ID = "997068769557";
   const DOUYIN_GROUP_NAME = "BlameThem出海号货源";
   const DOUYIN_GROUP_NOTICE = "仅用于防失联、换域名与补货通知。群内无售后、不答疑、不解封。";
-  const DOUYIN_GROUP_QR = "./douyin-group.jpg?v=20261207b";
-  const DOUYIN_OWNER_ID = "allforhumans";
+  let DOUYIN_GROUP_QR = "/api/media/douyin-group";
+  let DOUYIN_OWNER_ID = "allforhumans";
   const DOUYIN_OWNER_NAME = "@BlameThem · 人工包登对接";
   const DOUYIN_OWNER_NOTICE = "仅限【人工发货 / 包登反重力】订单对接：请复制本站 BT 订单号发抖音，核对后人工交付并包登反重力。自助发货商品无售后、不答疑。";
-  const DOUYIN_OWNER_QR = "./douyin-owner.jpg?v=20261208a";
+  let DOUYIN_OWNER_QR = "/api/media/douyin-owner";
 
   function fmtTimeShort(ts) {
     if (!ts) return "—";
@@ -2055,6 +2055,17 @@
   async function loadPublicConfig() {
     try {
       state.pubCfg = await reqJSON("/api/config");
+      if (state.pubCfg.douyin_group_id) DOUYIN_GROUP_ID = state.pubCfg.douyin_group_id;
+      if (state.pubCfg.douyin_owner_id) DOUYIN_OWNER_ID = state.pubCfg.douyin_owner_id;
+      if (state.pubCfg.douyin_group_qr_url) DOUYIN_GROUP_QR = state.pubCfg.douyin_group_qr_url;
+      if (state.pubCfg.douyin_owner_qr_url) DOUYIN_OWNER_QR = state.pubCfg.douyin_owner_qr_url;
+      const grpStrong = $(".stock-group__id strong");
+      if (grpStrong) grpStrong.textContent = DOUYIN_GROUP_ID;
+      const grpCopy = $(".stock-group [data-copy]");
+      if (grpCopy) {
+        grpCopy.dataset.copy = DOUYIN_GROUP_ID;
+        grpCopy.dataset.copyMsg = `已复制抖音群号 ${DOUYIN_GROUP_ID}`;
+      }
     } catch {
       state.pubCfg = {
         merchant_name: "数字服务工作室",

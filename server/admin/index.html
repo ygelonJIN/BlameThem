@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&family=JetBrains+Mono:wght@400;500;700;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/tokens.css?v=20261205n">
-  <link rel="stylesheet" href="/admin/assets/admin.css?v=20261208a">
+  <link rel="stylesheet" href="/admin/assets/admin.css?v=20261208b">
 </head>
 <body>
 
@@ -106,6 +106,7 @@
           </div>
         </div>
 
+        <div class="ov-qr-alert is-hidden" id="ovQrAlert"></div>
         <div class="ov-kpi-grid" id="ovKpi"></div>
         <div class="ov-status-strip" id="ovStatusStrip"></div>
         <div class="block block--flush ov-cost-block" id="ovCostBlock"></div>
@@ -280,6 +281,64 @@
               <p class="mono-dim is-hidden" id="pwEnvNote">当前由环境变量 ADMIN_PASSWORD 接管，如需修改请改环境变量。</p>
             </div>
 
+            <!-- 抖音二维码管理（群码 7 天倒计时 + 一键换图） -->
+            <div class="block" id="qrManageBlock">
+              <div class="block__head">
+                <div>
+                  <h3>抖音二维码与时效管理</h3>
+                </div>
+              </div>
+              <div class="qr-mgr-grid">
+                <div class="qr-mgr-card">
+                  <div class="qr-mgr-card__head">
+                    <strong>防失联抖音群二维码</strong>
+                    <span class="tag" id="qrGroupBadge">7 天有效</span>
+                  </div>
+                  <div class="qr-mgr-card__body">
+                    <img class="qr-mgr-preview" id="qrGroupPreview" src="/api/media/douyin-group" alt="抖音群二维码">
+                    <div class="qr-mgr-fields">
+                      <div class="mono-dim qr-mgr-meta" id="qrGroupMeta">加载中…</div>
+                      <div class="field" style="margin:8px 0">
+                        <label>抖音群号</label>
+                        <input id="qrGroupIdInput" type="text" placeholder="997068769557">
+                      </div>
+                      <div class="toolbar">
+                        <label class="btn-solid btn-sm qr-upload-lbl">
+                          上传新群码
+                          <input id="qrGroupFileInput" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+                        </label>
+                        <button type="button" class="btn-ghost btn-sm" id="btnSaveQrGroupId">仅保存群号</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="qr-mgr-card">
+                  <div class="qr-mgr-card__head">
+                    <strong>个人人工对接二维码</strong>
+                    <span class="tag claimed">永久有效</span>
+                  </div>
+                  <div class="qr-mgr-card__body">
+                    <img class="qr-mgr-preview" id="qrOwnerPreview" src="/api/media/douyin-owner" alt="个人抖音二维码">
+                    <div class="qr-mgr-fields">
+                      <div class="mono-dim qr-mgr-meta" id="qrOwnerMeta">永久有效 · 随时可更换图片</div>
+                      <div class="field" style="margin:8px 0">
+                        <label>个人抖音号</label>
+                        <input id="qrOwnerIdInput" type="text" placeholder="allforhumans">
+                      </div>
+                      <div class="toolbar">
+                        <label class="btn-solid btn-sm qr-upload-lbl">
+                          上传新个人码
+                          <input id="qrOwnerFileInput" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+                        </label>
+                        <button type="button" class="btn-ghost btn-sm" id="btnSaveQrOwnerId">仅保存抖音号</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
             <!-- 危险区 -->
             <div class="block block--danger">
               <div class="block__head">
@@ -348,6 +407,6 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="/admin/assets/admin.js?v=20261208a"></script>
+  <script src="/admin/assets/admin.js?v=20261208b"></script>
 </body>
 </html>
