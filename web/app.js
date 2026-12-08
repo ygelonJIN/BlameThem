@@ -1778,7 +1778,7 @@
   const douyinOwnerQrBtn = $("#douyinOwnerQrBtn");
   let DOUYIN_GROUP_ID = "997068769557";
   const DOUYIN_GROUP_NAME = "BlameThem出海号货源";
-  const DOUYIN_GROUP_NOTICE = "仅用于防失联、换域名与补货通知。群内无售后、不答疑、不解封。";
+  const DOUYIN_GROUP_NOTICE = "换域名防失联、补货第一时间通知与最新公告，均在群内发布。";
   let DOUYIN_GROUP_QR = "/api/media/douyin-group";
   let DOUYIN_OWNER_ID = "allforhumans";
   const DOUYIN_OWNER_NAME = "@BlameThem · 人工包登对接";
@@ -2112,35 +2112,71 @@
     return state.pubCfg;
   }
 
-  function renderDeliveredView(container, res) {
+  function renderDeliveredView(container, res, opts = {}) {
     modalProtected = true;
+    const fromClaim = Boolean(opts.fromClaim);
     const items = Array.isArray(res.items) ? res.items : [];
     const allText = items.join("\n\n");
     const ono = res.order_no || "";
     const isManual = (res.delivery_mode || "auto") === "manual";
     saveRecentOrder(ono, res.sku_title || res.sku);
 
+    const backBarHtml =
+      fromClaim && typeof opts.onBack === "function"
+        ? `<div class="claim-back-bar">
+             <button type="button" class="claim-back-btn" id="claimBackBtn">← 查其他订单</button>
+           </div>`
+        : "";
+
+    const bindBackBtn = () => {
+      if (fromClaim && typeof opts.onBack === "function") {
+        $("#claimBackBtn", container)?.addEventListener("click", () => opts.onBack());
+      }
+    };
+
+    const orderMetaHtml = fromClaim
+      ? `<div class="order-compact-bar">
+           <span class="order-compact-bar__lbl">订单号</span>
+           <strong class="order-compact-bar__no">${escapeHTML(ono)}</strong>
+           <button type="button" class="order-compact-bar__copy" data-copy="${escapeHTML(ono)}" data-copy-msg="已复制订单号 ${escapeHTML(ono)}">复制</button>
+         </div>`
+      : `<div class="order-hero-box">
+           <div class="order-hero-box__meta">
+             <span class="order-hero-box__lbl">本站订单号（随时可用于「提货」复查）</span>
+             <strong class="order-hero-box__no">${escapeHTML(ono)}</strong>
+           </div>
+           <button type="button" class="btn-solid order-hero-box__btn" data-copy="${escapeHTML(ono)}" data-copy-msg="已复制订单号 ${escapeHTML(ono)}">复制订单号</button>
+         </div>`;
+
+    const deliverGroupHtml = `
+      <div class="deliver-group">
+        <div class="deliver-group__main">
+          <span class="stock-bar__badge stock-bar__badge--sm">防失联</span>
+          <span class="deliver-group__title">抖音群 <strong>${DOUYIN_GROUP_ID}</strong></span>
+          <span class="deliver-group__desc">${DOUYIN_GROUP_NOTICE}</span>
+        </div>
+        <button type="button" class="deliver-group__btn" data-copy="${DOUYIN_GROUP_ID}" data-copy-msg="已复制抖音群号 ${DOUYIN_GROUP_ID}">复制群号</button>
+      </div>
+    `;
+
     if (isManual && items.length === 0) {
       if (res.manual_done_at) {
         container.innerHTML = `
+          ${backBarHtml}
           <div class="status-bar is-done">
             <span>人工交付已完成 · ${escapeHTML(res.sku_title || res.sku)} × ${res.qty || 1}</span>
           </div>
-          <div class="order-hero-box">
-            <div class="order-hero-box__meta">
-              <span class="order-hero-box__lbl">本站订单号</span>
-              <strong class="order-hero-box__no">${escapeHTML(ono)}</strong>
-            </div>
-            <button type="button" class="btn-solid order-hero-box__btn" data-copy="${escapeHTML(ono)}" data-copy-msg="已复制订单号 ${escapeHTML(ono)}">复制订单号</button>
-          </div>
+          ${orderMetaHtml}
           <p class="deliver-note">
             <strong>收款时间：${fmtTimeShort(res.paid_at || res.delivered_at)}</strong> · 实付 ¥${escapeHTML(res.actual_money || formatPriceShort(res.amount))}。<br>
             该订单已由店主于 ${fmtTimeShort(res.manual_done_at)} 标记人工交付完成；如有疑问请凭订单号联系抖音 <strong>${DOUYIN_OWNER_ID}</strong>。
           </p>
         `;
+        bindBackBtn();
         return;
       }
       container.innerHTML = `
+        ${backBarHtml}
         <div class="order-hero-box order-hero-box--manual">
           <div class="order-hero-box__meta">
             <span class="order-hero-box__lbl">第一步 · 复制本站订单号</span>
@@ -2163,27 +2199,24 @@
           账号做好并回填后，随时点击顶栏「提货」输入同一订单号 <code>${escapeHTML(ono)}</code> 也可再次查看。
         </p>
       `;
+      bindBackBtn();
       return;
     }
 
+    const multiItems = items.length > 1;
     container.innerHTML = `
+      ${backBarHtml}
       <div class="status-bar is-done">
         <span>${isManual ? "人工包登已交付" : "已自动发货"} · ${escapeHTML(res.sku_title || res.sku)} × ${res.qty || 1}</span>
       </div>
-      <div class="order-hero-box">
-        <div class="order-hero-box__meta">
-          <span class="order-hero-box__lbl">本站订单号（随时可用于「提货」复查）</span>
-          <strong class="order-hero-box__no">${escapeHTML(ono)}</strong>
-        </div>
-        <button type="button" class="btn-solid order-hero-box__btn" data-copy="${escapeHTML(ono)}" data-copy-msg="已复制订单号 ${escapeHTML(ono)}">复制订单号</button>
-      </div>
+      ${orderMetaHtml}
       ${items
         .map(
           (plain, idx) => `
         <div class="deliver-box" style="margin-top:12px">
           <div class="deliver-box__head">
-            <span>账号凭据 #${idx + 1}</span>
-            <button type="button" class="copy-btn" data-claim-copy="${idx}">复制本条</button>
+            <span>${multiItems ? `账号凭据 #${idx + 1}` : "账号凭据"}</span>
+            ${multiItems ? `<button type="button" class="copy-btn" data-claim-copy="${idx}">复制本条</button>` : ""}
           </div>
           <pre>${escapeHTML(plain)}</pre>
         </div>`
@@ -2194,15 +2227,13 @@
         请妥善保存账号与订单号，切勿外泄。拿到账号后建议立刻查看「教程 → 账号使用」按步骤登录与加固。
       </p>
       <div class="btn-row">
-        <button class="btn-solid" type="button" id="claimCopyAllBtn">一键复制全部账号</button>
+        <button class="btn-solid" type="button" id="claimCopyAllBtn">${multiItems ? "一键复制全部账号" : "复制账号凭据"}</button>
         <button class="btn-ghost" type="button" id="claimOpenAccGuideBtn">看账号使用教程 →</button>
       </div>
-      <div class="deliver-group">
-        <span>防失联抖音群 <strong>${DOUYIN_GROUP_ID}</strong> · ${DOUYIN_GROUP_NOTICE}</span>
-        <button type="button" class="copy-btn" data-copy="${DOUYIN_GROUP_ID}" data-copy-msg="已复制抖音群号 ${DOUYIN_GROUP_ID}">复制群号</button>
-      </div>
+      ${deliverGroupHtml}
     `;
 
+    bindBackBtn();
     $$("[data-claim-copy]", container).forEach((b) => {
       b.addEventListener("click", () => {
         const txt = items[Number(b.dataset.claimCopy)] || "";
@@ -2211,7 +2242,7 @@
       });
     });
     $("#claimCopyAllBtn", container)?.addEventListener("click", () => {
-      copyText(allText, "已复制全部账号凭据");
+      copyText(allText, multiItems ? "已复制全部账号凭据" : "已复制账号凭据");
       reportOrderCopied(ono);
     });
     $("#claimOpenAccGuideBtn", container)?.addEventListener("click", () => {
@@ -2562,12 +2593,18 @@
 
     const recentHtml = recents.length
       ? `<div class="pay-recent-wrap">
-           <span class="pay-recent-wrap__lbl">本机最近订单：</span>
-           <div class="pay-recent-chips">
+           <span class="pay-recent-wrap__lbl">本机最近订单（点击直接提货）</span>
+           <div class="pay-recent-list">
              ${recents
                .map(
-                 (r) =>
-                   `<button type="button" class="pay-recent-chip" data-recent-ono="${escapeHTML(r.order_no)}">${escapeHTML(r.order_no)}</button>`
+                 (r) => `
+                   <button type="button" class="pay-recent-item" data-recent-ono="${escapeHTML(r.order_no)}">
+                     <span class="pay-recent-item__main">
+                       <strong class="pay-recent-item__no">${escapeHTML(r.order_no)}</strong>
+                       ${r.sku_title ? `<span class="pay-recent-item__title">${escapeHTML(r.sku_title)}</span>` : ""}
+                     </span>
+                     <span class="pay-recent-item__go">提货 →</span>
+                   </button>`
                )
                .join("")}
            </div>
@@ -2591,7 +2628,7 @@
         <button class="btn-solid" id="claimSubmitBtn" type="submit">查询并提货 →</button>
       </form>
 
-      <div id="claimResultBox" style="margin-top:16px"></div>
+      <div id="claimResultBox" style="margin-top:14px"></div>
     `;
 
     const inputEl = $("#claimOrderInput");
@@ -2627,12 +2664,20 @@
           `;
           return;
         }
-        renderDeliveredView(resBox, res);
+        panelHead.textContent = "订单提货结果";
+        panelTitle.textContent = res.sku_title || res.sku || "账号交付详情";
+        renderDeliveredView(panelBody, res, {
+          fromClaim: true,
+          onBack: () => openClaimModal("", false),
+        });
+        panelBody.scrollTop = 0;
       } catch (err) {
         errEl.textContent = err.message;
       } finally {
-        submitBtn.disabled = false;
-        submitBtn.textContent = "查询并提货 →";
+        if (submitBtn && submitBtn.isConnected) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = "查询并提货 →";
+        }
       }
     }
 
@@ -2662,14 +2707,17 @@
     panelTitle.textContent = DOUYIN_GROUP_NAME;
     panelBody.innerHTML = `
       <div class="dy-modal">
-        <p class="dy-modal__warn">${DOUYIN_GROUP_NOTICE}</p>
+        <div class="dy-modal__banner">
+          <span class="stock-bar__badge stock-bar__badge--sm">防失联</span>
+          <p class="dy-modal__note">${DOUYIN_GROUP_NOTICE}</p>
+        </div>
         <div class="dy-modal__qr">
           <img src="${DOUYIN_GROUP_QR}" alt="抖音群二维码（群号 ${DOUYIN_GROUP_ID}）" loading="lazy">
         </div>
         <div class="dy-modal__num">抖音群号：<strong>${DOUYIN_GROUP_ID}</strong></div>
         <p class="dy-modal__tip">手机端可直接复制群号，打开抖音搜索加群；电脑端可打开抖音扫一扫。</p>
         <div class="btn-row" style="width:100%">
-          <button class="btn-solid" type="button" data-copy="${DOUYIN_GROUP_ID}" data-copy-msg="已复制抖音群号 ${DOUYIN_GROUP_ID}">一键复制抖音群号</button>
+          <button class="btn-solid" type="button" data-copy="${DOUYIN_GROUP_ID}" data-copy-msg="已复制抖音群号 ${DOUYIN_GROUP_ID}">复制抖音群号</button>
         </div>
       </div>
     `;
