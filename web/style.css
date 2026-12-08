@@ -1268,6 +1268,32 @@ body.is-gate-open .progress {
   transform: scaleX(1);
 }
 
+.card--auto-out {
+  background: rgba(11, 11, 10, 0.54);
+  border-color: rgba(243, 239, 231, 0.16);
+}
+
+.card--auto-out::before {
+  background: rgba(243, 239, 231, 0.22);
+}
+
+.card--auto-out:hover::before,
+.card--auto-out:focus-visible::before {
+  background: var(--red);
+}
+
+.card--auto-out .card__title {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.card--auto-out .card__desc {
+  color: rgba(243, 239, 231, 0.64);
+}
+
+.card--auto-out .card__foot {
+  border-top-color: rgba(243, 239, 231, 0.12);
+}
+
 .card:not(.card--soldout):hover,
 .card:not(.card--soldout):focus-visible {
   background: var(--paper);
@@ -1396,42 +1422,58 @@ body.is-gate-open .progress {
   background: transparent;
   color: var(--paper);
   font-family: var(--f-mono);
-  font-size: 1.12rem;
+  font-size: 0.96rem;
   font-weight: 800;
   letter-spacing: 0.03em;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
 }
 
 .card:not(.card--soldout):hover .card__badge--in {
   background: transparent;
   border: 0;
-  color: var(--red);
+  color: var(--ink);
+}
+
+.stock-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.16rem 0.52rem;
+  background: rgba(255, 51, 0, 0.16);
+  border: 1.5px solid var(--red);
+  color: #ffffff;
+  font-family: var(--f-mono);
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.card:not(.card--soldout):hover .stock-pill {
+  background: rgba(255, 51, 0, 0.12);
+  border-color: var(--red);
+  color: var(--ink);
 }
 
 .stock-out-txt {
-  color: rgba(243, 239, 231, 0.36);
+  color: rgba(243, 239, 231, 0.4);
   font-weight: 600;
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
 }
 
 .stock-sep {
-  color: rgba(243, 239, 231, 0.32);
+  color: rgba(255, 255, 255, 0.42);
   font-weight: 400;
-}
-
-.stock-manual-txt {
-  color: var(--paper);
-  font-weight: 800;
+  margin: 0 1px;
 }
 
 .card:not(.card--soldout):hover .stock-out-txt {
-  color: rgba(7, 7, 7, 0.36);
+  color: rgba(7, 7, 7, 0.38);
 }
 
 .card:not(.card--soldout):hover .stock-sep {
-  color: rgba(7, 7, 7, 0.28);
-}
-
-.card:not(.card--soldout):hover .stock-manual-txt {
-  color: var(--red);
+  color: rgba(7, 7, 7, 0.32);
 }
 
 .card__badge--hot { background: var(--red); border-color: var(--red); color: #fff; }
@@ -1788,8 +1830,11 @@ body.is-gate-open .progress {
 }
 
 .sku-detail-stock {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
   font-family: var(--f-mono);
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   font-weight: 700;
   color: rgba(243, 239, 231, 0.8);
   white-space: nowrap;
@@ -2076,7 +2121,7 @@ body.is-gate-open .progress {
   .card__desc { font-size: 0.94rem; margin-bottom: 0.8rem; }
   .card__foot { padding-top: 0.75rem; }
   .card__price strong { font-size: 1.65rem; }
-  .card__price-orig { font-size: 0.96rem; }
+  .card__price-orig { font-size: 1.18rem; }
 
   /* 第 5 页终章：巨字控宽 + 底部安全区 */
   .finale__giant {
@@ -2454,14 +2499,14 @@ body.is-gate-open .progress {
   color: #ffffff;
 }
 .card__price-orig {
-  margin-left: 0.32rem;
+  margin-left: 0.36rem;
   font-family: var(--f-mono);
-  font-size: 1.08rem;
+  font-size: 1.45rem;
   font-weight: 700;
-  color: rgba(243, 239, 231, 0.68);
+  color: rgba(243, 239, 231, 0.72);
   text-decoration: line-through;
-  text-decoration-thickness: 2px;
-  text-decoration-color: rgba(255, 51, 0, 0.85);
+  text-decoration-thickness: 2.2px;
+  text-decoration-color: rgba(255, 51, 0, 0.9);
 }
 .card:not(.card--soldout):hover .card__price-orig {
   color: rgba(7, 7, 7, 0.52);
@@ -2479,12 +2524,12 @@ body.is-gate-open .progress {
 }
 .sku-detail-orig {
   font-family: var(--f-mono);
-  font-size: 1.15rem;
+  font-size: 1.48rem;
   font-weight: 700;
-  color: rgba(243, 239, 231, 0.68);
+  color: rgba(243, 239, 231, 0.72);
   text-decoration: line-through;
-  text-decoration-thickness: 2px;
-  text-decoration-color: rgba(255, 51, 0, 0.85);
+  text-decoration-thickness: 2.2px;
+  text-decoration-color: rgba(255, 51, 0, 0.9);
 }
 .sku-detail-promo {
   display: inline-flex;
@@ -3922,8 +3967,28 @@ body.is-gate-open .progress {
 
 .mode-opt.is-disabled,
 .mode-opt:disabled {
-  opacity: 0.4;
+  opacity: 0.62;
+  border-style: dashed;
+  border-color: rgba(243, 239, 231, 0.28);
+  background: rgba(243, 239, 231, 0.03);
   cursor: not-allowed;
+}
+
+.mode-opt__out-tag {
+  font-family: var(--f-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border: 1px solid rgba(243, 239, 231, 0.36);
+  color: rgba(243, 239, 231, 0.78);
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+}
+
+.mode-opt__price.is-out {
+  color: rgba(243, 239, 231, 0.52);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
 }
 
 .mode-opt__top {

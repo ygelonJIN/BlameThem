@@ -1291,8 +1291,8 @@
 
   function renderBadge(sku, soldOut, stock) {
     const stockHtml = soldOut
-      ? `<span class="stock-out-txt">自助已售罄</span><span class="stock-sep">｜</span><span class="stock-manual-txt">人工</span>`
-      : `自助:${stock}<span class="stock-sep">｜</span>人工`;
+      ? `<span class="stock-out-txt">自助已售罄</span><span class="stock-pill">人工</span>`
+      : `<span class="stock-pill">自助:${stock}<span class="stock-sep">｜</span>人工</span>`;
     const tags = [`<span class="card__badge card__badge--in">${stockHtml}</span>`];
     if (sku.badge) {
       const mapped = BADGE_MAP[String(sku.badge).trim().toUpperCase()];
@@ -1389,7 +1389,7 @@
     const restocked = soldOut && getRestockedSet().has(sku.id);
     const seq = String(idx + 1).padStart(2, "0");
     const pr = getSkuPricing(sku);
-    const cls = ["card", pr.active ? "card--promo" : ""].filter(Boolean).join(" ");
+    const cls = ["card", pr.active ? "card--promo" : "", soldOut ? "card--auto-out" : ""].filter(Boolean).join(" ");
     const rem = pr.endsAt ? formatPromoRemain(pr.endsAt) : "";
 
     return `
@@ -1546,8 +1546,8 @@
     openModal();
     const stockText = soldOut ? "自助已售罄｜人工" : `自助:${stock}｜人工`;
     const stockHtml = soldOut
-      ? `<span class="stock-out-txt">自助已售罄</span><span class="stock-sep">｜</span><span class="stock-manual-txt">人工</span>`
-      : `自助:${stock}<span class="stock-sep">｜</span>人工`;
+      ? `<span class="stock-out-txt">自助已售罄</span><span class="stock-pill">人工</span>`
+      : `<span class="stock-pill">自助:${stock}<span class="stock-sep">｜</span>人工</span>`;
     panelHead.textContent = `${String(sku.id).toUpperCase()} · ${stockText}`;
     panelTitle.textContent = sku.title;
 
@@ -1586,10 +1586,10 @@
       <div class="mode-picker" role="radiogroup" aria-label="选择交付方式">
         <button type="button" role="radio" aria-checked="${selectedMode === "auto" ? "true" : "false"}" class="mode-opt${selectedMode === "auto" ? " is-active" : ""}${soldOut ? " is-disabled" : ""}" data-pick-mode="auto" ${soldOut ? "disabled" : ""}>
           <div class="mode-opt__top">
-            <span class="mode-opt__title"><span class="mode-opt__radio" aria-hidden="true"></span><span class="mode-opt__name">自助秒发</span></span>
-            <strong class="mode-opt__price">¥${formatPriceShort(baseUnitCents / 100)}</strong>
+            <span class="mode-opt__title"><span class="mode-opt__radio" aria-hidden="true"></span><span class="mode-opt__name">自助秒发</span>${soldOut ? '<span class="mode-opt__out-tag">已售罄</span>' : ""}</span>
+            <strong class="mode-opt__price${soldOut ? " is-out" : ""}">¥${formatPriceShort(baseUnitCents / 100)}</strong>
           </div>
-          <div class="mode-opt__sub">${soldOut ? "现货已空 · 可选右侧人工" : "24h 自动秒发"}</div>
+          <div class="mode-opt__sub">${soldOut ? "自助已售罄 · 可选右侧人工" : "24h 自动秒发"}</div>
           <ul class="mode-opt__list">
             <li>绝无售后，不包登录与风控</li>
             <li>含 RT 建议用 <code>Antigravity Tools</code> 导入</li>
