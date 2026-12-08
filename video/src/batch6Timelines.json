@@ -9,21 +9,5 @@
     "c3Stamp": 720,
     "verdictAt": 741,
     "endStart": 1158
-  },
-  "gitlog": {
-    "durationInFrames": 1086,
-    "tearAt": 238,
-    "commitsAt": 367,
-    "commitStep": 86,
-    "punchAt": 732,
-    "endStart": 1020
-  },
-  "reverse": {
-    "durationInFrames": 974,
-    "s2At": 202,
-    "s3At": 458,
-    "priceAt": 717,
-    "s4At": 764,
-    "endStart": 908
   }
 }

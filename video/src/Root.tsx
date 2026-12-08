@@ -23,8 +23,6 @@ import { BlameThemMidnightTaboo } from "./BlameThemMidnightTaboo";
 import { BlameThemReactor3D } from "./BlameThemReactor3D";
 import { BlameThemForge3D } from "./BlameThemForge3D";
 import { BlameThemAutopsy } from "./BlameThemAutopsy";
-import { BlameThemGitLog } from "./BlameThemGitLog";
-import { BlameThemReversePua } from "./BlameThemReversePua";
 import { BrandCornerBadge } from "./BrandCornerBadge";
 import chatTimeline from "./chatTimeline.json";
 import batch2Timelines from "./batch2Timelines.json";
@@ -216,22 +214,6 @@ export const RemotionRoot: React.FC = () => {
         id="BlameThemAutopsy"
         component={BlameThemAutopsy}
         durationInFrames={batch6Timelines.autopsy.durationInFrames}
-        fps={60}
-        width={1080}
-        height={1920}
-      />
-      <Composition
-        id="BlameThemGitLog"
-        component={BlameThemGitLog}
-        durationInFrames={batch6Timelines.gitlog.durationInFrames}
-        fps={60}
-        width={1080}
-        height={1920}
-      />
-      <Composition
-        id="BlameThemReversePua"
-        component={BlameThemReversePua}
-        durationInFrames={batch6Timelines.reverse.durationInFrames}
         fps={60}
         width={1080}
         height={1920}

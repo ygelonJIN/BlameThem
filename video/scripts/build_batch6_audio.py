@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
 """
-Batch 6 (Script-first high-contrast narrative shorts: 28, 29, 30)
+Batch 6 (Script-first high-contrast narrative short: 28)
   28_账号死因_法医解剖报告 -> public/sfx-v26-autopsy.wav   (白桦)
-  29_嘴硬老板_凌晨三点提交 -> public/sfx-v27-gitlog.wav    (白桦)
-  30_反向拿捏_39元真香反转 -> public/sfx-v28-reverse.wav   (冰糖)
-Outputs exact 60fps timelines -> src/batch6Timelines.json
+Outputs exact 60fps timeline -> src/batch6Timelines.json
 """
 
 from __future__ import annotations
@@ -228,87 +226,10 @@ def main() -> None:
         "endStart": f(end_t),
     }
 
-    # -------------------------------------------------------------------------
-    # 29: 嘴硬老板的凌晨三点提交记录 (口嫌体正直 · 白桦)
-    # -------------------------------------------------------------------------
-    print("\n--- 29: 嘴硬老板凌晨三点提交 ---")
-    g1, gt1 = prep_voice("全网最狂的店，首页写死绝无售后、后果自负。", "白桦", "冷漠、高冷、利落", "s29_1", 1.28)
-    g2, gt2 = prep_voice("结果扒开他凌晨三点的提交记录。", "白桦", "低沉、神秘、反转感", "s29_2", 1.28)
-    g3, gt3 = prep_voice("一点写两千字绑定教程，两点加冷门区自救攻略，三点还给单号加了一键复制。", "白桦", "语速快、憋笑反差感、清脆", "s29_3", 1.30)
-    g4, gt4 = prep_voice("嘴上说爱用不用，真懒得看，加二十他直接帮你登。", "白桦", "冷漠、收尾有力", "s29_4", 1.26)
-
-    gt_1 = 0.08
-    gt_2 = gt_1 + gt1 + 0.14
-    gt_3 = gt_2 + gt2 + 0.16
-    gt_4 = gt_3 + gt3 + 0.18
-    g_end = gt_4 + gt4 + 0.30
-    gtot = g_end + 1.10
-
-    buf = make_buf(gtot)
-    add_stamp_slam(buf, 0.05, 0.78)
-    add_stamp_slam(buf, gt_1 + gt1 * 0.55, 0.72)
-    # Glitch tear into git terminal at gt_2
-    add_noise(buf, gt_2 - 0.08, 0.24, 0.60, 0.50, 0.08, 291)
-    add_tone(buf, gt_2 - 0.05, 0.18, 1600, 220, 0.45, "saw", decay=4.5)
-    # Rapid mechanical typing & commit pop-ins during gt_3
-    add_typing_burst(buf, gt_3, 18, 0.075, 0.28)
-    for k in range(4):
-        add_pop(buf, gt_3 + k * (gt3 / 4.2), 620 + k * 110, 0.48)
-    add_stamp_slam(buf, gt_4, 0.80)
-
-    mix_track("29", buf, [(g1, gt_1), (g2, gt_2), (g3, gt_3), (g4, gt_4)], gtot, "sfx-v27-gitlog.wav")
-    timelines["gitlog"] = {
-        "durationInFrames": f(gtot),
-        "tearAt": f(gt_2),
-        "commitsAt": f(gt_3),
-        "commitStep": f(gt3 / 4.1),
-        "punchAt": f(gt_4),
-        "endStart": f(g_end),
-    }
-
-    # -------------------------------------------------------------------------
-    # 30: 被离谱网站反向拿捏 (第一人称暴躁吐槽 -> 真香软化 · 冰糖)
-    # -------------------------------------------------------------------------
-    print("\n--- 30: 被离谱网站反向拿捏 ---")
-    r1, rt1 = prep_voice("我就想拿个成品号，这网站居然先逼我手打后果自负？", "冰糖", "惊讶、吐槽、活泼语速快", "s30_1", 1.28)
-    r2, rt2 = prep_voice("点进去自助卖空，旁边写着人工九九九，还警告我急单勿拍！", "冰糖", "无语、暴躁吐槽、语速快", "s30_2", 1.28)
-    r3, rt3 = prep_voice("我正想骂什么破店这么狂，点开教程比官方文档还细，价格只要三十九。", "冰糖", "突然惊讶、转折、语气缓和", "s30_3", 1.26)
-    r4, rt4 = prep_voice("行吧老板，单号发你了，你慢慢做。", "冰糖", "服气、乖巧搞笑、真香", "s30_4", 1.20)
-
-    rt_1 = 0.08
-    rt_2 = rt_1 + rt1 + 0.14
-    rt_3 = rt_2 + rt2 + 0.14
-    rt_4 = rt_3 + rt3 + 0.24  # 0.24s comedic pause before真香!
-    r_end = rt_4 + rt4 + 0.30
-    rtot = r_end + 1.10
-
-    buf = make_buf(rtot)
-    # Typing "后果自负" clicks
-    add_typing_burst(buf, 0.25, 8, 0.085, 0.32)
-    # Swipe + alert warning ding at rt_2
-    add_noise(buf, rt_2 - 0.10, 0.18, 0.42, 0.12, 0.40, 301)
-    add_tone(buf, rt_2 + 0.35, 0.12, 780, 520, 0.46, "square", decay=6.5)
-    # Scroll whoosh + ¥39 sparkle chord at rt_3
-    add_noise(buf, rt_3, 0.22, 0.38, 0.10, 0.35, 302)
-    for freq in (523.25, 659.25, 783.99):
-        add_tone(buf, rt_3 + rt3 - 0.45, 0.55, freq, freq, 0.20, "sine", decay=3.8)
-    # Order sent message pop at rt_4
-    add_pop(buf, rt_4 + 0.15, 880, 0.52)
-
-    mix_track("30", buf, [(r1, rt_1), (r2, rt_2), (r3, rt_3), (r4, rt_4)], rtot, "sfx-v28-reverse.wav")
-    timelines["reverse"] = {
-        "durationInFrames": f(rtot),
-        "s2At": f(rt_2),
-        "s3At": f(rt_3),
-        "priceAt": f(rt_3 + rt3 - 0.55),
-        "s4At": f(rt_4),
-        "endStart": f(r_end),
-    }
-
     tl_path = os.path.join(SRC_DIR, "batch6Timelines.json")
     with open(tl_path, "w", encoding="utf-8") as fp:
         json.dump(timelines, fp, indent=2, ensure_ascii=False)
-    print(f"\n[ALL 3 NARRATIVE AUDIO DONE] -> {tl_path}")
+    print(f"\n[28 AUTOPSY AUDIO DONE] -> {tl_path}")
     print(json.dumps(timelines, indent=2))
 
 
