@@ -1815,13 +1815,17 @@
         <div>顺序</div>
         <div>商品</div>
         <div>售价</div>
-        <div>可用/已售</div>
+        <div>库存</div>
+        <div>已售</div>
         <div>状态</div>
         <div style="text-align:right">操作</div>
       </div>
       ${state.skus
-        .map(
-          (s, idx) => `
+        .map((s) => {
+          const autoCnt = Number(s.available_auto ?? s.available ?? 0);
+          const manualCnt = Number(s.available_manual ?? 0);
+          const soldCnt = Number(s.sold || 0);
+          return `
         <div class="sku-row" draggable="true" data-sku-row="${esc(s.id)}">
           <div class="sku-sort">
             <span class="drag-handle" title="拖拽调整顺序">⋮⋮</span>
@@ -1832,9 +1836,15 @@
           </div>
           <div class="sku-price">${renderAdminSkuPrice(s)}</div>
           <div class="sku-stock">
-            <div class="sku-stock__nums"><strong>${s.available_auto ?? s.available}</strong><em>/${s.sold || 0}</em></div>
-            <div class="sku-stock__pools">自助 <strong>${s.available_auto ?? s.available}</strong> · 人工 <strong>${s.available_manual ?? 0}</strong></div>
+            <div class="sku-stock__pools">
+              <span class="sku-pool-chip${autoCnt > 0 ? " is-has" : ""}">自助 <strong>${autoCnt}</strong></span>
+              <span class="sku-pool-chip${manualCnt > 0 ? " is-has" : ""}">人工 <strong>${manualCnt}</strong></span>
+            </div>
             ${s.restock_count > 0 ? `<span class="restock-pill">催补货 ${s.restock_count}</span>` : ""}
+          </div>
+          <div class="sku-sold">
+            <span class="sku-sold__lbl">已售</span>
+            <strong>${soldCnt}</strong>
           </div>
           <div class="sku-toggle">
             <div class="switch ${s.active ? "is-on" : ""}" data-sku-toggle="${esc(s.id)}" data-active="${s.active ? "1" : "0"}">
@@ -1849,8 +1859,8 @@
             <button type="button" class="btn-danger btn-sm" data-sku-del="${esc(s.id)}">删除</button>
           </div>
         </div>
-      `
-        )
+      `;
+        })
         .join("")}
     `;
     startAdminPromoTick();

@@ -1290,7 +1290,10 @@
   const stockCountEl = $("#stockCount");
 
   function renderBadge(sku, soldOut, stock) {
-    const tags = [`<span class="card__badge card__badge--in">自助:${stock}｜人工:999</span>`];
+    const stockHtml = soldOut
+      ? `<span class="stock-out-txt">自助已售罄</span><span class="stock-sep">｜</span><span class="stock-manual-txt">人工</span>`
+      : `自助:${stock}<span class="stock-sep">｜</span>人工`;
+    const tags = [`<span class="card__badge card__badge--in">${stockHtml}</span>`];
     if (sku.badge) {
       const mapped = BADGE_MAP[String(sku.badge).trim().toUpperCase()];
       if (mapped) {
@@ -1396,27 +1399,22 @@
           ${renderBadge(sku, soldOut, stock)}
         </div>
         <h3 class="card__title">${escapeHTML(sku.title)}</h3>
-        <p class="card__desc">${escapeHTML(sku.desc || "现货自助秒发（无售后）｜可选 +20 元人工现做包登反重力")}</p>
-        ${
-          pr.active
-            ? `<div class="card__promo-bar">
-                 <span class="card__promo-tag">限时特惠</span>
-                 ${
-                   pr.endsAt && rem
-                     ? `<span class="card__promo-cd" data-promo-cd="${pr.endsAt}" data-promo-suffix=" 后恢复原价">${rem} 后恢复原价</span>`
-                     : '<span class="card__promo-cd">特价生效中</span>'
-                 }
-               </div>`
-            : ""
-        }
+        ${(sku.desc || "").trim() ? `<p class="card__desc">${escapeHTML(sku.desc.trim())}</p>` : ""}
         <div class="card__foot">
-          <div class="card__price${pr.active ? " is-promo" : ""}">
-            <strong>${formatPriceShort(pr.price)}</strong>
-            <span>元</span>
-            ${pr.active ? `<s class="card__price-orig">¥${formatPriceShort(pr.original)}</s>` : ""}
+          <div class="card__price-wrap">
+            <div class="card__price${pr.active ? " is-promo" : ""}">
+              <strong>${formatPriceShort(pr.price)}</strong>
+              <span>元</span>
+              ${pr.active ? `<s class="card__price-orig">¥${formatPriceShort(pr.original)}</s>` : ""}
+            </div>
+            ${
+              pr.active && pr.endsAt && rem
+                ? `<div class="card__promo-cd" data-promo-cd="${pr.endsAt}" data-promo-suffix=" 后恢复原价">${rem} 后恢复原价</div>`
+                : ""
+            }
           </div>
           <div class="card__meta-right">
-            <span class="card__go">${soldOut ? "人工可拍 →" : "选择方式下单 →"}</span>
+            <span class="card__go">${soldOut ? "人工可拍 →" : "立即下单 →"}</span>
           </div>
         </div>
       </button>
@@ -1546,7 +1544,11 @@
     state.activeDetailSkuId = sku.id;
 
     openModal();
-    panelHead.textContent = `${String(sku.id).toUpperCase()} · 自助:${stock}｜人工:999`;
+    const stockText = soldOut ? "自助已售罄｜人工" : `自助:${stock}｜人工`;
+    const stockHtml = soldOut
+      ? `<span class="stock-out-txt">自助已售罄</span><span class="stock-sep">｜</span><span class="stock-manual-txt">人工</span>`
+      : `自助:${stock}<span class="stock-sep">｜</span>人工`;
+    panelHead.textContent = `${String(sku.id).toUpperCase()} · ${stockText}`;
     panelTitle.textContent = sku.title;
 
     const descText = (sku.desc || "").trim();
@@ -1567,46 +1569,45 @@
 
     panelBody.innerHTML = `
       <div class="sku-detail-meta">
-        <div class="sku-detail-price${pr.active ? " is-promo" : ""}">
-          <strong id="detailUnitPrice">¥${formatPriceShort(currentUnitCents() / 100)}</strong>
-          ${pr.active ? `<s class="sku-detail-orig" id="detailOrigPrice">¥${formatPriceShort(pr.original)}</s>` : ""}
-          <span id="detailStockLabel">自助:${stock}｜人工:999</span>
+        <div class="sku-detail-price-wrap">
+          <div class="sku-detail-price${pr.active ? " is-promo" : ""}">
+            <strong id="detailUnitPrice">¥${formatPriceShort(currentUnitCents() / 100)}</strong>
+            ${pr.active ? `<s class="sku-detail-orig" id="detailOrigPrice">¥${formatPriceShort(pr.original + (selectedMode === "manual" ? MANUAL_SURCHARGE : 0))}</s>` : ""}
+          </div>
+          ${
+            pr.active && pr.endsAt && rem
+              ? `<div class="card__promo-cd" data-promo-cd="${pr.endsAt}" data-promo-suffix=" 后恢复原价">${rem} 后恢复原价</div>`
+              : ""
+          }
         </div>
-        ${
-          pr.active
-            ? `<div class="sku-detail-promo">
-                 <span class="card__promo-tag">限时特惠</span>
-                 ${
-                   pr.endsAt && rem
-                     ? `<span class="card__promo-cd" data-promo-cd="${pr.endsAt}" data-promo-suffix=" 后恢复原价">${rem} 后恢复原价</span>`
-                     : '<span class="card__promo-cd">特价生效中</span>'
-                 }
-               </div>`
-            : ""
-        }
+        <span class="sku-detail-stock" id="detailStockLabel">${stockHtml}</span>
       </div>
 
       <div class="mode-picker" role="radiogroup" aria-label="选择交付方式">
-        <button type="button" class="mode-opt${selectedMode === "auto" ? " is-active" : ""}${soldOut ? " is-disabled" : ""}" data-pick-mode="auto" ${soldOut ? "disabled" : ""}>
+        <button type="button" role="radio" aria-checked="${selectedMode === "auto" ? "true" : "false"}" class="mode-opt${selectedMode === "auto" ? " is-active" : ""}${soldOut ? " is-disabled" : ""}" data-pick-mode="auto" ${soldOut ? "disabled" : ""}>
           <div class="mode-opt__top">
-            <span class="mode-opt__name">自助秒发</span>
+            <span class="mode-opt__title"><span class="mode-opt__radio" aria-hidden="true"></span><span class="mode-opt__name">自助秒发</span></span>
             <strong class="mode-opt__price">¥${formatPriceShort(baseUnitCents / 100)}</strong>
           </div>
-          <div class="mode-opt__sub">${soldOut ? "自助现货已空 · 可选右侧人工现做" : `自助余 ${stock} 件 · 24h 自动秒发`}</div>
-          <div class="mode-opt__rule">绝无售后 · 自己想办法登录</div>
+          <div class="mode-opt__sub">${soldOut ? "现货已空 · 可选右侧人工" : "24h 自动秒发"}</div>
+          <ul class="mode-opt__list">
+            <li>绝无售后，不包登录与风控</li>
+            <li>含 RT 建议用 <code>Antigravity Tools</code> 导入</li>
+          </ul>
         </button>
 
-        <button type="button" class="mode-opt mode-opt--manual${selectedMode === "manual" ? " is-active" : ""}" data-pick-mode="manual">
+        <button type="button" role="radio" aria-checked="${selectedMode === "manual" ? "true" : "false"}" class="mode-opt mode-opt--manual${selectedMode === "manual" ? " is-active" : ""}" data-pick-mode="manual">
           <div class="mode-opt__top">
-            <span class="mode-opt__name">人工包登</span>
+            <span class="mode-opt__title"><span class="mode-opt__radio" aria-hidden="true"></span><span class="mode-opt__name">人工包登</span></span>
             <strong class="mode-opt__price">¥${formatPriceShort(manualUnitCents / 100)} <em>+¥${MANUAL_SURCHARGE}</em></strong>
           </div>
-          <div class="mode-opt__sub">人工:999 · 现场做号约 2～3 小时 · 非秒回</div>
-          <div class="mode-opt__rule">急单勿拍 · 做出必包登反重力</div>
+          <div class="mode-opt__sub">约 2～3h 现做 · 非秒回</div>
+          <ul class="mode-opt__list">
+            <li>做出必包登反重力</li>
+            <li>付款后凭 <code>BT</code> 单号发抖音 <strong>${DOUYIN_OWNER_ID}</strong></li>
+          </ul>
         </button>
       </div>
-
-      <div class="sku-tier-banner sku-tier-banner--${selectedMode}" id="detailModeBanner"></div>
 
       ${descText ? `<p class="sku-detail-sub">${escapeHTML(descText)}</p>` : ""}
       ${
@@ -1646,27 +1647,7 @@
     const maxHint = $("#detailMaxHint");
     const unitPriceEl = $("#detailUnitPrice");
     const origPriceEl = $("#detailOrigPrice");
-    const modeBannerEl = $("#detailModeBanner");
     const buyBtnEl = $("#detailBuyBtn");
-
-    function renderModeBanner() {
-      if (!modeBannerEl) return;
-      modeBannerEl.className = `sku-tier-banner sku-tier-banner--${selectedMode}`;
-      if (selectedMode === "manual") {
-        modeBannerEl.innerHTML = `
-          <div class="sku-tier-banner__row">
-            <strong>人工现做 · 耗时约 2～3 小时（非秒回，急单勿拍）</strong>
-            <button type="button" class="copy-btn" data-open-owner-qr="1">抖音二维码</button>
-          </div>
-          <span>付款后复制本站 <code>BT</code> 订单号发抖音 <strong>${DOUYIN_OWNER_ID}</strong>，按序现场做号，<strong>做出必包登反重力</strong>。</span>
-        `;
-      } else {
-        modeBannerEl.innerHTML = `
-          <strong>自助秒发 · 绝无售后 · 自己想办法登录</strong>
-          <span>不包登录、不解风控；含 RT 号建议直接用 <code>Antigravity Tools</code> 导入，梯子不稳直登网页极易触发 Google 手机扫码风控。</span>
-        `;
-      }
-    }
 
     function syncDetailState(nextQty = selectedQty) {
       const mQty = currentMaxQty();
@@ -1677,7 +1658,10 @@
 
       const uCents = currentUnitCents();
       if (unitPriceEl) unitPriceEl.textContent = `¥${formatPriceShort(uCents / 100)}`;
-      if (origPriceEl) origPriceEl.style.display = selectedMode === "manual" ? "none" : "";
+      if (origPriceEl) {
+        const origVal = pr.original + (selectedMode === "manual" ? MANUAL_SURCHARGE : 0);
+        origPriceEl.textContent = `¥${formatPriceShort(origVal)}`;
+      }
       if (qtyInput) {
         qtyInput.max = String(mQty);
         qtyInput.value = String(selectedQty);
@@ -1696,9 +1680,10 @@
         buyBtnEl.textContent = selectedQty > 1 ? `立即下单 · ${modeLabel} × ${selectedQty}（¥${totalStr}）→` : `立即下单 · ${modeLabel}（¥${totalStr}）→`;
       }
       $$("[data-pick-mode]", panelBody).forEach((b) => {
-        b.classList.toggle("is-active", b.dataset.pickMode === selectedMode);
+        const active = b.dataset.pickMode === selectedMode;
+        b.classList.toggle("is-active", active);
+        b.setAttribute("aria-checked", active ? "true" : "false");
       });
-      renderModeBanner();
     }
 
     $$("[data-pick-mode]", panelBody).forEach((btn) => {

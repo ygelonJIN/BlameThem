@@ -495,7 +495,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 /* ---------- 02 仓库：响应式商品行（宽屏表格式 / 窄屏自动堆叠卡） ---------- */
 .sku-row {
   display: grid;
-  grid-template-columns: 28px minmax(120px, 1fr) minmax(88px, auto) 64px 58px auto;
+  grid-template-columns: 32px minmax(140px, 1fr) 116px 140px 56px 76px 260px;
   align-items: center;
   gap: 10px;
   padding: 15px 16px;
@@ -515,22 +515,56 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: 5px;
 }
-.sku-stock__nums {
+.sku-stock__pools {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: nowrap;
+  margin-top: 0;
+}
+.sku-pool-chip {
   display: inline-flex;
   align-items: baseline;
-  gap: 2px;
+  gap: 3px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  background: transparent;
+  font-family: var(--f-mono);
+  font-size: 11.5px;
+  color: var(--dim);
   white-space: nowrap;
 }
-.sku-stock strong {
-  font-size: 19px;
-  font-weight: 800;
+.sku-pool-chip strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--dim);
+}
+.sku-pool-chip.is-has {
+  border-color: var(--line-strong);
+  background: rgba(243, 239, 231, 0.05);
   color: var(--paper);
 }
-.sku-stock em {
-  font-style: normal;
-  font-size: 13px;
+.sku-pool-chip.is-has strong {
+  color: var(--paper);
+  font-weight: 800;
+}
+.sku-sold {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-family: var(--f-mono);
+  white-space: nowrap;
+}
+.sku-sold__lbl {
+  display: none;
+  font-size: 11.5px;
+  color: var(--dim);
+}
+.sku-sold strong {
+  font-size: 14px;
+  font-weight: 700;
   color: var(--dim);
 }
 .sku-row:last-child { border-bottom: none; }
@@ -542,7 +576,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
 }
 
 .sku-row--head {
-  padding: 12px 22px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--line-strong);
   font-family: var(--f-mono);
   font-size: 11px;
@@ -627,7 +661,7 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   display: flex;
   gap: 6px;
   justify-content: flex-end;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 /* ---------- 一键上下架开关 ---------- */
@@ -1288,6 +1322,35 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
    ============================================================================ */
 @media (max-width: 960px) {
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  /* 仓库：<= 960px 转为紧凑卡片，避免 7 列挤压错位 */
+  .sku-row--head { display: none; }
+  .sku-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px 12px;
+    padding: 16px;
+  }
+  .sku-sort { grid-column: 1 / -1; justify-content: flex-start; }
+  .sku-info { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
+  .sku-price { grid-column: 1; grid-row: 3; }
+  .sku-toggle { grid-column: 2; grid-row: 3; justify-self: end; }
+  .sku-stock { grid-column: 1 / -1; flex-direction: row; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .sku-stock::before {
+    content: "库存";
+    font-family: var(--f-mono);
+    font-size: 11.5px;
+    color: var(--dim);
+    margin-right: 2px;
+  }
+  .sku-sold { grid-column: 1 / -1; justify-self: start; }
+  .sku-sold__lbl { display: inline; }
+  .sku-acts {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    justify-content: flex-start;
+  }
 }
 
 @media (max-width: 900px) {
@@ -1337,26 +1400,6 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   .main { padding: 20px 14px 72px; }
   .hero-rev { grid-template-columns: 1fr; }
   .metrics { grid-template-columns: 1fr; }
-
-  /* 仓库：<= 760px 再转为紧凑卡片，有余量时保持一整行 */
-  .sku-row--head { display: none; }
-  .sku-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 10px 12px;
-    padding: 16px;
-  }
-  .sku-sort { grid-column: 1 / -1; justify-content: flex-start; }
-  .sku-info { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
-  .sku-price { grid-column: 1; }
-  .sku-stock { grid-column: 2; align-items: flex-end; text-align: right; }
-  .sku-toggle { grid-column: 1; }
-  .sku-acts {
-    grid-column: 1 / -1;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    justify-content: flex-start;
-  }
 
   /* 库存抽屉列表：窄屏完整展示邮箱，操作按钮独立成行不挤压 */
   .stock-search-input {
@@ -3485,16 +3528,6 @@ button.ov-stat-card:hover {
 .ov-period-tabs--full .ov-period-btn {
   text-align: center;
   padding: 9px 12px;
-}
-.sku-stock__pools {
-  font-family: var(--f-mono);
-  font-size: 11px;
-  color: var(--dim);
-  margin-top: 2px;
-}
-.sku-stock__pools strong {
-  color: var(--paper);
-  font-weight: 700;
 }
 .manual-pool-box {
   border: 1px solid var(--line-strong);
