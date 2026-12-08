@@ -2080,6 +2080,12 @@
             </div>
           </div>
         </div>
+        <div class="field" style="margin-top:14px">
+          <label class="ui-check">
+            <input type="checkbox" id="fSkuManual" ${!sku || sku.manual_enabled !== false ? "checked" : ""}>
+            <span>开放「人工包登（+¥20）」选项（关闭后前台仅支持自助秒发）</span>
+          </label>
+        </div>
         <div class="toolbar" style="margin-top:20px">
           <button type="submit" class="btn-solid">保存商品</button>
           <button type="button" class="btn-ghost" id="btnCancelSku">取消</button>
@@ -2194,6 +2200,7 @@
             price: origPrice,
             promo_price: promoPrice,
             promo_ends_at: promoEndsAt,
+            manual_enabled: $("fSkuManual").checked ? 1 : 0,
             badge: "",
           },
         });

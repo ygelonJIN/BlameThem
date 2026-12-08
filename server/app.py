@@ -318,6 +318,7 @@ CREATE TABLE IF NOT EXISTS sku (
   promo_ends_at INTEGER,                   -- 限时截止 Unix 秒级时间戳（NULL=不限时）
   badge         TEXT DEFAULT '',
   active        INTEGER DEFAULT 1,
+  manual_enabled INTEGER NOT NULL DEFAULT 1,
   sort          INTEGER DEFAULT 100
 );
 
@@ -538,6 +539,7 @@ def migrate() -> None:
             ("notice", "TEXT DEFAULT ''"),
             ("promo_price", "INTEGER"),
             ("promo_ends_at", "INTEGER"),
+            ("manual_enabled", "INTEGER NOT NULL DEFAULT 1"),
         ):
             if col not in sku_cols:
                 c.execute(f"ALTER TABLE sku ADD COLUMN {col} {ty}")
@@ -943,7 +945,7 @@ def api_skus():
     now = int(time.time())
     rows = q(
         """SELECT s.id, s.title, s.subtitle, s.detail, s.notice, s.price, s.promo_price, s.promo_ends_at,
-                  s.badge,
+                  s.badge, COALESCE(s.manual_enabled, 1) AS manual_enabled,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku = s.id AND k.status='available' AND k.pool='auto') AS stock
            FROM sku s WHERE s.active=1 ORDER BY s.sort, s.id"""
     )
@@ -962,6 +964,7 @@ def api_skus():
                 "promo_active": pr["promo_active"],
                 "promo_ends_at": pr["promo_ends_at"] if pr["promo_active"] else None,
                 "badge": r["badge"],
+                "manual_enabled": bool(r["manual_enabled"]),
                 "stock": r["stock"],
             }
         )
@@ -1020,7 +1023,7 @@ def api_create_order(body: OrderCreateIn, req: Request):
 
     sid = body.sku.strip()
     srow = q1(
-        "SELECT id, title, price, promo_price, promo_ends_at, active FROM sku WHERE id=? AND active=1",
+        "SELECT id, title, price, promo_price, promo_ends_at, active, COALESCE(manual_enabled, 1) AS manual_enabled FROM sku WHERE id=? AND active=1",
         (sid,),
     )
     if not srow:
@@ -1032,12 +1035,15 @@ def api_create_order(body: OrderCreateIn, req: Request):
 
     dmode = "manual" if str(body.delivery_mode or "").strip().lower() == "manual" else "auto"
     if dmode == "manual":
+        if not bool(srow["manual_enabled"]):
+            raise HTTPException(400, "该商品暂不开放人工包登，请选择自助秒发")
         if qty > 20:
             raise HTTPException(400, "单次人工现做订单最多 20 件")
     else:
         avail = q1("SELECT COUNT(*) n FROM stock WHERE sku=? AND status='available' AND pool='auto'", (sid,))["n"]
         if avail < 1:
-            raise HTTPException(409, "自助现货暂时缺货，可切换「人工包登」现场现做")
+            msg = "自助现货暂时缺货，可切换「人工包登」现场现做" if bool(srow["manual_enabled"]) else "该商品自助现货已售罄"
+            raise HTTPException(409, msg)
         if qty > avail:
             raise HTTPException(409, f"自助库存不足：当前最多可购买 {avail} 件")
 
@@ -1469,6 +1475,7 @@ class SkuIn(BaseModel):
     badge: str = ""
     sort: int | None = None
     active: int | None = None
+    manual_enabled: int | bool | None = None
 
 
 class SkuActiveIn(BaseModel):
@@ -2896,7 +2903,7 @@ def admin_skus(_: None = Depends(admin_guard)):
     now = int(time.time())
     rows = q(
         """SELECT s.id, s.title, s.subtitle, s.detail, s.notice, s.price, s.promo_price, s.promo_ends_at,
-                  s.badge, s.active, s.sort,
+                  s.badge, s.active, COALESCE(s.manual_enabled, 1) AS manual_enabled, s.sort,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='available') AS avail,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='available' AND COALESCE(k.pool,'auto')='auto') AS avail_auto,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='available' AND COALESCE(k.pool,'auto')='manual') AS avail_manual,
@@ -2924,6 +2931,7 @@ def admin_skus(_: None = Depends(admin_guard)):
                 "promo_active": pr["promo_active"],
                 "badge": r["badge"],
                 "active": bool(r["active"]),
+                "manual_enabled": bool(r["manual_enabled"]),
                 "sort": r["sort"],
                 "available": r["avail"],
                 "available_auto": r["avail_auto"],
@@ -2966,8 +2974,9 @@ def admin_sku_upsert(body: SkuIn, _: None = Depends(admin_guard)):
             raise HTTPException(400, "限时价必须低于原价")
         if body.promo_ends_at is not None and body.promo_ends_at > 0:
             promo_ends_at = int(body.promo_ends_at)
-    existing = q1("SELECT active, sort FROM sku WHERE id=?", (sid,))
+    existing = q1("SELECT active, sort, COALESCE(manual_enabled, 1) AS manual_enabled FROM sku WHERE id=?", (sid,))
     act = (1 if body.active else 0) if body.active is not None else (existing["active"] if existing else 1)
+    manual_en = (1 if body.manual_enabled else 0) if body.manual_enabled is not None else (existing["manual_enabled"] if existing else 1)
     if body.sort is not None:
         sort_val = body.sort
     elif existing:
@@ -2977,14 +2986,15 @@ def admin_sku_upsert(body: SkuIn, _: None = Depends(admin_guard)):
         sort_val = int(mx) + 10
 
     x(
-        """INSERT INTO sku(id,title,subtitle,detail,notice,price,promo_price,promo_ends_at,badge,active,sort)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?)
+        """INSERT INTO sku(id,title,subtitle,detail,notice,price,promo_price,promo_ends_at,badge,active,manual_enabled,sort)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(id) DO UPDATE SET
              title=excluded.title, subtitle=excluded.subtitle,
              detail=excluded.detail, notice=excluded.notice,
              price=excluded.price, promo_price=excluded.promo_price,
              promo_ends_at=excluded.promo_ends_at, badge=excluded.badge,
-             active=excluded.active, sort=excluded.sort""",
+             active=excluded.active, manual_enabled=excluded.manual_enabled,
+             sort=excluded.sort""",
         (
             sid,
             title,
@@ -2996,6 +3006,7 @@ def admin_sku_upsert(body: SkuIn, _: None = Depends(admin_guard)):
             promo_ends_at,
             body.badge.strip(),
             act,
+            manual_en,
             sort_val,
         ),
     )
