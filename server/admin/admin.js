@@ -1539,7 +1539,7 @@
             <div class="xy-row__status-line">
               <span class="tag ${esc(
                 o.status === "delivered"
-                  ? o.delivery_mode === "manual" && !(o.delivered_items_count > 0)
+                  ? o.delivery_mode === "manual" && !(o.delivered_items_count > 0) && !o.manual_done_at
                     ? "released"
                     : "claimed"
                   : o.status === "pending"
@@ -1549,7 +1549,9 @@
                 o.status === "delivered" && o.delivery_mode === "manual"
                   ? o.delivered_items_count > 0
                     ? "人工已回填"
-                    : "人工待回填"
+                    : o.manual_done_at
+                      ? "人工已完成"
+                      : "人工待回填"
                   : ORD_STATUS_TEXT[o.status] || o.status
               )}</span>
               ${o.status !== "delivered" ? `<button type="button" class="btn-ghost xy-row__fulfill" data-ord-fulfill="${esc(o.order_no)}">补单</button>` : ""}
@@ -1564,7 +1566,7 @@
             ${
               o.status === "delivered"
                 ? `
-                  <button type="button" class="btn-solid btn-sm" data-ord-detail="${esc(o.order_no)}">${o.delivery_mode === "manual" && !(o.delivered_items_count > 0) ? "人工发货" : "查看账号"}</button>
+                  <button type="button" class="btn-solid btn-sm" data-ord-detail="${esc(o.order_no)}">${o.delivery_mode === "manual" && !(o.delivered_items_count > 0) && !o.manual_done_at ? "人工发货" : o.delivery_mode === "manual" && !(o.delivered_items_count > 0) ? "查看订单" : "查看账号"}</button>
                   <button type="button" class="btn-ghost btn-sm" data-ord-evidence="${esc(o.order_no)}">申诉</button>
                 `
                 : ""
@@ -1626,8 +1628,9 @@
       const ordMeta = state.xyOrders.find((x) => x.order_no === d.order_no) || {};
       const isManual = (d.delivery_mode || ordMeta.delivery_mode || "") === "manual" || /人工包登/.test(d.sku_title || "");
       const hasBoundItems = (d.items || []).length > 0;
+      const isManualDone = Boolean(d.manual_done_at);
       const manualPoolAvail = Number(d.manual_pool_avail ?? state.xyManualPoolAvail[d.sku] ?? 0);
-      const canPoolDispatch = isManual && d.status === "delivered" && !hasBoundItems;
+      const canPoolDispatch = isManual && d.status === "delivered" && !hasBoundItems && !isManualDone;
       const combined = (d.items || []).map((x) => x.payload).join("\n");
       openDrawer(
         d.order_no,
@@ -1638,6 +1641,7 @@
           到账时间：${fmtTime(d.paid_at)} · 实付 <strong>¥${esc(d.actual_money || Number(d.amount || 0).toFixed(2))}</strong><br>
           平台流水号：${esc(d.epay_trade_no || "—")}<br>
           提货留痕：查看 <strong>${d.claim_count || 0}</strong> 次（首次 ${fmtTime(d.first_view_at)}）· 复制 <strong>${d.copy_count || 0}</strong> 次（首次 ${fmtTime(d.first_copy_at)}）<br>
+          ${isManualDone && !hasBoundItems ? `交付状态：已于 <strong>${fmtTime(d.manual_done_at)}</strong> 标为人工已完成（无需填内容）<br>` : ""}
           ${d.note ? `备注：${esc(d.note)}` : ""}
         </div>
         ${
@@ -1660,10 +1664,17 @@
             ? `
             <div class="field">
               <label>手动粘贴账号回填（每行 1 条，当前已绑 ${(d.items || []).length} 条）</label>
-              <textarea id="xyDetailPayload" rows="6" spellcheck="false" placeholder="粘贴现做好的完整账号凭据（每行一条），保存后自动加密绑定该订单，买家凭 BT 单号提货与申诉举证同步更新">${esc(combined)}</textarea>
+              <textarea id="xyDetailPayload" rows="6" spellcheck="false" placeholder="粘贴现做好的完整账号凭据（每行一条），保存后自动加密绑定该订单；补价专拍或已在抖音发完的批量单可直接点下方「标为已交付（无需填内容）」">${esc(combined)}</textarea>
             </div>
             <div class="toolbar" style="margin-bottom:14px">
               <button type="button" class="btn-solid" id="btnSaveXyBackfill">保存回填账号</button>
+              ${
+                !hasBoundItems && d.status === "delivered"
+                  ? isManualDone
+                    ? `<button type="button" class="btn-ghost" id="btnUndoManualDone">撤销已完成标记</button>`
+                    : `<button type="button" class="btn-ghost" id="btnMarkManualDone">直接标为已交付（无需填内容）</button>`
+                  : ""
+              }
               <button type="button" class="btn-ghost" id="btnCopyXyPayload">复制全部原文</button>
               <button type="button" class="btn-ghost" id="btnCopyXyNo">复制订单号</button>
             </div>
@@ -1698,6 +1709,32 @@
           });
           toast(`已从人工仓库发出 ${res.dispatched} 条账号，买家可凭订单号提货`);
           await Promise.all([loadRelease(), loadWarehouse()]);
+          await openOrderDetailDrawer(d.order_no);
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+      $("btnMarkManualDone")?.addEventListener("click", async () => {
+        try {
+          await api(`/api/admin/orders/${encodeURIComponent(d.order_no)}/manual-done`, {
+            method: "POST",
+            body: { done: true },
+          });
+          toast("已标为人工已交付（无需填内容）");
+          await loadRelease();
+          await openOrderDetailDrawer(d.order_no);
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+      $("btnUndoManualDone")?.addEventListener("click", async () => {
+        try {
+          await api(`/api/admin/orders/${encodeURIComponent(d.order_no)}/manual-done`, {
+            method: "POST",
+            body: { done: false },
+          });
+          toast("已恢复为人工待回填状态");
+          await loadRelease();
           await openOrderDetailDrawer(d.order_no);
         } catch (err) {
           toast(err.message, true);
@@ -1825,6 +1862,9 @@
           const autoCnt = Number(s.available_auto ?? s.available ?? 0);
           const manualCnt = Number(s.available_manual ?? 0);
           const soldCnt = Number(s.sold || 0);
+          const manualOn = s.manual_enabled !== false;
+          const surcharge = Math.max(0, Number(s.manual_surcharge ?? 20));
+          const modeHint = manualOn ? (surcharge > 0 ? `人工 +¥${surcharge}` : "人工不加价") : "仅自助秒发";
           return `
         <div class="sku-row" draggable="true" data-sku-row="${esc(s.id)}">
           <div class="sku-sort">
@@ -1832,7 +1872,7 @@
           </div>
           <div class="sku-info">
             <div class="sku-info__title">${esc(s.title)}</div>
-            ${s.subtitle ? `<div class="sku-info__meta">${esc(s.subtitle)}</div>` : ""}
+            <div class="sku-info__meta">${s.subtitle ? `${esc(s.subtitle)} · ` : ""}${esc(modeHint)}</div>
           </div>
           <div class="sku-price">${renderAdminSkuPrice(s)}</div>
           <div class="sku-stock">
@@ -2083,8 +2123,12 @@
         <div class="field" style="margin-top:14px">
           <label class="ui-check">
             <input type="checkbox" id="fSkuManual" ${!sku || sku.manual_enabled !== false ? "checked" : ""}>
-            <span>开放「人工包登（+¥20）」选项（关闭后前台仅支持自助秒发）</span>
+            <span>开放「人工包登」选项（关闭后前台仅支持自助秒发）</span>
           </label>
+        </div>
+        <div class="field" id="fSkuManualSurchargeWrap">
+          <label for="fSkuManualSurcharge">人工包登加价（元，默认 20，填 0 表示不加价）</label>
+          <input id="fSkuManualSurcharge" type="number" step="0.01" min="0" value="${sku && sku.manual_surcharge != null ? sku.manual_surcharge : 20}" placeholder="20">
         </div>
         <div class="toolbar" style="margin-top:20px">
           <button type="submit" class="btn-solid">保存商品</button>
@@ -2144,8 +2188,28 @@
     $("fSkuPromoEnd").addEventListener("input", () => {
       document.querySelectorAll("#promoPresets .promo-preset-btn").forEach((b) => b.classList.remove("is-active"));
       syncPromoSummary();
+
+    function syncManualSurchargeState() {
+      const manualOn = $("fSkuManual").checked;
+      const surInput = $("fSkuManualSurcharge");
+      const surWrap = $("fSkuManualSurchargeWrap");
+      if (surInput) surInput.disabled = !manualOn;
+      if (surWrap) surWrap.style.opacity = manualOn ? "1" : "0.45";
+    }
+    $("fSkuManual").addEventListener("change", syncManualSurchargeState);
+    syncManualSurchargeState();
     });
     syncPromoSummary();
+
+    function syncManualSurchargeState() {
+      const manualOn = $("fSkuManual").checked;
+      const surInput = $("fSkuManualSurcharge");
+      const surWrap = $("fSkuManualSurchargeWrap");
+      if (surInput) surInput.disabled = !manualOn;
+      if (surWrap) surWrap.style.opacity = manualOn ? "1" : "0.45";
+    }
+    $("fSkuManual").addEventListener("change", syncManualSurchargeState);
+    syncManualSurchargeState();
 
     $("promoPresets")?.addEventListener("click", (ev) => {
       const btn = ev.target.closest("button");
@@ -2165,6 +2229,16 @@
         $("fSkuPromoEnd").value = "";
       }
       syncPromoSummary();
+
+    function syncManualSurchargeState() {
+      const manualOn = $("fSkuManual").checked;
+      const surInput = $("fSkuManualSurcharge");
+      const surWrap = $("fSkuManualSurchargeWrap");
+      if (surInput) surInput.disabled = !manualOn;
+      if (surWrap) surWrap.style.opacity = manualOn ? "1" : "0.45";
+    }
+    $("fSkuManual").addEventListener("change", syncManualSurchargeState);
+    syncManualSurchargeState();
     });
     $("skuForm").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -2189,6 +2263,13 @@
             promoEndsAt = Math.floor(parsed / 1000);
           }
         }
+        const manualEnabled = $("fSkuManual").checked;
+        const rawSurcharge = $("fSkuManualSurcharge").value.trim();
+        const manualSurcharge = rawSurcharge === "" ? 0 : parseFloat(rawSurcharge);
+        if (!Number.isFinite(manualSurcharge) || manualSurcharge < 0) {
+          toast("人工加价不能为负数", true);
+          return;
+        }
         await api("/api/admin/skus", {
           method: "POST",
           body: {
@@ -2200,7 +2281,8 @@
             price: origPrice,
             promo_price: promoPrice,
             promo_ends_at: promoEndsAt,
-            manual_enabled: $("fSkuManual").checked ? 1 : 0,
+            manual_enabled: manualEnabled ? 1 : 0,
+            manual_surcharge: manualSurcharge,
             badge: "",
           },
         });

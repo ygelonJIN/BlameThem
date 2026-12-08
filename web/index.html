@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&family=JetBrains+Mono:wght@400;500;700;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./tokens.css?v=20261205f">
-  <link rel="stylesheet" href="./style.css?v=20261208z2">
+  <link rel="stylesheet" href="./style.css?v=20261208z4">
 </head>
 <body class="is-locked">
 
@@ -342,11 +342,17 @@
 
       <div class="g-entries" role="tablist" aria-label="教程入口">
         <button class="g-entry is-active" type="button" data-guide-mode="order" role="tab" aria-selected="true">
-          <span class="g-entry__name">下单与发货</span>
-          <span class="g-entry__desc">自助秒发（无售后） · 人工包登（+20元）</span>
+          <span class="g-entry__head">
+            <span class="g-entry__name">下单与发货</span>
+            <span class="g-entry__cue" aria-hidden="true"></span>
+          </span>
+          <span class="g-entry__desc">自助秒发（无售后） · 人工包登</span>
         </button>
         <button class="g-entry" type="button" data-guide-mode="account" role="tab" aria-selected="false">
-          <span class="g-entry__name">账号使用</span>
+          <span class="g-entry__head">
+            <span class="g-entry__name">账号使用</span>
+            <span class="g-entry__cue" aria-hidden="true"></span>
+          </span>
           <span class="g-entry__desc">RT直导 · 扫码风控 · 2FA · 7天加固</span>
         </button>
       </div>
@@ -756,6 +762,6 @@
   <script src="./vendor/Flip.min.js"></script>
   <script src="./shaders.js?v=20261205f"></script>
   <script src="./qrcode.min.js?v=1.4.4"></script>
-  <script src="./app.js?v=20261208z"></script>
+  <script src="./app.js?v=20261208z2"></script>
 </body>
 </html>

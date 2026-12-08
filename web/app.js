@@ -44,6 +44,13 @@
     BULK: { label: "批发", cls: "card__badge--bulk" },
   };
   const MANUAL_SURCHARGE = 20;
+  const MANUAL_MAX_QTY = 999;
+  function getManualSurcharge(sku) {
+    if (sku && typeof sku.manual_surcharge === "number" && Number.isFinite(sku.manual_surcharge)) {
+      return Math.max(0, sku.manual_surcharge);
+    }
+    return MANUAL_SURCHARGE;
+  }
 
   const slides = $$(".slide");
   const totalSlides = slides.length;
@@ -1384,6 +1391,7 @@
     const stock = Number(sku.stock || 0);
     const soldOut = stock <= 0;
     const manualEnabled = sku.manual_enabled !== false;
+    const surcharge = getManualSurcharge(sku);
     const totalSoldOut = soldOut && !manualEnabled;
     const restocked = soldOut && getRestockedSet().has(sku.id);
     const seq = String(idx + 1).padStart(2, "0");
@@ -1424,7 +1432,7 @@
             </div>
             ${
               manualEnabled
-                ? `<div class="card__price${pr.active ? " is-promo" : ""}"><span class="card__price-main"><span class="card__price-mode">人工</span><strong>${formatPriceShort(pr.price + MANUAL_SURCHARGE)}</strong><span class="card__price-unit">元</span>${pr.active ? `<s class="card__price-orig">¥${formatPriceShort(pr.original + MANUAL_SURCHARGE)}</s>` : ""}</span></div>`
+                ? `<div class="card__price${pr.active ? " is-promo" : ""}"><span class="card__price-main"><span class="card__price-mode">人工</span><strong>${formatPriceShort(pr.price + surcharge)}</strong><span class="card__price-unit">元</span>${pr.active ? `<s class="card__price-orig">¥${formatPriceShort(pr.original + surcharge)}</s>` : ""}</span></div>`
                 : ""
             }
           </div>
@@ -1555,13 +1563,14 @@
 
     const stock = Number(sku.stock || 0);
     const soldOut = stock <= 0;
+    const manualEnabled = sku.manual_enabled !== false;
+    const surcharge = getManualSurcharge(sku);
     const restocked = soldOut && getRestockedSet().has(sku.id);
     const pr = getSkuPricing(sku);
     const rem = pr.endsAt ? formatPromoRemain(pr.endsAt) : "";
     state.activeDetailSkuId = sku.id;
 
     openModal();
-    const manualEnabled = sku.manual_enabled !== false;
     const totalSoldOut = soldOut && !manualEnabled;
     const stockText = manualEnabled
       ? soldOut
@@ -1584,12 +1593,12 @@
     const detailText = (sku.detail || "").trim();
     const noticeText = (sku.notice || "").trim();
     const baseUnitCents = Math.round(Number(pr.price) * 100);
-    const manualUnitCents = baseUnitCents + MANUAL_SURCHARGE * 100;
+    const manualUnitCents = baseUnitCents + Math.round(surcharge * 100);
     let selectedMode = manualEnabled ? "manual" : "auto";
     let selectedQty = 1;
 
     function currentMaxQty() {
-      return selectedMode === "manual" ? 20 : Math.max(1, stock);
+      return selectedMode === "manual" ? MANUAL_MAX_QTY : Math.max(1, stock);
     }
 
     function currentUnitCents() {
@@ -1601,7 +1610,7 @@
         <div class="sku-detail-price-wrap">
           <div class="sku-detail-price${pr.active ? " is-promo" : ""}">
             <strong id="detailUnitPrice">¥${formatPriceShort(currentUnitCents() / 100)}</strong>
-            ${pr.active ? `<s class="sku-detail-orig" id="detailOrigPrice">¥${formatPriceShort(pr.original + (selectedMode === "manual" ? MANUAL_SURCHARGE : 0))}</s>` : ""}
+            ${pr.active ? `<s class="sku-detail-orig" id="detailOrigPrice">¥${formatPriceShort(pr.original + (selectedMode === "manual" ? surcharge : 0))}</s>` : ""}
           </div>
           ${
             pr.active && pr.endsAt && rem
@@ -1629,7 +1638,7 @@
         <button type="button" role="radio" aria-checked="${manualEnabled && selectedMode === "manual" ? "true" : "false"}" class="mode-opt mode-opt--manual${manualEnabled && selectedMode === "manual" ? " is-active" : ""}${!manualEnabled ? " is-disabled" : ""}" data-pick-mode="manual" ${!manualEnabled ? "disabled" : ""}>
           <div class="mode-opt__top">
             <span class="mode-opt__title"><span class="mode-opt__radio" aria-hidden="true"></span><span class="mode-opt__name">人工包登</span></span>
-            <strong class="mode-opt__price">¥${formatPriceShort(manualUnitCents / 100)} <em>+¥${MANUAL_SURCHARGE}</em></strong>
+            <strong class="mode-opt__price">¥${formatPriceShort(manualUnitCents / 100)}${surcharge > 0 ? ` <em>+¥${formatPriceShort(surcharge)}</em>` : ""}</strong>
           </div>
           <div class="mode-opt__sub">约 2～3h 现做 · 非秒回</div>
           <ul class="mode-opt__list">
@@ -1699,7 +1708,7 @@
       const uCents = currentUnitCents();
       if (unitPriceEl) unitPriceEl.textContent = `¥${formatPriceShort(uCents / 100)}`;
       if (origPriceEl) {
-        const origVal = pr.original + (selectedMode === "manual" ? MANUAL_SURCHARGE : 0);
+        const origVal = pr.original + (selectedMode === "manual" ? surcharge : 0);
         origPriceEl.textContent = `¥${formatPriceShort(origVal)}`;
       }
       if (qtyInput) {
@@ -1710,7 +1719,7 @@
       if (qtyMinus) qtyMinus.disabled = selectedQty <= 1;
       if (qtyPlus) qtyPlus.disabled = selectedQty >= mQty;
       if (maxHint) {
-        maxHint.textContent = selectedMode === "manual" ? "现场现做 · 单次最多 20 件" : mQty > 1 ? `自助现货最多可选 ${mQty} 件` : "自助仅剩 1 件";
+        maxHint.textContent = selectedMode === "manual" ? `现场现做 · 单次最多 ${MANUAL_MAX_QTY} 件` : mQty > 1 ? `自助现货最多可选 ${mQty} 件` : "自助仅剩 1 件";
       }
       const totalStr = formatPriceShort((uCents * selectedQty) / 100);
       const modeLabel = selectedMode === "manual" ? "人工包登" : "自助秒发";
@@ -2112,6 +2121,25 @@
     saveRecentOrder(ono, res.sku_title || res.sku);
 
     if (isManual && items.length === 0) {
+      if (res.manual_done_at) {
+        container.innerHTML = `
+          <div class="status-bar is-done">
+            <span>人工交付已完成 · ${escapeHTML(res.sku_title || res.sku)} × ${res.qty || 1}</span>
+          </div>
+          <div class="order-hero-box">
+            <div class="order-hero-box__meta">
+              <span class="order-hero-box__lbl">本站订单号</span>
+              <strong class="order-hero-box__no">${escapeHTML(ono)}</strong>
+            </div>
+            <button type="button" class="btn-solid order-hero-box__btn" data-copy="${escapeHTML(ono)}" data-copy-msg="已复制订单号 ${escapeHTML(ono)}">复制订单号</button>
+          </div>
+          <p class="deliver-note">
+            <strong>收款时间：${fmtTimeShort(res.paid_at || res.delivered_at)}</strong> · 实付 ¥${escapeHTML(res.actual_money || formatPriceShort(res.amount))}。<br>
+            该订单已由店主于 ${fmtTimeShort(res.manual_done_at)} 标记人工交付完成；如有疑问请凭订单号联系抖音 <strong>${DOUYIN_OWNER_ID}</strong>。
+          </p>
+        `;
+        return;
+      }
       container.innerHTML = `
         <div class="order-hero-box order-hero-box--manual">
           <div class="order-hero-box__meta">
@@ -2353,8 +2381,10 @@
 
     const sku = state.skus.find((s) => s.id === skuId);
     if (!sku) return toast("商品信息异常，请刷新重试");
-    if (dmode === "manual" && sku.manual_enabled === false) return toast("该商品暂不开放人工包登");
-    if (dmode === "auto" && (sku.stock || 0) <= 0) return toast(sku.manual_enabled === false ? "该商品自助现货已售罄" : "自助现货已空，请切换人工包登");
+    const manualEnabled = sku.manual_enabled !== false;
+    const surcharge = getManualSurcharge(sku);
+    if (dmode === "manual" && !manualEnabled) return toast("该商品暂不开放人工包登");
+    if (dmode === "auto" && (sku.stock || 0) <= 0) return toast(!manualEnabled ? "该商品自助现货已售罄" : "自助现货已空，请切换人工包登");
 
     stopPayPolling();
     const pr = getSkuPricing(sku);
@@ -2370,9 +2400,9 @@
         : "我已知晓并确认：支付宝扫码后需手动输入并严格核对页面显示的精确金额（金额不对无法自动发货）；支付成功后系统自动发放数字凭证，即视为履约完成。";
     const agreeText = dmode === "manual" ? newDefaultAgree : (cfg.agree_text && cfg.agree_text !== oldDefaultAgree) ? cfg.agree_text : newDefaultAgree;
 
-    const maxQty = dmode === "manual" ? 20 : Math.max(1, Number(sku.stock) || 1);
+    const maxQty = dmode === "manual" ? MANUAL_MAX_QTY : Math.max(1, Number(sku.stock) || 1);
     const qty = Math.min(maxAllowed, maxQty);
-    const unitCents = Math.round(Number(pr.price) * 100) + (dmode === "manual" ? MANUAL_SURCHARGE * 100 : 0);
+    const unitCents = Math.round(Number(pr.price) * 100) + (dmode === "manual" ? Math.round(surcharge * 100) : 0);
     const unitPriceStr = formatPriceShort(unitCents / 100);
     const totalPriceStr = formatPriceShort((unitCents * qty) / 100);
     const displayTitle = dmode === "manual" ? `${sku.title}（人工包登）` : sku.title;

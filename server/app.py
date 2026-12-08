@@ -319,6 +319,7 @@ CREATE TABLE IF NOT EXISTS sku (
   badge         TEXT DEFAULT '',
   active        INTEGER DEFAULT 1,
   manual_enabled INTEGER NOT NULL DEFAULT 1,
+  manual_surcharge INTEGER NOT NULL DEFAULT 2000,
   sort          INTEGER DEFAULT 100
 );
 
@@ -377,7 +378,8 @@ CREATE TABLE IF NOT EXISTS orders (
   copy_ip        TEXT DEFAULT '',
   confirmed_at   INTEGER,
   note           TEXT DEFAULT '',
-  delivery_mode  TEXT NOT NULL DEFAULT 'auto'
+  delivery_mode  TEXT NOT NULL DEFAULT 'auto',
+  manual_done_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status, created_at DESC);
@@ -540,6 +542,7 @@ def migrate() -> None:
             ("promo_price", "INTEGER"),
             ("promo_ends_at", "INTEGER"),
             ("manual_enabled", "INTEGER NOT NULL DEFAULT 1"),
+            ("manual_surcharge", "INTEGER NOT NULL DEFAULT 2000"),
         ):
             if col not in sku_cols:
                 c.execute(f"ALTER TABLE sku ADD COLUMN {col} {ty}")
@@ -579,6 +582,7 @@ def migrate() -> None:
             ("copy_ip", "TEXT DEFAULT ''"),
             ("note", "TEXT DEFAULT ''"),
             ("delivery_mode", "TEXT NOT NULL DEFAULT 'auto'"),
+            ("manual_done_at", "INTEGER"),
         ):
             if col not in order_cols:
                 c.execute(f"ALTER TABLE orders ADD COLUMN {col} {ty}")
@@ -945,7 +949,9 @@ def api_skus():
     now = int(time.time())
     rows = q(
         """SELECT s.id, s.title, s.subtitle, s.detail, s.notice, s.price, s.promo_price, s.promo_ends_at,
-                  s.badge, COALESCE(s.manual_enabled, 1) AS manual_enabled,
+                  s.badge,
+                  COALESCE(s.manual_enabled, 1) AS manual_enabled,
+                  COALESCE(s.manual_surcharge, 2000) AS manual_surcharge,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku = s.id AND k.status='available' AND k.pool='auto') AS stock
            FROM sku s WHERE s.active=1 ORDER BY s.sort, s.id"""
     )
@@ -965,6 +971,7 @@ def api_skus():
                 "promo_ends_at": pr["promo_ends_at"] if pr["promo_active"] else None,
                 "badge": r["badge"],
                 "manual_enabled": bool(r["manual_enabled"]),
+                "manual_surcharge": max(0, int(r["manual_surcharge"] or 0)) / 100,
                 "stock": r["stock"],
             }
         )
@@ -993,6 +1000,7 @@ def api_restock_request(sku_id: str, req: Request):
 
 
 MANUAL_SURCHARGE_CENTS = 2000
+MANUAL_MAX_QTY = 999
 
 
 class OrderCreateIn(BaseModel):
@@ -1023,7 +1031,10 @@ def api_create_order(body: OrderCreateIn, req: Request):
 
     sid = body.sku.strip()
     srow = q1(
-        "SELECT id, title, price, promo_price, promo_ends_at, active, COALESCE(manual_enabled, 1) AS manual_enabled FROM sku WHERE id=? AND active=1",
+        """SELECT id, title, price, promo_price, promo_ends_at, active,
+                  COALESCE(manual_enabled, 1) AS manual_enabled,
+                  COALESCE(manual_surcharge, 2000) AS manual_surcharge
+           FROM sku WHERE id=? AND active=1""",
         (sid,),
     )
     if not srow:
@@ -1033,23 +1044,25 @@ def api_create_order(body: OrderCreateIn, req: Request):
     if qty < 1:
         raise HTTPException(400, "购买数量至少为 1")
 
+    manual_en = bool(srow["manual_enabled"])
+    manual_surcharge_cents = max(0, int(srow["manual_surcharge"] or 0))
     dmode = "manual" if str(body.delivery_mode or "").strip().lower() == "manual" else "auto"
     if dmode == "manual":
-        if not bool(srow["manual_enabled"]):
+        if not manual_en:
             raise HTTPException(400, "该商品暂不开放人工包登，请选择自助秒发")
-        if qty > 20:
-            raise HTTPException(400, "单次人工现做订单最多 20 件")
+        if qty > MANUAL_MAX_QTY:
+            raise HTTPException(400, f"单次人工现做订单最多 {MANUAL_MAX_QTY} 件")
     else:
         avail = q1("SELECT COUNT(*) n FROM stock WHERE sku=? AND status='available' AND pool='auto'", (sid,))["n"]
         if avail < 1:
-            msg = "自助现货暂时缺货，可切换「人工包登」现场现做" if bool(srow["manual_enabled"]) else "该商品自助现货已售罄"
+            msg = "自助现货暂时缺货，可切换「人工包登」现场现做" if manual_en else "该商品自助现货已售罄"
             raise HTTPException(409, msg)
         if qty > avail:
             raise HTTPException(409, f"自助库存不足：当前最多可购买 {avail} 件")
 
     now = int(time.time())
     pr = resolve_sku_pricing(srow, now)
-    unit_cents = pr["effective_cents"] + (MANUAL_SURCHARGE_CENTS if dmode == "manual" else 0)
+    unit_cents = pr["effective_cents"] + (manual_surcharge_cents if dmode == "manual" else 0)
     amount_cents = unit_cents * qty
     money_str = f"{amount_cents / 100:.2f}"
     order_sku_title = f"{srow['title']}（人工包登）" if dmode == "manual" else srow["title"]
@@ -1262,6 +1275,7 @@ def _record_view_and_build_delivery(order_no: str, req: Request) -> dict[str, An
         "sku": row["sku"],
         "sku_title": row["sku_title"] or row["sku"],
         "delivery_mode": row["delivery_mode"] or "auto",
+        "manual_done_at": row["manual_done_at"],
         "qty": row["qty"] or 1,
         "amount": row["amount"] / 100,
         "actual_money": row["actual_money"] or f"{row['amount'] / 100:.2f}",
@@ -1476,6 +1490,7 @@ class SkuIn(BaseModel):
     sort: int | None = None
     active: int | None = None
     manual_enabled: int | bool | None = None
+    manual_surcharge: float | None = None
 
 
 class SkuActiveIn(BaseModel):
@@ -2543,7 +2558,7 @@ def admin_orders(q_str: str = "", status: str = "", limit: int = 120, _: None = 
         f"""SELECT o.order_no, o.sku, o.sku_title, o.pay_name, o.qty, o.amount, o.actual_money, o.pay_type,
                    o.epay_trade_no, o.api_trade_no, o.status, o.created_at, o.paid_at, o.delivered_at,
                    o.agreed_at, o.client_ip, o.first_view_at, o.last_claim_at, o.claim_count,
-                   o.first_copy_at, o.copy_count, o.note, o.delivery_mode,
+                   o.first_copy_at, o.copy_count, o.note, o.delivery_mode, o.manual_done_at,
                    (SELECT COUNT(*) FROM stock s WHERE s.order_no = o.order_no AND s.status = 'sold') AS delivered_items_count
             FROM orders o {where}
             ORDER BY o.created_at DESC LIMIT ?""",
@@ -2557,6 +2572,7 @@ def admin_orders(q_str: str = "", status: str = "", limit: int = 120, _: None = 
         """SELECT COUNT(*) n FROM orders o
            WHERE o.status='delivered'
              AND COALESCE(o.delivery_mode,'auto')='manual'
+             AND o.manual_done_at IS NULL
              AND NOT EXISTS (SELECT 1 FROM stock s WHERE s.order_no = o.order_no AND s.status = 'sold')"""
     )
     return {
@@ -2568,6 +2584,7 @@ def admin_orders(q_str: str = "", status: str = "", limit: int = 120, _: None = 
                 "sku": r["sku"],
                 "sku_title": r["sku_title"] or r["sku"],
                 "delivery_mode": r["delivery_mode"] or "auto",
+                "manual_done_at": r["manual_done_at"],
                 "delivered_items_count": int(r["delivered_items_count"] or 0),
                 "pay_name": r["pay_name"] or cfg_pay_name(),
                 "qty": r["qty"] or 1,
@@ -2618,6 +2635,7 @@ def admin_order_detail(order_no: str, req: Request, _: None = Depends(admin_guar
         "sku": row["sku"],
         "sku_title": row["sku_title"] or row["sku"],
         "delivery_mode": row["delivery_mode"] or "auto",
+        "manual_done_at": row["manual_done_at"],
         "manual_pool_avail": int(manual_pool_avail or 0),
         "pay_name": row["pay_name"] or cfg_pay_name(),
         "qty": row["qty"] or 1,
@@ -2833,6 +2851,41 @@ def admin_order_fulfill_from_manual_pool(order_no: str, _: None = Depends(admin_
             raise HTTPException(500, f"人工仓发货失败: {e}")
 
 
+class OrderManualDoneIn(BaseModel):
+    done: bool = True
+    note: str = ""
+
+
+@app.post("/api/admin/orders/{order_no}/manual-done")
+def admin_order_manual_done(order_no: str, body: OrderManualDoneIn, _: None = Depends(admin_guard)):
+    """将人工/专拍订单直接标为已交付（无需填内容），适用于补价专拍或已在站外发完的批量单。"""
+    ono = normalize_order_no(order_no)
+    now = int(time.time())
+    with DB_LOCK, closing(conn()) as c:
+        orow = c.execute("SELECT * FROM orders WHERE order_no=?", (ono,)).fetchone()
+        if not orow:
+            raise HTTPException(404, "订单不存在")
+        if orow["status"] != "delivered":
+            raise HTTPException(409, "仅已付款订单支持标记交付完成")
+        if str(orow["delivery_mode"] or "auto").strip().lower() != "manual":
+            raise HTTPException(409, "该订单为自助秒发订单，无需人工标记完成")
+        qty = max(1, int(orow["qty"] or 1))
+        note = (body.note or "").strip()[:300]
+        if body.done:
+            final_note = note or (orow["note"] or "")
+            new_mask = orow["delivered_mask"] or ""
+            if not new_mask or "待交付" in new_mask:
+                new_mask = f"人工已交付（无需填内容 · {qty} 件）"
+            c.execute(
+                "UPDATE orders SET manual_done_at=?, delivered_mask=?, note=? WHERE order_no=?",
+                (now, new_mask, final_note, ono),
+            )
+        else:
+            c.execute("UPDATE orders SET manual_done_at=NULL WHERE order_no=?", (ono,))
+        c.commit()
+    return {"ok": True, "order_no": ono, "manual_done_at": now if body.done else None}
+
+
 @app.post("/api/admin/orders/batch-fulfill-manual-pool")
 def admin_orders_batch_fulfill_manual_pool(_: None = Depends(admin_guard)):
     """按付款时间先后，一键从人工仓库发完所有待回填的人工包登订单。"""
@@ -2846,6 +2899,7 @@ def admin_orders_batch_fulfill_manual_pool(_: None = Depends(admin_guard)):
                 """SELECT o.* FROM orders o
                    WHERE o.status='delivered'
                      AND COALESCE(o.delivery_mode,'auto')='manual'
+                     AND o.manual_done_at IS NULL
                      AND NOT EXISTS (SELECT 1 FROM stock s WHERE s.order_no = o.order_no AND s.status = 'sold')
                    ORDER BY COALESCE(o.paid_at, o.created_at) ASC, o.order_no ASC"""
             ).fetchall()
@@ -2903,7 +2957,10 @@ def admin_skus(_: None = Depends(admin_guard)):
     now = int(time.time())
     rows = q(
         """SELECT s.id, s.title, s.subtitle, s.detail, s.notice, s.price, s.promo_price, s.promo_ends_at,
-                  s.badge, s.active, COALESCE(s.manual_enabled, 1) AS manual_enabled, s.sort,
+                  s.badge, s.active,
+                  COALESCE(s.manual_enabled, 1) AS manual_enabled,
+                  COALESCE(s.manual_surcharge, 2000) AS manual_surcharge,
+                  s.sort,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='available') AS avail,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='available' AND COALESCE(k.pool,'auto')='auto') AS avail_auto,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='available' AND COALESCE(k.pool,'auto')='manual') AS avail_manual,
@@ -2932,6 +2989,7 @@ def admin_skus(_: None = Depends(admin_guard)):
                 "badge": r["badge"],
                 "active": bool(r["active"]),
                 "manual_enabled": bool(r["manual_enabled"]),
+                "manual_surcharge": max(0, int(r["manual_surcharge"] or 0)) / 100,
                 "sort": r["sort"],
                 "available": r["avail"],
                 "available_auto": r["avail_auto"],
@@ -2974,9 +3032,21 @@ def admin_sku_upsert(body: SkuIn, _: None = Depends(admin_guard)):
             raise HTTPException(400, "限时价必须低于原价")
         if body.promo_ends_at is not None and body.promo_ends_at > 0:
             promo_ends_at = int(body.promo_ends_at)
-    existing = q1("SELECT active, sort, COALESCE(manual_enabled, 1) AS manual_enabled FROM sku WHERE id=?", (sid,))
+    existing = q1(
+        """SELECT active, sort,
+                  COALESCE(manual_enabled, 1) AS manual_enabled,
+                  COALESCE(manual_surcharge, 2000) AS manual_surcharge
+           FROM sku WHERE id=?""",
+        (sid,),
+    )
     act = (1 if body.active else 0) if body.active is not None else (existing["active"] if existing else 1)
     manual_en = (1 if body.manual_enabled else 0) if body.manual_enabled is not None else (existing["manual_enabled"] if existing else 1)
+    if body.manual_surcharge is not None:
+        manual_surcharge_cents = int(round(float(body.manual_surcharge) * 100))
+        if manual_surcharge_cents < 0:
+            raise HTTPException(400, "人工加价不能为负数")
+    else:
+        manual_surcharge_cents = int(existing["manual_surcharge"]) if existing else MANUAL_SURCHARGE_CENTS
     if body.sort is not None:
         sort_val = body.sort
     elif existing:
@@ -2986,15 +3056,15 @@ def admin_sku_upsert(body: SkuIn, _: None = Depends(admin_guard)):
         sort_val = int(mx) + 10
 
     x(
-        """INSERT INTO sku(id,title,subtitle,detail,notice,price,promo_price,promo_ends_at,badge,active,manual_enabled,sort)
-           VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+        """INSERT INTO sku(id,title,subtitle,detail,notice,price,promo_price,promo_ends_at,badge,active,manual_enabled,manual_surcharge,sort)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(id) DO UPDATE SET
              title=excluded.title, subtitle=excluded.subtitle,
              detail=excluded.detail, notice=excluded.notice,
              price=excluded.price, promo_price=excluded.promo_price,
              promo_ends_at=excluded.promo_ends_at, badge=excluded.badge,
              active=excluded.active, manual_enabled=excluded.manual_enabled,
-             sort=excluded.sort""",
+             manual_surcharge=excluded.manual_surcharge, sort=excluded.sort""",
         (
             sid,
             title,
@@ -3007,6 +3077,7 @@ def admin_sku_upsert(body: SkuIn, _: None = Depends(admin_guard)):
             body.badge.strip(),
             act,
             manual_en,
+            manual_surcharge_cents,
             sort_val,
         ),
     )
