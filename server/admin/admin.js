@@ -1548,7 +1548,21 @@
           <div class="num xy-row__amount">¥${esc(o.actual_money || Number(o.amount || 0).toFixed(2))}</div>
           <div class="xy-row__status">
             <div class="xy-row__status-line">
-              <span class="tag ${esc(o.status === "delivered" ? "claimed" : o.status === "pending" ? "released" : "need_confirm")}">${esc(ORD_STATUS_TEXT[o.status] || o.status)}</span>
+              <span class="tag ${esc(
+                o.status === "delivered"
+                  ? o.delivery_mode === "manual" && !(o.delivered_items_count > 0)
+                    ? "released"
+                    : "claimed"
+                  : o.status === "pending"
+                    ? "released"
+                    : "need_confirm"
+              )}">${esc(
+                o.status === "delivered" && o.delivery_mode === "manual"
+                  ? o.delivered_items_count > 0
+                    ? "人工已回填"
+                    : "人工待回填"
+                  : ORD_STATUS_TEXT[o.status] || o.status
+              )}</span>
               ${o.status !== "delivered" ? `<button type="button" class="btn-ghost xy-row__fulfill" data-ord-fulfill="${esc(o.order_no)}">补单</button>` : ""}
             </div>
             ${o.status === "delivered" ? `<div class="mono-dim xy-row__trace">查 ${o.claim_count || 0} 次 · 复 ${o.copy_count || 0} 次</div>` : ""}
@@ -1561,7 +1575,7 @@
             ${
               o.status === "delivered"
                 ? `
-                  <button type="button" class="btn-solid btn-sm" data-ord-detail="${esc(o.order_no)}">查看账号</button>
+                  <button type="button" class="btn-solid btn-sm" data-ord-detail="${esc(o.order_no)}">${o.delivery_mode === "manual" && !(o.delivered_items_count > 0) ? "回填/记账" : "查看账号"}</button>
                   <button type="button" class="btn-ghost btn-sm" data-ord-evidence="${esc(o.order_no)}">申诉</button>
                 `
                 : ""
@@ -1620,7 +1634,9 @@
   async function openOrderDetailDrawer(orderNo) {
     try {
       const d = await api(`/api/admin/orders/${encodeURIComponent(orderNo)}/detail`);
-      const combined = (d.items || []).map((x) => x.payload).join("\n\n");
+      const ordMeta = state.xyOrders.find((x) => x.order_no === d.order_no) || {};
+      const isManual = (ordMeta.delivery_mode || "") === "manual" || /人工包登/.test(d.sku_title || "");
+      const combined = (d.items || []).map((x) => x.payload).join("\n");
       openDrawer(
         d.order_no,
         `${d.sku_title} × ${d.qty}`,
@@ -1632,23 +1648,81 @@
           提货留痕：查看 <strong>${d.claim_count || 0}</strong> 次（首次 ${fmtTime(d.first_view_at)}）· 复制 <strong>${d.copy_count || 0}</strong> 次（首次 ${fmtTime(d.first_copy_at)}）<br>
           ${d.note ? `备注：${esc(d.note)}` : ""}
         </div>
-        <div class="field">
-          <label>已绑定的账号原文（共 ${(d.items || []).length} 条）</label>
-          <textarea id="xyDetailPayload" rows="9" readonly spellcheck="false">${esc(combined)}</textarea>
-        </div>
-        <div class="toolbar">
-          <button type="button" class="btn-solid" id="btnOpenEvFromDrawer">打开申诉举证套件</button>
-          <button type="button" class="btn-ghost" id="btnCopyXyPayload">复制全部原文</button>
-          <button type="button" class="btn-ghost" id="btnCopyXyNo">复制订单号</button>
-        </div>
+        ${
+          isManual
+            ? `
+            <div class="field">
+              <label>人工现做账号回填（每行 1 条，当前已绑 ${(d.items || []).length} 条）</label>
+              <textarea id="xyDetailPayload" rows="6" spellcheck="false" placeholder="粘贴现做好的完整账号凭据（每行一条），保存后自动加密绑定该订单，买家凭 BT 单号提货与申诉举证同步更新">${esc(combined)}</textarea>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1.6fr;gap:10px;margin-bottom:14px">
+              <div class="field" style="margin:0">
+                <label>本单成本（元，选填）</label>
+                <input id="xyBackfillCost" type="number" step="0.01" min="0" placeholder="如 15（不填不记账）">
+              </div>
+              <div class="field" style="margin:0">
+                <label>成本备注（选填）</label>
+                <input id="xyBackfillCostNote" type="text" placeholder="默认：人工现做成本 · ${esc(d.order_no)}">
+              </div>
+            </div>
+            <div class="toolbar" style="margin-bottom:14px">
+              <button type="button" class="btn-solid" id="btnSaveXyBackfill">保存回填账号 / 记账</button>
+              <button type="button" class="btn-ghost" id="btnCopyXyPayload">复制全部原文</button>
+              <button type="button" class="btn-ghost" id="btnCopyXyNo">复制订单号</button>
+            </div>
+            <div class="toolbar">
+              <button type="button" class="btn-ghost" id="btnOpenEvFromDrawer">打开申诉举证套件</button>
+            </div>
+            `
+            : `
+            <div class="field">
+              <label>已绑定的账号原文（共 ${(d.items || []).length} 条）</label>
+              <textarea id="xyDetailPayload" rows="9" readonly spellcheck="false">${esc(combined)}</textarea>
+            </div>
+            <div class="toolbar">
+              <button type="button" class="btn-solid" id="btnOpenEvFromDrawer">打开申诉举证套件</button>
+              <button type="button" class="btn-ghost" id="btnCopyXyPayload">复制全部原文</button>
+              <button type="button" class="btn-ghost" id="btnCopyXyNo">复制订单号</button>
+            </div>
+            `
+        }
         `
       );
       $("btnOpenEvFromDrawer").addEventListener("click", () => {
         closeDrawer();
         openEvidenceModal(d.order_no);
       });
-      $("btnCopyXyPayload").addEventListener("click", () => copyText(combined));
+      $("btnCopyXyPayload").addEventListener("click", () => copyText(($("xyDetailPayload")?.value || combined).trim()));
       $("btnCopyXyNo").addEventListener("click", () => copyText(d.order_no));
+      $("btnSaveXyBackfill")?.addEventListener("click", async () => {
+        const rawText = ($("xyDetailPayload")?.value || "").trim();
+        const items = rawText ? rawText.split(/\r?\n/).map((s) => s.trim()).filter(Boolean) : [];
+        const costRaw = ($("xyBackfillCost")?.value || "").trim();
+        const costVal = costRaw ? Number(costRaw) : null;
+        const costNote = ($("xyBackfillCostNote")?.value || "").trim();
+        if (!items.length && !(costVal && costVal > 0)) {
+          toast("请至少填写账号凭据或本单成本", true);
+          return;
+        }
+        try {
+          const res = await api(`/api/admin/orders/${encodeURIComponent(d.order_no)}/backfill`, {
+            method: "POST",
+            body: {
+              items,
+              cost_yuan: costVal && costVal > 0 ? costVal : null,
+              cost_note: costNote,
+            },
+          });
+          const msgParts = [];
+          if (res.saved_items) msgParts.push(`已回填 ${res.saved_items} 条账号`);
+          if (res.cost_id) msgParts.push("已登记成本");
+          toast(msgParts.join(" · ") || "已保存");
+          await loadRelease();
+          await openOrderDetailDrawer(d.order_no);
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
     } catch (err) {
       toast(err.message, true);
     }

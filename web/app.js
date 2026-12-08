@@ -43,6 +43,7 @@
     HOT: { label: "热门", cls: "card__badge--hot" },
     BULK: { label: "批发", cls: "card__badge--bulk" },
   };
+  const MANUAL_SURCHARGE = 20;
 
   const slides = $$(".slide");
   const totalSlides = slides.length;
@@ -1289,10 +1290,9 @@
   const stockCountEl = $("#stockCount");
 
   function renderBadge(sku, soldOut, stock) {
-    if (soldOut) return '<span class="card__badge card__badge--out">已售罄</span>';
-    const tags = [`<span class="card__badge card__badge--in">余 ${stock} 件</span>`];
+    const tags = [`<span class="card__badge card__badge--in">自助:${stock}｜人工:999</span>`];
     if (sku.badge) {
-      const mapped = BADGE_MAP[String(sku.badge).toUpperCase()];
+      const mapped = BADGE_MAP[String(sku.badge).trim().toUpperCase()];
       if (mapped) {
         tags.push(`<span class="card__badge ${mapped.cls}">${mapped.label}</span>`);
       } else {
@@ -1386,7 +1386,7 @@
     const restocked = soldOut && getRestockedSet().has(sku.id);
     const seq = String(idx + 1).padStart(2, "0");
     const pr = getSkuPricing(sku);
-    const cls = ["card", soldOut ? "card--soldout" : "", restocked ? "card--restocked" : "", pr.active ? "card--promo" : ""].filter(Boolean).join(" ");
+    const cls = ["card", pr.active ? "card--promo" : ""].filter(Boolean).join(" ");
     const rem = pr.endsAt ? formatPromoRemain(pr.endsAt) : "";
 
     return `
@@ -1396,7 +1396,7 @@
           ${renderBadge(sku, soldOut, stock)}
         </div>
         <h3 class="card__title">${escapeHTML(sku.title)}</h3>
-        <p class="card__desc">${escapeHTML(sku.desc || "现货直发，全套凭据一次性交付")}</p>
+        <p class="card__desc">${escapeHTML(sku.desc || "现货自助秒发（无售后）｜可选 +20 元人工现做包登反重力")}</p>
         ${
           pr.active
             ? `<div class="card__promo-bar">
@@ -1416,11 +1416,7 @@
             ${pr.active ? `<s class="card__price-orig">¥${formatPriceShort(pr.original)}</s>` : ""}
           </div>
           <div class="card__meta-right">
-            ${
-              soldOut
-                ? `<span class="card__restock">${restocked ? "已提醒补货 ✓" : "暂无库存 · 提醒补货"}</span>`
-                : '<span class="card__go">立即下单 →</span>'
-            }
+            <span class="card__go">${soldOut ? "人工可拍 →" : "选择方式下单 →"}</span>
           </div>
         </div>
       </button>
@@ -1550,22 +1546,31 @@
     state.activeDetailSkuId = sku.id;
 
     openModal();
-    panelHead.textContent = `${String(sku.id).toUpperCase()} · ${soldOut ? "已售罄" : `余 ${stock} 件`}`;
+    panelHead.textContent = `${String(sku.id).toUpperCase()} · 自助:${stock}｜人工:999`;
     panelTitle.textContent = sku.title;
 
     const descText = (sku.desc || "").trim();
     const detailText = (sku.detail || "").trim();
     const noticeText = (sku.notice || "").trim();
-    const maxQty = Math.max(1, stock);
-    const unitCents = Math.round(Number(pr.price) * 100);
+    const baseUnitCents = Math.round(Number(pr.price) * 100);
+    const manualUnitCents = baseUnitCents + MANUAL_SURCHARGE * 100;
+    let selectedMode = "manual";
     let selectedQty = 1;
+
+    function currentMaxQty() {
+      return selectedMode === "manual" ? 20 : Math.max(1, stock);
+    }
+
+    function currentUnitCents() {
+      return selectedMode === "manual" ? manualUnitCents : baseUnitCents;
+    }
 
     panelBody.innerHTML = `
       <div class="sku-detail-meta">
         <div class="sku-detail-price${pr.active ? " is-promo" : ""}">
-          <strong>¥${formatPriceShort(pr.price)}</strong>
-          ${pr.active ? `<s class="sku-detail-orig">¥${formatPriceShort(pr.original)}</s>` : ""}
-          <span>${soldOut ? "当前无货" : `现货余 ${stock} 件`}</span>
+          <strong id="detailUnitPrice">¥${formatPriceShort(currentUnitCents() / 100)}</strong>
+          ${pr.active ? `<s class="sku-detail-orig" id="detailOrigPrice">¥${formatPriceShort(pr.original)}</s>` : ""}
+          <span id="detailStockLabel">自助:${stock}｜人工:999</span>
         </div>
         ${
           pr.active
@@ -1580,6 +1585,29 @@
             : ""
         }
       </div>
+
+      <div class="mode-picker" role="radiogroup" aria-label="选择交付方式">
+        <button type="button" class="mode-opt${selectedMode === "auto" ? " is-active" : ""}${soldOut ? " is-disabled" : ""}" data-pick-mode="auto" ${soldOut ? "disabled" : ""}>
+          <div class="mode-opt__top">
+            <span class="mode-opt__name">自助秒发</span>
+            <strong class="mode-opt__price">¥${formatPriceShort(baseUnitCents / 100)}</strong>
+          </div>
+          <div class="mode-opt__sub">${soldOut ? "自助现货已空 · 可选右侧人工现做" : `自助余 ${stock} 件 · 24h 自动秒发`}</div>
+          <div class="mode-opt__rule">绝无售后 · 自己想办法登录</div>
+        </button>
+
+        <button type="button" class="mode-opt mode-opt--manual${selectedMode === "manual" ? " is-active" : ""}" data-pick-mode="manual">
+          <div class="mode-opt__top">
+            <span class="mode-opt__name">人工包登</span>
+            <strong class="mode-opt__price">¥${formatPriceShort(manualUnitCents / 100)} <em>+¥${MANUAL_SURCHARGE}</em></strong>
+          </div>
+          <div class="mode-opt__sub">人工:999 · 现场做号约 2～3 小时 · 非秒回</div>
+          <div class="mode-opt__rule">急单勿拍 · 做出必包登反重力</div>
+        </button>
+      </div>
+
+      <div class="sku-tier-banner sku-tier-banner--${selectedMode}" id="detailModeBanner"></div>
+
       ${descText ? `<p class="sku-detail-sub">${escapeHTML(descText)}</p>` : ""}
       ${
         detailText
@@ -1591,61 +1619,106 @@
           ? `<div class="sku-notice"><div class="sku-notice__title">注意事项</div><div class="sku-notice__body">${escapeHTML(noticeText)}</div></div>`
           : ""
       }
-      ${
-        soldOut
-          ? ""
-          : `<div class="sku-detail-qty">
-               <div class="sku-detail-qty__lbl">
-                 <span>购买数量</span>
-                 <small>${maxQty > 1 ? `最多可选 ${maxQty} 件` : "仅剩 1 件"}</small>
-               </div>
-               <div class="pay-qty">
-                 <button type="button" class="pay-qty__btn" id="detailQtyMinus" aria-label="减少数量" disabled>−</button>
-                 <input type="number" class="pay-qty__input" id="detailQtyInput" min="1" max="${maxQty}" step="1" value="1" inputmode="numeric" aria-label="购买数量"${maxQty <= 1 ? " readonly" : ""}>
-                 <button type="button" class="pay-qty__btn" id="detailQtyPlus" aria-label="增加数量"${maxQty <= 1 ? " disabled" : ""}>+</button>
-               </div>
-             </div>`
-      }
+      <div class="sku-detail-qty">
+        <div class="sku-detail-qty__lbl">
+          <span>购买数量</span>
+          <small id="detailMaxHint"></small>
+        </div>
+        <div class="pay-qty">
+          <button type="button" class="pay-qty__btn" id="detailQtyMinus" aria-label="减少数量" disabled>−</button>
+          <input type="number" class="pay-qty__input" id="detailQtyInput" min="1" max="${currentMaxQty()}" step="1" value="1" inputmode="numeric" aria-label="购买数量">
+          <button type="button" class="pay-qty__btn" id="detailQtyPlus" aria-label="增加数量">+</button>
+        </div>
+      </div>
       <div class="btn-row" style="margin-top:16px">
+        <button class="btn-solid" type="button" id="detailBuyBtn" data-buy-sku="${escapeHTML(sku.id)}" data-buy-qty="1" data-buy-mode="${selectedMode}">立即下单 →</button>
         ${
           soldOut
-            ? `<button class="btn-solid" type="button" id="detailRestockBtn" ${restocked ? "disabled" : ""}>${restocked ? "已提醒补货 ✓" : "提醒补货"}</button>`
-            : `<button class="btn-solid" type="button" id="detailBuyBtn" data-buy-sku="${escapeHTML(sku.id)}" data-buy-qty="1">立即下单（¥${formatPriceShort(pr.price)}）→</button>`
+            ? `<button class="btn-ghost" type="button" id="detailRestockBtn" ${restocked ? "disabled" : ""}>${restocked ? "已提醒补自助 ✓" : "提醒补自助现货"}</button>`
+            : '<button class="btn-ghost" type="button" id="detailCloseBtn" data-close-modal="1">关闭</button>'
         }
-        <button class="btn-ghost" type="button" id="detailCloseBtn" data-close-modal="1">关闭</button>
       </div>
     `;
 
-    if (!soldOut) {
-      const qtyInput = $("#detailQtyInput");
-      const qtyMinus = $("#detailQtyMinus");
-      const qtyPlus = $("#detailQtyPlus");
-      const buyBtnEl = $("#detailBuyBtn");
+    const qtyInput = $("#detailQtyInput");
+    const qtyMinus = $("#detailQtyMinus");
+    const qtyPlus = $("#detailQtyPlus");
+    const maxHint = $("#detailMaxHint");
+    const unitPriceEl = $("#detailUnitPrice");
+    const origPriceEl = $("#detailOrigPrice");
+    const modeBannerEl = $("#detailModeBanner");
+    const buyBtnEl = $("#detailBuyBtn");
 
-      function syncDetailQty(nextVal) {
-        let n = parseInt(nextVal, 10);
-        if (!Number.isFinite(n) || n < 1) n = 1;
-        if (n > maxQty) n = maxQty;
-        selectedQty = n;
-        if (qtyInput) qtyInput.value = String(selectedQty);
-        if (qtyMinus) qtyMinus.disabled = selectedQty <= 1;
-        if (qtyPlus) qtyPlus.disabled = selectedQty >= maxQty;
-        const totalStr = formatPriceShort((unitCents * selectedQty) / 100);
-        if (buyBtnEl) {
-          buyBtnEl.dataset.buyQty = String(selectedQty);
-          buyBtnEl.textContent = selectedQty > 1 ? `立即下单 · ${selectedQty} 件（¥${totalStr}）→` : `立即下单（¥${totalStr}）→`;
-        }
+    function renderModeBanner() {
+      if (!modeBannerEl) return;
+      modeBannerEl.className = `sku-tier-banner sku-tier-banner--${selectedMode}`;
+      if (selectedMode === "manual") {
+        modeBannerEl.innerHTML = `
+          <div class="sku-tier-banner__row">
+            <strong>人工现做 · 耗时约 2～3 小时（非秒回，急单勿拍）</strong>
+            <button type="button" class="copy-btn" data-open-owner-qr="1">抖音二维码</button>
+          </div>
+          <span>付款后复制本站 <code>BT</code> 订单号发抖音 <strong>${DOUYIN_OWNER_ID}</strong>，按序现场做号，<strong>做出必包登反重力</strong>。</span>
+        `;
+      } else {
+        modeBannerEl.innerHTML = `
+          <strong>自助秒发 · 绝无售后 · 自己想办法登录</strong>
+          <span>不包登录、不解风控；含 RT 号建议直接用 <code>Antigravity Tools</code> 导入，梯子不稳直登网页极易触发 Google 手机扫码风控。</span>
+        `;
       }
-
-      qtyMinus?.addEventListener("click", () => syncDetailQty(selectedQty - 1));
-      qtyPlus?.addEventListener("click", () => syncDetailQty(selectedQty + 1));
-      qtyInput?.addEventListener("input", () => {
-        const raw = qtyInput.value.trim();
-        if (raw === "") return;
-        syncDetailQty(raw);
-      });
-      qtyInput?.addEventListener("blur", () => syncDetailQty(qtyInput.value));
     }
+
+    function syncDetailState(nextQty = selectedQty) {
+      const mQty = currentMaxQty();
+      let n = parseInt(nextQty, 10);
+      if (!Number.isFinite(n) || n < 1) n = 1;
+      if (n > mQty) n = mQty;
+      selectedQty = n;
+
+      const uCents = currentUnitCents();
+      if (unitPriceEl) unitPriceEl.textContent = `¥${formatPriceShort(uCents / 100)}`;
+      if (origPriceEl) origPriceEl.style.display = selectedMode === "manual" ? "none" : "";
+      if (qtyInput) {
+        qtyInput.max = String(mQty);
+        qtyInput.value = String(selectedQty);
+        qtyInput.readOnly = mQty <= 1;
+      }
+      if (qtyMinus) qtyMinus.disabled = selectedQty <= 1;
+      if (qtyPlus) qtyPlus.disabled = selectedQty >= mQty;
+      if (maxHint) {
+        maxHint.textContent = selectedMode === "manual" ? "现场现做 · 单次最多 20 件" : mQty > 1 ? `自助现货最多可选 ${mQty} 件` : "自助仅剩 1 件";
+      }
+      const totalStr = formatPriceShort((uCents * selectedQty) / 100);
+      const modeLabel = selectedMode === "manual" ? "人工包登" : "自助秒发";
+      if (buyBtnEl) {
+        buyBtnEl.dataset.buyQty = String(selectedQty);
+        buyBtnEl.dataset.buyMode = selectedMode;
+        buyBtnEl.textContent = selectedQty > 1 ? `立即下单 · ${modeLabel} × ${selectedQty}（¥${totalStr}）→` : `立即下单 · ${modeLabel}（¥${totalStr}）→`;
+      }
+      $$("[data-pick-mode]", panelBody).forEach((b) => {
+        b.classList.toggle("is-active", b.dataset.pickMode === selectedMode);
+      });
+      renderModeBanner();
+    }
+
+    $$("[data-pick-mode]", panelBody).forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (btn.disabled) return;
+        selectedMode = btn.dataset.pickMode === "manual" ? "manual" : "auto";
+        syncDetailState(1);
+      });
+    });
+
+    qtyMinus?.addEventListener("click", () => syncDetailState(selectedQty - 1));
+    qtyPlus?.addEventListener("click", () => syncDetailState(selectedQty + 1));
+    qtyInput?.addEventListener("input", () => {
+      const raw = qtyInput.value.trim();
+      if (raw === "") return;
+      syncDetailState(raw);
+    });
+    qtyInput?.addEventListener("blur", () => syncDetailState(qtyInput.value));
+
+    syncDetailState(1);
 
     $("#detailRestockBtn")?.addEventListener("click", (ev) => {
       requestRestock(sku.id, card, ev.currentTarget);
@@ -1668,10 +1741,15 @@
   const panelBody = $("#panelBody");
   const claimBtn = $("#claimBtn");
   const douyinQrBtn = $("#douyinQrBtn");
+  const douyinOwnerQrBtn = $("#douyinOwnerQrBtn");
   const DOUYIN_GROUP_ID = "997068769557";
   const DOUYIN_GROUP_NAME = "BlameThem出海号货源";
   const DOUYIN_GROUP_NOTICE = "仅用于防失联、换域名与补货通知。群内无售后、不答疑、不解封。";
   const DOUYIN_GROUP_QR = "./douyin-group.jpg?v=20261207b";
+  const DOUYIN_OWNER_ID = "allforhumans";
+  const DOUYIN_OWNER_NAME = "@BlameThem · 人工包登对接";
+  const DOUYIN_OWNER_NOTICE = "仅限【人工发货 / 包登反重力】订单对接：请复制本站 BT 订单号发抖音，核对后人工交付并包登反重力。自助发货商品无售后、不答疑。";
+  const DOUYIN_OWNER_QR = "./douyin-owner.jpg?v=20261208a";
 
   function fmtTimeShort(ts) {
     if (!ts) return "—";
@@ -1875,14 +1953,22 @@
     } else if (act === "goto-stock") {
       closeGuideModal();
       goToSlide(STOCK_IDX);
+    } else if (act === "open-owner-qr") {
+      closeGuideModal();
+      openDouyinOwnerModal();
     }
   });
 
   panelBody?.addEventListener("click", (e) => {
+    if (e.target.closest("[data-open-owner-qr]")) {
+      openDouyinOwnerModal();
+      return;
+    }
     const buyBtn = e.target.closest("[data-buy-sku]");
     if (buyBtn) {
       const qVal = Math.max(1, parseInt(buyBtn.dataset.buyQty || "1", 10) || 1);
-      createOrder(buyBtn.dataset.buySku, qVal);
+      const modeVal = buyBtn.dataset.buyMode === "manual" ? "manual" : "auto";
+      createOrder(buyBtn.dataset.buySku, qVal, modeVal);
       return;
     }
     if (e.target.closest("[data-close-modal]")) {
@@ -1986,15 +2072,47 @@
     const items = Array.isArray(res.items) ? res.items : [];
     const allText = items.join("\n\n");
     const ono = res.order_no || "";
+    const isManual = (res.delivery_mode || "auto") === "manual";
     saveRecentOrder(ono, res.sku_title || res.sku);
+
+    if (isManual && items.length === 0) {
+      container.innerHTML = `
+        <div class="order-hero-box order-hero-box--manual">
+          <div class="order-hero-box__meta">
+            <span class="order-hero-box__lbl">① 必做：复制下方订单号，发抖音 <strong>${DOUYIN_OWNER_ID}</strong> 给我</span>
+            <strong class="order-hero-box__no">${escapeHTML(ono)}</strong>
+          </div>
+          <button type="button" class="btn-solid order-hero-box__btn" data-copy="${escapeHTML(ono)}" data-copy-msg="已复制订单号 ${escapeHTML(ono)}">复制订单号</button>
+        </div>
+        <div class="manual-deliver">
+          <div class="manual-deliver__lead">复制上方订单号发抖音 <strong>${DOUYIN_OWNER_ID}</strong>，按序现场做号（约 <strong>2～3 小时</strong>，非秒回），<strong>做出必包登反重力</strong>。</div>
+          <div class="dy-modal__qr">
+            <img src="${DOUYIN_OWNER_QR}" alt="抖音号 ${DOUYIN_OWNER_ID} 二维码" loading="lazy">
+          </div>
+          <div class="dy-modal__num">抖音号：<strong>${DOUYIN_OWNER_ID}</strong></div>
+          <div class="btn-row" style="width:100%">
+            <button class="btn-solid" type="button" data-copy="${escapeHTML(ono)}" data-copy-msg="已复制订单号 ${escapeHTML(ono)}">一键复制订单号</button>
+            <button class="btn-ghost" type="button" data-copy="${DOUYIN_OWNER_ID}" data-copy-msg="已复制抖音号 ${DOUYIN_OWNER_ID}">复制抖音号</button>
+          </div>
+        </div>
+        <p class="deliver-note">
+          <strong>收款时间：${fmtTimeShort(res.paid_at || res.delivered_at)}</strong> · 实付 ¥${escapeHTML(res.actual_money || formatPriceShort(res.amount))}。<br>
+          账号做好并回填后，随时点击顶栏「提货」输入同一订单号 <code>${escapeHTML(ono)}</code> 也可再次查看。
+        </p>
+      `;
+      return;
+    }
 
     container.innerHTML = `
       <div class="status-bar is-done">
-        <span>已自动发货 · ${escapeHTML(res.sku_title || res.sku)} × ${res.qty || 1}</span>
-        <span class="status-bar__order">
-          <span>订单 ${escapeHTML(ono)}</span>
-          <button type="button" class="copy-btn" data-copy="${escapeHTML(ono)}" data-copy-msg="已复制订单号 ${escapeHTML(ono)}">复制单号</button>
-        </span>
+        <span>${isManual ? "人工包登已交付" : "已自动发货"} · ${escapeHTML(res.sku_title || res.sku)} × ${res.qty || 1}</span>
+      </div>
+      <div class="order-hero-box">
+        <div class="order-hero-box__meta">
+          <span class="order-hero-box__lbl">本站订单号（随时可用于「提货」复查）</span>
+          <strong class="order-hero-box__no">${escapeHTML(ono)}</strong>
+        </div>
+        <button type="button" class="btn-solid order-hero-box__btn" data-copy="${escapeHTML(ono)}" data-copy-msg="已复制订单号 ${escapeHTML(ono)}">复制订单号</button>
       </div>
       ${items
         .map(
@@ -2075,12 +2193,13 @@
     const jumpUrl = ord.pay_url || ord.qrcode_url || "";
 
     const exactMoney = ord.actual_money || formatPriceShort(ord.amount);
+    const isManual = (ord.delivery_mode || "auto") === "manual";
 
     panelBody.innerHTML = `
       <div class="pay-order-bar">
         <div class="pay-order-bar__top">
           <div class="pay-order-bar__info">
-            <span class="pay-order-bar__lbl">订单号（提货凭证 · 请先复制保存）</span>
+            <span class="pay-order-bar__lbl">${isManual ? "订单号（人工对接凭证 · 请先复制保存）" : "订单号（提货凭证 · 请先复制保存）"}</span>
             <strong class="pay-order-bar__no">${escapeHTML(ono)}</strong>
           </div>
           <button type="button" class="pay-copy-btn" id="payCopyNoBtn">复制订单号</button>
@@ -2089,7 +2208,7 @@
 
       <div class="pay-qr-card">
         <div class="pay-qr-card__price">
-          <span class="pay-qr-card__rule">支付宝扫码 · 须严格输入此精确金额<em>（差 1 分无法自动发货）</em></span>
+          <span class="pay-qr-card__rule">支付宝扫码 · 须严格输入此精确金额<em>${isManual ? "差 1 分无法自动确认收款" : "差 1 分无法自动发货"}</em></span>
           <strong class="pay-qr-card__amt">¥${escapeHTML(exactMoney)}</strong>
         </div>
         ${
@@ -2097,7 +2216,7 @@
             ? `<div class="pay-qr-card__img-wrap"><img src="${qrImgSrc}" alt="支付宝收款二维码" width="210" height="210"></div>`
             : `<p class="xy-step__muted" style="text-align:center">请点击下方按钮前往支付宝收银台完成付款</p>`
         }
-        <p class="pay-qr-card__tip" style="margin-top:10px">付款后 <strong>2～5 秒自动发货</strong>，无需刷新。</p>
+        <p class="pay-qr-card__tip" style="margin-top:10px">${isManual ? "付款后 <strong>2～5 秒自动弹出订单号与抖音对接码</strong>，无需刷新。" : "付款后 <strong>2～5 秒自动发货</strong>，无需刷新。"}</p>
         <div class="pay-qr-card__status">
           <span class="pay-pulse"></span>
           <span id="payStatusText">正在等待支付宝到账…</span>
@@ -2185,11 +2304,13 @@
     payPollTimer = setInterval(() => checkStatusOnce(false), 2500);
   }
 
-  function createOrder(skuId, selectedQty = 1) {
+  function createOrder(skuId, selectedQty = 1, deliveryMode = "auto") {
+    const dmode = deliveryMode === "manual" ? "manual" : "auto";
     const maxAllowed = Math.max(1, parseInt(selectedQty, 10) || 1);
     if (!state.accepted) {
       state.pendingSku = skuId;
       state.pendingQty = maxAllowed;
+      state.pendingMode = dmode;
       closeModal();
       openGate();
       return;
@@ -2197,31 +2318,39 @@
 
     const sku = state.skus.find((s) => s.id === skuId);
     if (!sku) return toast("商品信息异常，请刷新重试");
-    if ((sku.stock || 0) <= 0) return toast("该商品暂时缺货");
+    if (dmode === "auto" && (sku.stock || 0) <= 0) return toast("自助现货已空，请切换人工包登");
 
     stopPayPolling();
     const pr = getSkuPricing(sku);
     const cfg = state.pubCfg || {};
-    const ruleBanner = cfg.rule_banner || "本商品为在线即时交付数字凭证，无实体快递物流，一经发出无法回收，售出不退不换、无任何售后。";
+    const ruleBanner =
+      dmode === "manual"
+        ? "本单为人工现做包登反重力服务：现场做号约 2～3 小时、非秒回（急单勿拍），付款后复制 BT 订单号发抖音 allforhumans 按序现做，做出必包登反重力；一经开做不支持退款。"
+        : cfg.rule_banner || "本商品为在线即时交付数字凭证，无实体快递物流，一经发出无法回收，售出不退不换、无任何售后。";
     const oldDefaultAgree = "我已知晓并确认：本次购买为在线即时交付的数字凭证服务（无实体快递物流），支付成功后系统自动发放，一经发出无法回收，不支持任何理由退款、换货或售后。";
-    const newDefaultAgree = "我已知晓并确认：支付宝扫码后需手动输入并严格核对页面显示的精确金额（金额不对无法自动发货）；支付成功后系统自动发放数字凭证，即视为履约完成。";
-    const agreeText = (cfg.agree_text && cfg.agree_text !== oldDefaultAgree) ? cfg.agree_text : newDefaultAgree;
+    const newDefaultAgree =
+      dmode === "manual"
+        ? "我已知晓并确认：支付宝扫码后需手动输入并严格核对页面显示的精确金额（差 1 分无法自动确认收款）；支付成功后页面自动弹出订单号与抖音对接二维码，复制订单号发抖音 allforhumans 按序现场做号（约 2～3 小时，非秒回）。"
+        : "我已知晓并确认：支付宝扫码后需手动输入并严格核对页面显示的精确金额（金额不对无法自动发货）；支付成功后系统自动发放数字凭证，即视为履约完成。";
+    const agreeText = dmode === "manual" ? newDefaultAgree : (cfg.agree_text && cfg.agree_text !== oldDefaultAgree) ? cfg.agree_text : newDefaultAgree;
 
-    const maxQty = Math.max(1, Number(sku.stock) || 1);
+    const maxQty = dmode === "manual" ? 20 : Math.max(1, Number(sku.stock) || 1);
     const qty = Math.min(maxAllowed, maxQty);
-    const unitCents = Math.round(Number(pr.price) * 100);
+    const unitCents = Math.round(Number(pr.price) * 100) + (dmode === "manual" ? MANUAL_SURCHARGE * 100 : 0);
+    const unitPriceStr = formatPriceShort(unitCents / 100);
     const totalPriceStr = formatPriceShort((unitCents * qty) / 100);
+    const displayTitle = dmode === "manual" ? `${sku.title}（人工包登）` : sku.title;
 
     state.activeDetailSkuId = null;
     openModal();
     panelHead.textContent = `支付宝扫码下单 · ¥${totalPriceStr}`;
-    panelTitle.textContent = qty > 1 ? `${sku.title} × ${qty}` : sku.title;
+    panelTitle.textContent = qty > 1 ? `${displayTitle} × ${qty}` : displayTitle;
 
     panelBody.innerHTML = `
       <div class="pay-summary-card">
-        <div><span>购买商品</span><strong>${escapeHTML(sku.title)}</strong></div>
-        <div><span>购买数量</span><strong>${qty} 件（单价 ¥${formatPriceShort(pr.price)}）</strong></div>
-        <div><span>支付方式</span><strong>支付宝（24 小时自动秒发）</strong></div>
+        <div><span>购买商品</span><strong>${escapeHTML(displayTitle)}</strong></div>
+        <div><span>购买数量</span><strong>${qty} 件（单价 ¥${unitPriceStr}）</strong></div>
+        <div><span>交付方式</span><strong>${dmode === "manual" ? "人工现做（约 2～3h · 非秒回 · 包登反重力）" : "支付宝（24h 自助秒发 · 绝无售后）"}</strong></div>
         <div><span>应付金额</span><strong class="pay-summary-card__amt">¥${totalPriceStr}</strong></div>
       </div>
 
@@ -2247,7 +2376,7 @@
           <span class="pay-check-card__box" aria-hidden="true"></span>
           <span class="pay-check-card__body">
             <span class="pay-check-card__head">
-              <span class="pay-check-card__tag">02 / 精确金额与自动交付</span>
+              <span class="pay-check-card__tag">${dmode === "manual" ? "02 / 精确金额与人工对接" : "02 / 精确金额与自动交付"}</span>
               <span class="pay-check-card__state" id="payAgreeState">必选 · 点此勾选</span>
             </span>
             <span class="pay-check-card__text">${escapeHTML(agreeText)}</span>
@@ -2342,7 +2471,7 @@
       try {
         const ord = await reqJSON("/api/orders/create", {
           method: "POST",
-          body: { sku: sku.id, qty, agreed: true },
+          body: { sku: sku.id, qty, agreed: true, delivery_mode: dmode },
         });
         renderPayQrView(ord);
       } catch (err) {
@@ -2480,8 +2609,34 @@
     `;
   }
 
+  function openDouyinOwnerModal() {
+    clearTimers();
+    openModal();
+    panelHead.textContent = "人工发货 · 包登反重力对接";
+    panelTitle.textContent = DOUYIN_OWNER_NAME;
+    panelBody.innerHTML = `
+      <div class="dy-modal">
+        <p class="dy-modal__warn">${DOUYIN_OWNER_NOTICE}</p>
+        <div class="dy-modal__qr">
+          <img src="${DOUYIN_OWNER_QR}" alt="抖音号 ${DOUYIN_OWNER_ID} 二维码" loading="lazy">
+        </div>
+        <div class="dy-modal__num">抖音号：<strong>${DOUYIN_OWNER_ID}</strong></div>
+        <p class="dy-modal__tip">拍【人工包登】商品付款后，复制本站 BT 订单号并打开抖音扫一扫或搜索抖音号发给我即可。</p>
+        <div class="btn-row" style="width:100%">
+          <button class="btn-solid" type="button" data-copy="${DOUYIN_OWNER_ID}" data-copy-msg="已复制抖音号 ${DOUYIN_OWNER_ID}">一键复制抖音号</button>
+        </div>
+      </div>
+    `;
+  }
+
   claimBtn?.addEventListener("click", () => openClaimModal());
   douyinQrBtn?.addEventListener("click", () => openDouyinGroupModal());
+  douyinOwnerQrBtn?.addEventListener("click", () => openDouyinOwnerModal());
+  $("#stockScroller")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-copy]");
+    if (!btn) return;
+    copyText(btn.dataset.copy, btn.dataset.copyMsg || "已复制到剪贴板");
+  });
 
   /* --------------------------------------------------------------------------
      10. 启动入口

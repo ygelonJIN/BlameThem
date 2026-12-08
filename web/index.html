@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&family=JetBrains+Mono:wght@400;500;700;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./tokens.css?v=20261205f">
-  <link rel="stylesheet" href="./style.css?v=20261207c">
+  <link rel="stylesheet" href="./style.css?v=20261208e">
 </head>
 <body class="is-locked">
 
@@ -249,7 +249,7 @@
             <div class="section-head__right">
               <div class="filter-bar" role="tablist" aria-label="库存筛选">
                 <button class="filter-btn is-active" type="button" data-filter="all" role="tab" aria-selected="true">全部</button>
-                <button class="filter-btn" type="button" data-filter="available" role="tab" aria-selected="false">仅有货</button>
+                <button class="filter-btn" type="button" data-filter="available" role="tab" aria-selected="false">自助有货</button>
               </div>
               <div class="stock-summary" id="stockCount">正在加载库存…</div>
             </div>
@@ -343,18 +343,18 @@
       <div class="g-entries" role="tablist" aria-label="教程入口">
         <button class="g-entry is-active" type="button" data-guide-mode="order" role="tab" aria-selected="true">
           <span class="g-entry__name">下单与发货</span>
-          <span class="g-entry__desc">支付宝扫码 · 24小时全自动秒发</span>
+          <span class="g-entry__desc">自助秒发（无售后） · 人工包登（+20元）</span>
         </button>
         <button class="g-entry" type="button" data-guide-mode="account" role="tab" aria-selected="false">
           <span class="g-entry__name">账号使用</span>
-          <span class="g-entry__desc">Google 登录 · 2FA · 7天加固 · 地区风控</span>
+          <span class="g-entry__desc">RT直导 · 扫码风控 · 2FA · 7天加固</span>
         </button>
       </div>
 
       <div class="g-fmt" data-guide-fmt="order">
         <span class="g-fmt__label">交易流程</span>
         <div class="g-fmt__code">
-          <b>挑选现货</b><i>→</i><b>勾选确认条款</b><i>→</i><b class="is-key">支付宝扫码付款</b><i>→</i><b>页面自动秒发 / 凭单号复查</b>
+          <b>选自助/人工商品</b><i>→</i><b>勾选确认条款</b><i>→</i><b class="is-key">支付宝扫码付款</b><i>→</i><b>自助秒发 / 人工凭单号找 allforhumans</b>
         </div>
       </div>
 
@@ -374,7 +374,7 @@
           </div>
           <div class="g-fmt__row">
             <span class="g-fmt__tag">4</span>
-            <span class="g-fmt__code"><b>Google账号</b><i>----</i><b>密码</b><i>----</i><b class="is-key">2FA密钥</b><i>----</i><b>Refresh token</b></span>
+            <span class="g-fmt__code"><b>Google账号</b><i>----</i><b>密码</b><i>----</i><b class="is-key">2FA密钥</b><i>----</i><b class="is-key">Refresh token</b></span>
           </div>
         </div>
       </div>
@@ -401,8 +401,8 @@
             <article class="g-step-card">
               <div class="g-step-card__top">
                 <div class="g-step-card__num">01</div>
-                <h4 class="g-step-card__h">挑选现货商品</h4>
-                <p class="g-step-card__p">前往第 4 页 <strong>现货清单</strong> 点击你要购买的商品，确认库存与价格后点击<strong>立即购买</strong>。</p>
+                <h4 class="g-step-card__h">点进商品选：自助秒发 / 人工包登</h4>
+                <p class="g-step-card__p">前往第 4 页 <strong>现货清单</strong> 点进商品，自由选择<strong>自助秒发（绝无售后、自己想办法登录）</strong>或<strong>人工包登（+20 元、现场做号约 2～3 小时、非秒回、包登反重力）</strong>。</p>
               </div>
               <div class="g-step-card__foot">
                 <button class="g-ext-link g-ext-link--btn" type="button" data-guide-action="goto-stock">去现货清单 →</button>
@@ -431,11 +431,11 @@
             <article class="g-step-card">
               <div class="g-step-card__top">
                 <div class="g-step-card__num">04</div>
-                <h4 class="g-step-card__h">原页面自动秒发</h4>
-                <p class="g-step-card__p">付款到账后无需人工等待，当前页面会在 <strong>2～5 秒内自动刷新并弹出完整账号凭据</strong>。</p>
+                <h4 class="g-step-card__h">自助秒发 / 人工凭单号现做</h4>
+                <p class="g-step-card__p"><strong>自助单</strong>付款后 2～5 秒自动弹号（无售后、自行登录）；<strong>人工包登单</strong>付款后复制 <strong>BT 订单号</strong>发抖音 <strong>allforhumans</strong>，按序现场做号（约 2～3 小时、非秒回、急单勿拍），做出必包登反重力。</p>
               </div>
               <div class="g-step-card__foot">
-                <span class="g-step-card__meta">24 小时全自动发货 · 无需人工守候</span>
+                <button class="g-ext-link g-ext-link--btn" type="button" data-guide-action="open-owner-qr">抖音 allforhumans 二维码 →</button>
               </div>
             </article>
           </div>
@@ -483,8 +483,8 @@
             <div class="g-risk-item">
               <span class="g-risk-item__num">01</span>
               <div class="g-risk-item__body">
-                <strong>一次性数字交付，售出不退不换、无任何售后</strong>
-                <p>虚拟商品一经系统自动发放即无法回收，拍前请务必看清商品说明与价格，确认接受再付款。</p>
+                <strong>自助发货绝无售后不包登 · 人工现做非秒回（急单勿拍）</strong>
+                <p>自助单发出后自行解决梯子与登录，触发风控概不负责；选 <strong>+20 元人工包登</strong>需现场做号（约 2～3 小时、非秒回），付款后复制 BT 单号发抖音 <code>allforhumans</code> 按序现做，做出必包登反重力。</p>
               </div>
             </div>
             <div class="g-risk-item">
@@ -510,32 +510,33 @@
             <article class="g-step-card">
               <div class="g-step-card__top">
                 <div class="g-step-card__num">01</div>
-                <h4 class="g-step-card__h">获取 2FA 验证码（格式 1 / 2 / 4）</h4>
-                <p class="g-step-card__p">含 <code>2FA密钥</code> 的账号，把密钥段粘贴到工具站生成 6 位动态码（<strong>格式 4 取第 3 段，忽略末段 Refresh token</strong>）。<strong>格式 3（无 2FA）跳过本步直接登录</strong>。</p>
+                <h4 class="g-step-card__h">首选：拿到号直接 RT 导入（Antigravity Tools）</h4>
+                <p class="g-step-card__p">含 <code>Refresh token</code> 的账号（<strong>格式 4 取第 4 段</strong>），<strong>拿到后直接用 <code>Antigravity Tools</code> 导入 Refresh token 登录反重力</strong>，尽量避免直接去网页输账密，大幅降低风控概率。</p>
               </div>
               <div class="g-step-card__foot">
-                <a class="g-ext-link" href="https://2fa.live" target="_blank" rel="noopener noreferrer">2fa.live ↗</a>
-                <a class="g-ext-link" href="https://2fa.fun" target="_blank" rel="noopener noreferrer">2fa.fun ↗</a>
+                <span class="g-step-card__meta">反重力首选 RT 直导 · 工具请自行准备</span>
               </div>
             </article>
             <article class="g-step-card">
               <div class="g-step-card__top">
                 <div class="g-step-card__num">02</div>
-                <h4 class="g-step-card__h">输入账密登录</h4>
-                <p class="g-step-card__p">打开 Google 登录页输入账号密码。首次登录若弹出绑定手机号、住址等提示，直接点<strong>跳过</strong>。</p>
+                <h4 class="g-step-card__h">重要警告：梯子不稳定会触发扫码风控</h4>
+                <p class="g-step-card__p"><strong>梯子不稳定、万人机场或频繁切 IP 直接网页登 Google，极易触发 Google 手机扫码风控（QR 核验）且无法绕过</strong>。自助发货无售后，不稳勿盲登；不会弄请拍 +20 元人工包登版。</p>
               </div>
               <div class="g-step-card__foot">
-                <a class="g-ext-link" href="https://accounts.google.com/" target="_blank" rel="noopener noreferrer">Google 登录页 ↗</a>
+                <button class="g-ext-link g-ext-link--btn" type="button" data-guide-action="open-owner-qr">人工包登抖音 allforhumans →</button>
               </div>
             </article>
             <article class="g-step-card">
               <div class="g-step-card__top">
                 <div class="g-step-card__num">03</div>
-                <h4 class="g-step-card__h">通过安全验证</h4>
-                <p class="g-step-card__p"><strong>格式 1 / 2 / 4</strong> 选「身份验证器」填 6 位动态码；<strong>格式 3</strong> 若提示验证，选「确认辅助邮箱」填入发货辅助邮箱即可。</p>
+                <h4 class="g-step-card__h">网页账密 + 2FA / 辅助邮箱登录（无 RT 时）</h4>
+                <p class="g-step-card__p">含 <code>2FA密钥</code> 的号先去工具站生成 6 位动态码，登 Google 选「身份验证器」填入；<strong>格式 3（无 2FA）</strong>选「确认辅助邮箱」填入发货辅助邮箱。首次弹绑手机直接点<strong>跳过</strong>。</p>
               </div>
               <div class="g-step-card__foot">
-                <span class="g-step-card__meta">按所发格式对应验证</span>
+                <a class="g-ext-link" href="https://2fa.live" target="_blank" rel="noopener noreferrer">2fa.live ↗</a>
+                <a class="g-ext-link" href="https://2fa.fun" target="_blank" rel="noopener noreferrer">2fa.fun ↗</a>
+                <a class="g-ext-link" href="https://accounts.google.com/" target="_blank" rel="noopener noreferrer">Google 登录 ↗</a>
               </div>
             </article>
             <article class="g-step-card">
@@ -626,8 +627,8 @@
             <div class="g-risk-item">
               <span class="g-risk-item__num">04</span>
               <div class="g-risk-item__body">
-                <strong>固定环境，严禁跨国乱跳 IP</strong>
-                <p>保持固定设备、固定浏览器、固定纯净节点；短时间高频切换节点或集中批量修改资料，是触发风控封号的头号原因。</p>
+                <strong>梯子不稳定必触发扫码风控，后果自负</strong>
+                <p>保持固定设备、固定浏览器、固定纯净节点，严禁万人机场或短时间跨国乱跳 IP；网页直登一旦触发 Google 手机扫码核验几乎无法救回，<strong>自助商品无售后、不补号</strong>。</p>
               </div>
             </div>
           </div>
@@ -755,6 +756,6 @@
   <script src="./vendor/Flip.min.js"></script>
   <script src="./shaders.js?v=20261205f"></script>
   <script src="./qrcode.min.js?v=1.4.4"></script>
-  <script src="./app.js?v=20261207c"></script>
+  <script src="./app.js?v=20261208e"></script>
 </body>
 </html>

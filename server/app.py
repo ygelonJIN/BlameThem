@@ -366,7 +366,8 @@ CREATE TABLE IF NOT EXISTS orders (
   copy_count     INTEGER NOT NULL DEFAULT 0,
   copy_ip        TEXT DEFAULT '',
   confirmed_at   INTEGER,
-  note           TEXT DEFAULT ''
+  note           TEXT DEFAULT '',
+  delivery_mode  TEXT NOT NULL DEFAULT 'auto'
 );
 CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status, created_at DESC);
@@ -557,6 +558,7 @@ def migrate() -> None:
             ("copy_count", "INTEGER NOT NULL DEFAULT 0"),
             ("copy_ip", "TEXT DEFAULT ''"),
             ("note", "TEXT DEFAULT ''"),
+            ("delivery_mode", "TEXT NOT NULL DEFAULT 'auto'"),
         ):
             if col not in order_cols:
                 c.execute(f"ALTER TABLE orders ADD COLUMN {col} {ty}")
@@ -692,35 +694,41 @@ def _fulfill_order_tx(
                 return {"ok": True, "already": True, "order_no": order_no}
 
             qty = max(1, int(orow["qty"] or 1))
-            st_rows = c.execute(
-                "SELECT id, payload FROM stock WHERE sku=? AND status='available' ORDER BY id ASC LIMIT ?",
-                (orow["sku"], qty),
-            ).fetchall()
-            if len(st_rows) < qty:
-                c.execute("ROLLBACK")
-                raise HTTPException(409, f"可用库存不足：订单 {order_no} 需要 {qty} 条，当前仅剩 {len(st_rows)} 条")
-
-            unit_cents = int(round(int(orow["amount"]) / qty))
-            plains: list[str] = []
-            for sr in st_rows:
-                cur = c.execute(
-                    "UPDATE stock SET status='sold', locked_at=?, sold_at=?, order_no=?, sold_price=? WHERE id=? AND status='available'",
-                    (now, now, order_no, unit_cents, sr["id"]),
-                )
-                if cur.rowcount != 1:
-                    c.execute("ROLLBACK")
-                    raise HTTPException(409, "库存状态并发变化，请重试")
-                try:
-                    plains.append(dec(sr["payload"], b"stock"))
-                except Exception:
-                    plains.append("[解密失败]")
-
-            joined = "\n---\n".join(plains)
-            d_sha = hashlib.sha256(joined.encode("utf-8")).hexdigest()
-            first_mask = mask_delivered_text(plains[0] if plains else "")
-            d_mask = f"{first_mask} 等 {qty} 件" if qty > 1 else first_mask
+            dmode = str(orow["delivery_mode"] or "auto").strip().lower()
             final_money = actual_money or orow["actual_money"] or f"{int(orow['amount']) / 100:.2f}"
             final_note = (note or orow["note"] or "").strip()[:300]
+
+            if dmode == "manual":
+                d_sha = hashlib.sha256(f"MANUAL:{order_no}:{p_at}:{qty}".encode("utf-8")).hexdigest()
+                d_mask = f"人工现做包登单（待交付 · {qty} 件）"
+            else:
+                st_rows = c.execute(
+                    "SELECT id, payload FROM stock WHERE sku=? AND status='available' ORDER BY id ASC LIMIT ?",
+                    (orow["sku"], qty),
+                ).fetchall()
+                if len(st_rows) < qty:
+                    c.execute("ROLLBACK")
+                    raise HTTPException(409, f"可用库存不足：订单 {order_no} 需要 {qty} 条，当前仅剩 {len(st_rows)} 条")
+
+                unit_cents = int(round(int(orow["amount"]) / qty))
+                plains: list[str] = []
+                for sr in st_rows:
+                    cur = c.execute(
+                        "UPDATE stock SET status='sold', locked_at=?, sold_at=?, order_no=?, sold_price=? WHERE id=? AND status='available'",
+                        (now, now, order_no, unit_cents, sr["id"]),
+                    )
+                    if cur.rowcount != 1:
+                        c.execute("ROLLBACK")
+                        raise HTTPException(409, "库存状态并发变化，请重试")
+                    try:
+                        plains.append(dec(sr["payload"], b"stock"))
+                    except Exception:
+                        plains.append("[解密失败]")
+
+                joined = "\n---\n".join(plains)
+                d_sha = hashlib.sha256(joined.encode("utf-8")).hexdigest()
+                first_mask = mask_delivered_text(plains[0] if plains else "")
+                d_mask = f"{first_mask} 等 {qty} 件" if qty > 1 else first_mask
 
             c.execute(
                 """UPDATE orders
@@ -906,10 +914,14 @@ def api_restock_request(sku_id: str, req: Request):
     return {"ok": True, "already_requested": added == 0}
 
 
+MANUAL_SURCHARGE_CENTS = 2000
+
+
 class OrderCreateIn(BaseModel):
     sku: str
     qty: int = 1
     agreed: bool = False
+    delivery_mode: str = "auto"
 
 
 class ClaimIn(BaseModel):
@@ -943,17 +955,23 @@ def api_create_order(body: OrderCreateIn, req: Request):
     if qty < 1:
         raise HTTPException(400, "购买数量至少为 1")
 
-    avail = q1("SELECT COUNT(*) n FROM stock WHERE sku=? AND status='available'", (sid,))["n"]
-    if avail < 1:
-        raise HTTPException(409, "该商品暂时缺货，请稍后再试")
-    if qty > avail:
-        raise HTTPException(409, f"库存不足：当前最多可购买 {avail} 件")
+    dmode = "manual" if str(body.delivery_mode or "").strip().lower() == "manual" else "auto"
+    if dmode == "manual":
+        if qty > 20:
+            raise HTTPException(400, "单次人工现做订单最多 20 件")
+    else:
+        avail = q1("SELECT COUNT(*) n FROM stock WHERE sku=? AND status='available'", (sid,))["n"]
+        if avail < 1:
+            raise HTTPException(409, "自助现货暂时缺货，可切换「人工包登」现场现做")
+        if qty > avail:
+            raise HTTPException(409, f"自助库存不足：当前最多可购买 {avail} 件")
 
     now = int(time.time())
     pr = resolve_sku_pricing(srow, now)
-    unit_cents = pr["effective_cents"]
+    unit_cents = pr["effective_cents"] + (MANUAL_SURCHARGE_CENTS if dmode == "manual" else 0)
     amount_cents = unit_cents * qty
     money_str = f"{amount_cents / 100:.2f}"
+    order_sku_title = f"{srow['title']}（人工包登）" if dmode == "manual" else srow["title"]
 
     order_no = gen_id("BT")
     pay_name = cfg_pay_name()
@@ -1007,12 +1025,12 @@ def api_create_order(body: OrderCreateIn, req: Request):
              order_no, sku, sku_title, pay_name, qty, amount, actual_money, pay_type,
              epay_trade_no, pay_url, qrcode_url, address, secret_hash, status,
              created_at, expires_at, ip_tag, client_ip, client_ua,
-             agreed_at, agree_ver, agree_text
-           ) VALUES(?,?,?,?,?,?,?,'alipay',?,?,?,'ALIPAY','','pending',?,?,?,?,?,?,?,?)""",
+             agreed_at, agree_ver, agree_text, delivery_mode
+           ) VALUES(?,?,?,?,?,?,?,'alipay',?,?,?,'ALIPAY','','pending',?,?,?,?,?,?,?,?,?)""",
         (
             order_no,
             sid,
-            srow["title"],
+            order_sku_title,
             pay_name,
             qty,
             amount_cents,
@@ -1028,6 +1046,7 @@ def api_create_order(body: OrderCreateIn, req: Request):
             now,
             AGREE_VER,
             agree_text,
+            dmode,
         ),
     )
 
@@ -1035,7 +1054,8 @@ def api_create_order(body: OrderCreateIn, req: Request):
         "ok": True,
         "order_no": order_no,
         "sku": sid,
-        "sku_title": srow["title"],
+        "sku_title": order_sku_title,
+        "delivery_mode": dmode,
         "pay_name": pay_name,
         "qty": qty,
         "unit_amount": unit_cents / 100,
@@ -1160,6 +1180,7 @@ def _record_view_and_build_delivery(order_no: str, req: Request) -> dict[str, An
         "order_no": row["order_no"],
         "sku": row["sku"],
         "sku_title": row["sku_title"] or row["sku"],
+        "delivery_mode": row["delivery_mode"] or "auto",
         "qty": row["qty"] or 1,
         "amount": row["amount"] / 100,
         "actual_money": row["actual_money"] or f"{row['amount'] / 100:.2f}",
@@ -2405,12 +2426,13 @@ def admin_orders(q_str: str = "", status: str = "", limit: int = 120, _: None = 
         args.append(st)
     where = ("WHERE " + " AND ".join(conds)) if conds else ""
     rows = q(
-        f"""SELECT order_no, sku, sku_title, pay_name, qty, amount, actual_money, pay_type,
-                   epay_trade_no, api_trade_no, status, created_at, paid_at, delivered_at,
-                   agreed_at, client_ip, first_view_at, last_claim_at, claim_count,
-                   first_copy_at, copy_count, note
-            FROM orders {where}
-            ORDER BY created_at DESC LIMIT ?""",
+        f"""SELECT o.order_no, o.sku, o.sku_title, o.pay_name, o.qty, o.amount, o.actual_money, o.pay_type,
+                   o.epay_trade_no, o.api_trade_no, o.status, o.created_at, o.paid_at, o.delivered_at,
+                   o.agreed_at, o.client_ip, o.first_view_at, o.last_claim_at, o.claim_count,
+                   o.first_copy_at, o.copy_count, o.note, o.delivery_mode,
+                   (SELECT COUNT(*) FROM stock s WHERE s.order_no = o.order_no AND s.status = 'sold') AS delivered_items_count
+            FROM orders o {where}
+            ORDER BY o.created_at DESC LIMIT ?""",
         tuple(args) + (max(1, min(limit, 500)),),
     )
     return {
@@ -2419,6 +2441,8 @@ def admin_orders(q_str: str = "", status: str = "", limit: int = 120, _: None = 
                 "order_no": r["order_no"],
                 "sku": r["sku"],
                 "sku_title": r["sku_title"] or r["sku"],
+                "delivery_mode": r["delivery_mode"] or "auto",
+                "delivered_items_count": int(r["delivered_items_count"] or 0),
                 "pay_name": r["pay_name"] or cfg_pay_name(),
                 "qty": r["qty"] or 1,
                 "amount": r["amount"] / 100,
@@ -2527,6 +2551,80 @@ def admin_order_fulfill(order_no: str, body: OrderFulfillIn, _: None = Depends(a
     note = (body.note or "店主核对支付宝到账后人工补单").strip()[:200]
     res = _fulfill_order_tx(ono, actual_money=(body.actual_money or "").strip(), note=note)
     return {"ok": True, "already": res["already"], "order_no": ono}
+
+
+class OrderBackfillIn(BaseModel):
+    items: list[str] = []
+    cost_yuan: float | None = None
+    cost_note: str = ""
+    order_note: str = ""
+
+
+@app.post("/api/admin/orders/{order_no}/backfill")
+def admin_order_backfill(order_no: str, body: OrderBackfillIn, _: None = Depends(admin_guard)):
+    """人工包登单回填现做账号，并可选顺手记一笔成本到 purchase_costs。"""
+    ono = normalize_order_no(order_no)
+    clean_items = [str(s).strip() for s in (body.items or []) if str(s).strip()]
+    cost_cents = int(round(float(body.cost_yuan) * 100)) if (body.cost_yuan is not None and float(body.cost_yuan) > 0) else 0
+    if not clean_items and cost_cents <= 0:
+        raise HTTPException(400, "请至少填写现做账号凭据或本单成本")
+
+    now = int(time.time())
+    today_str = time.strftime("%Y-%m-%d", time.localtime(now))
+    with DB_LOCK, closing(conn()) as c:
+        try:
+            c.execute("BEGIN IMMEDIATE")
+            orow = c.execute("SELECT * FROM orders WHERE order_no=?", (ono,)).fetchone()
+            if not orow:
+                c.execute("ROLLBACK")
+                raise HTTPException(404, "订单不存在")
+            if orow["status"] != "delivered":
+                c.execute("ROLLBACK")
+                raise HTTPException(409, "仅已付款/已发货订单支持回填账号")
+
+            dmode = str(orow["delivery_mode"] or "auto").strip().lower()
+            qty = max(1, int(orow["qty"] or 1))
+            saved_items = 0
+            if clean_items:
+                if dmode == "manual":
+                    c.execute("DELETE FROM stock WHERE order_no=? AND status='sold'", (ono,))
+                unit_cents = int(round(int(orow["amount"]) / max(1, len(clean_items))))
+                for txt in clean_items:
+                    c.execute(
+                        "INSERT INTO stock(sku, payload, status, locked_at, sold_at, order_no, sold_price) VALUES(?, ?, 'sold', ?, ?, ?, ?)",
+                        (orow["sku"], enc(txt, b"stock"), now, now, ono, unit_cents),
+                    )
+                saved_items = len(clean_items)
+                joined = "\n---\n".join(clean_items)
+                d_sha = hashlib.sha256(joined.encode("utf-8")).hexdigest()
+                first_mask = mask_delivered_text(clean_items[0])
+                d_mask = f"{first_mask} 等 {saved_items} 件" if saved_items > 1 else first_mask
+                final_note = (body.order_note or orow["note"] or "").strip()[:300]
+                c.execute(
+                    """UPDATE orders
+                       SET delivered_sha=?, delivered_mask=?, delivered_at=COALESCE(delivered_at, ?), note=?
+                       WHERE order_no=?""",
+                    (d_sha, d_mask, now, final_note, ono),
+                )
+            elif body.order_note:
+                c.execute("UPDATE orders SET note=? WHERE order_no=?", (body.order_note.strip()[:300], ono))
+
+            cost_id = None
+            if cost_cents > 0:
+                cnote = (body.cost_note or f"人工现做成本 · {ono}").strip()[:200]
+                cur = c.execute(
+                    "INSERT INTO purchase_costs(amount, note, category, qty, cost_date, created_at) VALUES(?,?,?,?,?,?)",
+                    (cost_cents, cnote, "account", saved_items or qty, today_str, now),
+                )
+                cost_id = cur.lastrowid
+
+            c.execute("COMMIT")
+            return {"ok": True, "order_no": ono, "saved_items": saved_items, "cost_id": cost_id}
+        except HTTPException:
+            raise
+        except Exception:
+            c.execute("ROLLBACK")
+            raise
 
 
 @app.get("/api/admin/epay/test")
