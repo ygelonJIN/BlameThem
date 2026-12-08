@@ -2079,20 +2079,19 @@
       container.innerHTML = `
         <div class="order-hero-box order-hero-box--manual">
           <div class="order-hero-box__meta">
-            <span class="order-hero-box__lbl">① 必做：复制下方订单号，发抖音 <strong>${DOUYIN_OWNER_ID}</strong> 给我</span>
+            <span class="order-hero-box__lbl">第一步 · 复制本站订单号</span>
             <strong class="order-hero-box__no">${escapeHTML(ono)}</strong>
           </div>
           <button type="button" class="btn-solid order-hero-box__btn" data-copy="${escapeHTML(ono)}" data-copy-msg="已复制订单号 ${escapeHTML(ono)}">复制订单号</button>
         </div>
         <div class="manual-deliver">
-          <div class="manual-deliver__lead">复制上方订单号发抖音 <strong>${DOUYIN_OWNER_ID}</strong>，按序现场做号（约 <strong>2～3 小时</strong>，非秒回），<strong>做出必包登反重力</strong>。</div>
+          <div class="manual-deliver__lead">第二步 · 发给抖音 <strong>${DOUYIN_OWNER_ID}</strong>，按序现场做号（约 <strong>2～3 小时</strong>，非秒回），<strong>做出必包登反重力</strong>。</div>
           <div class="dy-modal__qr">
             <img src="${DOUYIN_OWNER_QR}" alt="抖音号 ${DOUYIN_OWNER_ID} 二维码" loading="lazy">
           </div>
           <div class="dy-modal__num">抖音号：<strong>${DOUYIN_OWNER_ID}</strong></div>
           <div class="btn-row" style="width:100%">
-            <button class="btn-solid" type="button" data-copy="${escapeHTML(ono)}" data-copy-msg="已复制订单号 ${escapeHTML(ono)}">一键复制订单号</button>
-            <button class="btn-ghost" type="button" data-copy="${DOUYIN_OWNER_ID}" data-copy-msg="已复制抖音号 ${DOUYIN_OWNER_ID}">复制抖音号</button>
+            <button class="btn-solid" type="button" data-copy="${DOUYIN_OWNER_ID}" data-copy-msg="已复制抖音号 ${DOUYIN_OWNER_ID}">复制抖音号 ${DOUYIN_OWNER_ID}</button>
           </div>
         </div>
         <p class="deliver-note">
