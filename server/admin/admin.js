@@ -3370,10 +3370,9 @@
      工作台（渠道双网址 / 卡密池 / 账号加工 / 一键铺货入库）
      ========================================================================= */
   const WB_SITE_TYPE = {
-    verify: { label: "反重力", cls: "is-paper" },
+    verify: { label: "反重力", cls: "verified" },
     pro: { label: "Pro", cls: "is-red" },
-    account: { label: "买号", cls: "is-paper" },
-    tool: { label: "工具", cls: "" },
+    account: { label: "买号", cls: "pending" },
   };
 
   function wbGetSite(siteId) {
@@ -3475,7 +3474,6 @@
               <option value="verify">反重力</option>
               <option value="pro">Pro</option>
               <option value="account">买号</option>
-              <option value="tool">工具</option>
             </select>
           </div>
           <div class="field">
@@ -3565,7 +3563,6 @@
                   <option value="verify" ${s.type === "verify" ? "selected" : ""}>反重力</option>
                   <option value="pro" ${s.type === "pro" ? "selected" : ""}>Pro</option>
                   <option value="account" ${s.type === "account" ? "selected" : ""}>买号</option>
-                  <option value="tool" ${s.type === "tool" ? "selected" : ""}>工具</option>
                 </select>
               </div>
               <div class="field">
