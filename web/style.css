@@ -3894,71 +3894,107 @@ body.is-gate-open .progress {
 }
 
 /* ============================================================================
-   防失联抖音群条（现货清单页底部）+ 二维码弹窗 + 发货页防失联提示
+   现货页顶部极简通栏条（防失联抖音群）+ 二维码弹窗 + 发货页防失联提示
    ============================================================================ */
-.stock-group {
-  margin-top: 22px;
-  padding: 14px 18px;
+.slide--stock .section-head {
+  margin-bottom: clamp(1rem, 1.8vw, 1.5rem);
+}
+.stock-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px 20px;
-  background: rgba(11, 11, 10, 0.78);
+  gap: 12px 24px;
+  padding: 15px 20px;
+  margin-bottom: clamp(1.25rem, 2.2vw, 1.85rem);
+  background: rgba(11, 11, 10, 0.88);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  border: 1px solid rgba(243, 239, 231, 0.22);
-  border-left: 3px solid var(--red);
+  border: 1px solid rgba(243, 239, 231, 0.32);
+  color: var(--paper);
 }
-.stock-group__left {
+.stock-bar__left {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 14px;
+  gap: 8px 10px;
   min-width: 0;
 }
-.stock-group__tag {
-  font-family: var(--f-mono);
-  font-size: 0.76rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  color: var(--red);
-  white-space: nowrap;
-}
-.stock-group__desc {
-  margin: 0;
-  font-size: 0.84rem;
-  line-height: 1.5;
-  color: rgba(243, 239, 231, 0.78);
-}
-.stock-group__right {
-  display: flex;
+.stock-bar__badge {
+  display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 10px 14px;
-  margin-left: auto;
-}
-.stock-group__id {
-  font-family: var(--f-mono);
-  font-size: 0.82rem;
-  color: var(--dim);
+  padding: 0.28em 0.62em;
+  background: var(--red);
+  color: #ffffff;
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1.15;
   white-space: nowrap;
 }
-.stock-group__id strong {
-  color: var(--paper);
+.stock-bar__tag {
+  font-size: 0.98rem;
   font-weight: 800;
   letter-spacing: 0.04em;
+  color: #fff;
+  white-space: nowrap;
 }
-.stock-group__actions {
-  display: inline-flex;
-  border: 1px solid var(--line-strong);
-}
-.stock-group__qr-btn {
+.stock-bar__num {
+  font-family: var(--f-mono);
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
   color: var(--paper);
+  white-space: nowrap;
 }
-.stock-group__qr-btn:hover {
+.stock-bar__right {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+.stock-bar__note {
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: #ffffff;
+  letter-spacing: 0.03em;
+  line-height: 1.45;
+}
+.stock-bar__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 6px;
+}
+.stock-bar__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 14px;
+  background: rgba(243, 239, 231, 0.06);
+  border: 1px solid rgba(243, 239, 231, 0.48);
+  font-size: 0.86rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.1;
+  color: #ffffff;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.2s var(--ease), color 0.2s var(--ease), border-color 0.2s var(--ease);
+}
+.stock-bar__btn:hover {
   background: var(--paper);
+  border-color: var(--paper);
   color: var(--ink);
+}
+.stock-bar__btn--qr {
+  background: var(--paper);
+  border-color: var(--paper);
+  color: var(--ink);
+}
+.stock-bar__btn--qr:hover {
+  background: var(--red);
+  border-color: var(--red);
+  color: #ffffff;
 }
 
 .dy-modal {
@@ -4354,13 +4390,29 @@ body.is-gate-open .progress {
     grid-template-columns: 1fr;
     gap: 8px;
   }
-  .stock-group {
+  .stock-bar {
     padding: 12px 14px;
-    align-items: flex-start;
+    gap: 10px;
   }
-  .stock-group__right {
+  .stock-bar__left {
+    width: 100%;
+    gap: 8px;
+  }
+  .stock-bar__actions {
     margin-left: 0;
     width: 100%;
-    justify-content: space-between;
+  }
+  .stock-bar__btn {
+    flex: 1;
+    padding: 8px 12px;
+  }
+  .stock-bar__right {
+    margin-left: 0;
+    width: 100%;
+    padding-top: 10px;
+    border-top: 1px solid rgba(243, 239, 231, 0.16);
+  }
+  .stock-bar__note {
+    font-size: 0.88rem;
   }
 }

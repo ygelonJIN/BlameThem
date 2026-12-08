@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&family=JetBrains+Mono:wght@400;500;700;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./tokens.css?v=20261205f">
-  <link rel="stylesheet" href="./style.css?v=20261208z4">
+  <link rel="stylesheet" href="./style.css?v=20261208z21">
 </head>
 <body class="is-locked">
 
@@ -245,31 +245,24 @@
             <div class="section-head__left">
               <h2 class="section-title">现货清单</h2>
             </div>
+          </div>
 
-            <div class="section-head__right">
-              <div class="filter-bar" role="tablist" aria-label="库存筛选">
-                <button class="filter-btn is-active" type="button" data-filter="all" role="tab" aria-selected="true">全部</button>
-                <button class="filter-btn" type="button" data-filter="available" role="tab" aria-selected="false">自助有货</button>
+          <div class="stock-bar js-slide-fade" aria-label="防失联抖音群">
+            <div class="stock-bar__left">
+              <span class="stock-bar__badge">防失联</span>
+              <span class="stock-bar__tag">抖音群</span>
+              <strong class="stock-bar__num" id="groupBarId">997068769557</strong>
+              <div class="stock-bar__actions">
+                <button class="stock-bar__btn" type="button" id="groupBarCopy" data-copy="997068769557" data-copy-msg="已复制抖音群号 997068769557">复制群号</button>
+                <button class="stock-bar__btn stock-bar__btn--qr" type="button" id="douyinQrBtn">扫码进群</button>
               </div>
-              <div class="stock-summary" id="stockCount">正在加载库存…</div>
+            </div>
+            <div class="stock-bar__right">
+              <span class="stock-bar__note">换域名防失联、补货第一时间通知与最新公告，均在群内发布</span>
             </div>
           </div>
 
           <div class="stock-grid" id="grid" aria-busy="true"></div>
-
-          <div class="stock-group" aria-label="防失联抖音群">
-            <div class="stock-group__left">
-              <span class="stock-group__tag">防失联 · 抖音群</span>
-              <p class="stock-group__desc">仅用于防失联、换域名与补货通知。群内无售后、不答疑、不解封。</p>
-            </div>
-            <div class="stock-group__right">
-              <span class="stock-group__id">群号 <strong>997068769557</strong></span>
-              <div class="stock-group__actions">
-                <button class="filter-btn" type="button" data-copy="997068769557" data-copy-msg="已复制抖音群号 997068769557">复制群号</button>
-                <button class="filter-btn stock-group__qr-btn" type="button" id="douyinQrBtn">二维码</button>
-              </div>
-            </div>
-          </div>
         </div>
       </div>
     </section>
@@ -762,6 +755,6 @@
   <script src="./vendor/Flip.min.js"></script>
   <script src="./shaders.js?v=20261205f"></script>
   <script src="./qrcode.min.js?v=1.4.4"></script>
-  <script src="./app.js?v=20261208z2"></script>
+  <script src="./app.js?v=20261208z5"></script>
 </body>
 </html>

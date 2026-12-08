@@ -2093,12 +2093,12 @@
       if (state.pubCfg.douyin_owner_id) DOUYIN_OWNER_ID = state.pubCfg.douyin_owner_id;
       if (state.pubCfg.douyin_group_qr_url) DOUYIN_GROUP_QR = state.pubCfg.douyin_group_qr_url;
       if (state.pubCfg.douyin_owner_qr_url) DOUYIN_OWNER_QR = state.pubCfg.douyin_owner_qr_url;
-      const grpStrong = $(".stock-group__id strong");
-      if (grpStrong) grpStrong.textContent = DOUYIN_GROUP_ID;
-      const grpCopy = $(".stock-group [data-copy]");
-      if (grpCopy) {
-        grpCopy.dataset.copy = DOUYIN_GROUP_ID;
-        grpCopy.dataset.copyMsg = `已复制抖音群号 ${DOUYIN_GROUP_ID}`;
+      const grpBarId = $("#groupBarId");
+      if (grpBarId) grpBarId.textContent = DOUYIN_GROUP_ID;
+      const grpBarCopy = $("#groupBarCopy");
+      if (grpBarCopy) {
+        grpBarCopy.dataset.copy = DOUYIN_GROUP_ID;
+        grpBarCopy.dataset.copyMsg = `已复制抖音群号 ${DOUYIN_GROUP_ID}`;
       }
     } catch {
       state.pubCfg = {
@@ -2669,7 +2669,7 @@
         <div class="dy-modal__num">抖音群号：<strong>${DOUYIN_GROUP_ID}</strong></div>
         <p class="dy-modal__tip">手机端可直接复制群号，打开抖音搜索加群；电脑端可打开抖音扫一扫。</p>
         <div class="btn-row" style="width:100%">
-          <button class="btn-solid" type="button" data-copy="${DOUYIN_GROUP_ID}" data-copy-msg="已复制抖音群号 ${DOUYIN_GROUP_ID}">一键复制群号</button>
+          <button class="btn-solid" type="button" data-copy="${DOUYIN_GROUP_ID}" data-copy-msg="已复制抖音群号 ${DOUYIN_GROUP_ID}">一键复制抖音群号</button>
         </div>
       </div>
     `;
@@ -2707,6 +2707,16 @@
   /* --------------------------------------------------------------------------
      10. 启动入口
      -------------------------------------------------------------------------- */
+  function jumpToSlideImmediate(idx) {
+    const target = Math.max(0, Math.min(totalSlides - 1, idx));
+    slides.forEach((s, i) => {
+      s.classList.remove("is-leaving", "is-entering");
+      s.classList.toggle("is-current", i === target);
+    });
+    state.current = target;
+    syncDeckUI(target);
+  }
+
   function boot() {
     initStockCursor();
     initVisualEngines();
@@ -2716,18 +2726,20 @@
     initMagneticCTA();
     loadPublicConfig();
     loadSkus();
-    syncDeckUI(0);
 
     const params = new URLSearchParams(window.location.search);
     const forceGate = params.get("gate") === "1";
     const returnOrder = (params.get("order") || "").trim();
     if (returnOrder) {
       state.accepted = true;
+      jumpToSlideImmediate(STOCK_IDX);
       closeGate(true);
       setTimeout(() => openClaimModal(returnOrder, true), 120);
     } else if (state.accepted && !forceGate) {
+      jumpToSlideImmediate(STOCK_IDX);
       closeGate(true);
     } else {
+      syncDeckUI(0);
       openGate();
     }
   }
