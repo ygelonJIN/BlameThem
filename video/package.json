@@ -25,7 +25,10 @@
     "render:v18": "remotion render src/index.ts BlameThemKinetic \"out/21_72小时_极致解压动效.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
     "render:v19": "remotion render src/index.ts BlameThemMidnightTaboo \"out/22_半夜别开_CRT关机.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
     "render:v20": "remotion render src/index.ts BlameThemReactor3D \"out/23_反重力额度红了_3D能量核续命.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p --gl=angle",
-    "render:v23": "remotion render src/index.ts BlameThemForge3D \"out/26_账单粉碎_145元与39元3D金属卡.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p --gl=angle"
+    "render:v23": "remotion render src/index.ts BlameThemForge3D \"out/26_账单粉碎_145元与39元3D金属卡.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p --gl=angle",
+    "render:v26": "remotion render src/index.ts BlameThemAutopsy \"out/28_账号死因_法医解剖报告.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
+    "render:v27": "remotion render src/index.ts BlameThemGitLog \"out/29_嘴硬老板_凌晨三点提交.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p",
+    "render:v28": "remotion render src/index.ts BlameThemReversePua \"out/30_反向拿捏_39元真香反转.mp4\" --codec=h264 --crf=16 --pixel-format=yuv420p"
   },
   "dependencies": {
     "@remotion/cli": "4.0.242",

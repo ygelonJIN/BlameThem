@@ -17,7 +17,6 @@
 - `server/` —— 后端：`app.py`、`admin/`（后台 5 页静态资源）、`requirements.txt`、`run.sh`、`sync-prod.sh`、`deploy-pi.sh`、`.env.example`（运行期生成的 `.env`、`.master.key`、`shop.db`、`backups/`、`.venv/` 不入库）
 - `web/` —— 前端静态页（5 页整屏舞台 + WebGL/Canvas 背景），由 server 直接托管
 - `video/` —— 宣发视频 Remotion 工程（`src/`、`scripts/`、`抖音文案.md`；`node_modules/` 与 `out/` 不入库）
-- `.agents/skills/promo-3d-director/` —— 专属 3D 宣发视频导演 Skill（工业建模、9:16 镜头配方、打光后处理、QA 清单）
 - `经验文档/` —— 领域经验，一个领域一篇
 - `不推送/` —— 私人文件放这里，永远不提交
 
@@ -39,8 +38,8 @@
   - 包含什么：5 页索引映射、WebGL 与 2D Canvas 背景分工、第 2 页防遮挡与反向翻页高亮踩坑、第 2 页滚轮/触摸翻页边界卡死坑、`promo.html` 宣发页画幅与改文案要点、双交付交互/人工两步交付页/订单号一键复制/RT与冷门节点自救教程说明
   - 不用读：只改 `server/` 后端逻辑或部署环境时
 - `经验文档/宣发视频制作.md`
-  - 什么时候读：用 `video/` 做新宣发视频、改价/改角标/改台词、用 `ThreeStagePro` 或 Blender 做 3D 宣发片、接 `mimo-v2.5-tts` 配音混音、写抖音推广文案，或排查录屏掉帧、角标遮挡、平台敏感词时
-  - 包含什么：`video/` 工程结构与中文命名规范、非 PPT 内容设计模板、Remotion 制作流程、Three.js (`ThreeStagePro`) 与 Blender 三维升级路线及 `.agents/skills/promo-3d-director/` 导演技能、MiMo-v2.5-TTS 音色分工与语音驱动时间轴/多轨混音、抖音 9:16 安全区与顶栏角标避让、无头录屏与 `#guideModal` 双模式踩坑、抖音敏感词红线
+  - 什么时候读：用 `video/` 做新宣发视频（2D/3D）、改价/改角标/改台词、接 `mimo-v2.5-tts` 配音混音、写抖音推广文案，或排查录屏掉帧、角标遮挡、平台敏感词时
+  - 包含什么：`video/` 工程结构与中文命名规范、非 PPT 内容设计模板、Remotion 与 3D 镜头/运动/质检规范、MiMo-v2.5-TTS 音色分工与语音驱动时间轴/多轨混音、抖音 9:16 安全区与顶栏角标避让、无头录屏与 `#guideModal` 双模式踩坑、抖音敏感词红线
   - 不用读：只改 `server/` 后端或 `web/` 主站业务代码时
 - `经验文档/支付对接.md`
   - 什么时候读：接入或修改 `pay.xioz.cn`（码支付/易支付协议）支付下单、异步回调验签、订单查询、渠道列表或设置支付商品名称（`name`）显示规则时
