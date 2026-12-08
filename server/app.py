@@ -166,6 +166,10 @@ def normalize_order_no(raw: str) -> str:
     return cleaned
 
 
+def normalize_stock_pool(raw: str | None) -> str:
+    return "manual" if str(raw or "").strip().lower() == "manual" else "auto"
+
+
 def mask_delivered_text(plain: str) -> str:
     """生成用于申诉举证单的脱敏摘要（绝不泄露账号密码原文）。"""
     s = re.sub(r"\s+", " ", (plain or "").strip())
@@ -322,6 +326,7 @@ CREATE TABLE IF NOT EXISTS stock (
   sku        TEXT NOT NULL,
   payload    BLOB NOT NULL,            -- AES-GCM 密文
   status     TEXT NOT NULL DEFAULT 'available',   -- available / locked / sold
+  pool       TEXT NOT NULL DEFAULT 'auto',        -- auto(自助仓) / manual(人工仓)
   order_no   TEXT,                     -- MANUAL* 人工出货 / BT* 站内扫码自动发货 / 历史订单
   locked_at  INTEGER,
   sold_at    INTEGER,
@@ -398,9 +403,10 @@ CREATE INDEX IF NOT EXISTS idx_restock_sku ON restock_requests(sku_id);
 
 CREATE TABLE IF NOT EXISTS purchase_costs (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
-  amount     INTEGER NOT NULL,         -- 进货成本（分）
+  amount     INTEGER NOT NULL,         -- 金额（分）
   note       TEXT NOT NULL DEFAULT '',
-  category   TEXT NOT NULL DEFAULT 'other', -- account | verify_key | pro_key | other
+  category   TEXT NOT NULL DEFAULT 'other', -- account | verify_key | pro_key | refund | service | extra | other
+  direction  TEXT NOT NULL DEFAULT 'out',   -- out(支出) | in(其他收入)
   qty        INTEGER NOT NULL DEFAULT 1,
   cost_date  TEXT NOT NULL,            -- YYYY-MM-DD
   created_at INTEGER NOT NULL
@@ -438,6 +444,7 @@ CREATE TABLE IF NOT EXISTS workbench_items (
   pro_key_id       INTEGER,
   stocked_sku      TEXT NOT NULL DEFAULT '',
   stocked_sku_title TEXT NOT NULL DEFAULT '',
+  stocked_pool     TEXT NOT NULL DEFAULT 'auto',
   stocked_stock_id INTEGER,
   stocked_at       INTEGER,
   created_at       INTEGER NOT NULL
@@ -538,6 +545,13 @@ def migrate() -> None:
         stock_cols = {r["name"] for r in c.execute("PRAGMA table_info(stock)")}
         if "sold_price" not in stock_cols:
             c.execute("ALTER TABLE stock ADD COLUMN sold_price INTEGER")
+        if "pool" not in stock_cols:
+            c.execute("ALTER TABLE stock ADD COLUMN pool TEXT NOT NULL DEFAULT 'auto'")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_stock_pool_pick ON stock(sku, pool, status, id)")
+
+        wbi_cols = {r["name"] for r in c.execute("PRAGMA table_info(workbench_items)")}
+        if "stocked_pool" not in wbi_cols:
+            c.execute("ALTER TABLE workbench_items ADD COLUMN stocked_pool TEXT NOT NULL DEFAULT 'auto'")
 
         order_cols = {r["name"] for r in c.execute("PRAGMA table_info(orders)")}
         for col, ty in (
@@ -572,6 +586,8 @@ def migrate() -> None:
             c.execute("ALTER TABLE purchase_costs ADD COLUMN category TEXT NOT NULL DEFAULT 'other'")
         if "qty" not in cost_cols:
             c.execute("ALTER TABLE purchase_costs ADD COLUMN qty INTEGER NOT NULL DEFAULT 1")
+        if "direction" not in cost_cols:
+            c.execute("ALTER TABLE purchase_costs ADD COLUMN direction TEXT NOT NULL DEFAULT 'out'")
 
         wbk_cols = {r["name"] for r in c.execute("PRAGMA table_info(workbench_keys)")}
         if "total_uses" not in wbk_cols:
@@ -707,18 +723,18 @@ def _fulfill_order_tx(
                 d_mask = f"人工现做包登单（待交付 · {qty} 件）"
             else:
                 st_rows = c.execute(
-                    "SELECT id, payload FROM stock WHERE sku=? AND status='available' ORDER BY id ASC LIMIT ?",
+                    "SELECT id, payload FROM stock WHERE sku=? AND pool='auto' AND status='available' ORDER BY id ASC LIMIT ?",
                     (orow["sku"], qty),
                 ).fetchall()
                 if len(st_rows) < qty:
                     c.execute("ROLLBACK")
-                    raise HTTPException(409, f"可用库存不足：订单 {order_no} 需要 {qty} 条，当前仅剩 {len(st_rows)} 条")
+                    raise HTTPException(409, f"自助可用库存不足：订单 {order_no} 需要 {qty} 条，当前自助仓仅剩 {len(st_rows)} 条")
 
                 unit_cents = int(round(int(orow["amount"]) / qty))
                 plains: list[str] = []
                 for sr in st_rows:
                     cur = c.execute(
-                        "UPDATE stock SET status='sold', locked_at=?, sold_at=?, order_no=?, sold_price=? WHERE id=? AND status='available'",
+                        "UPDATE stock SET status='sold', locked_at=?, sold_at=?, order_no=?, sold_price=? WHERE id=? AND pool='auto' AND status='available'",
                         (now, now, order_no, unit_cents, sr["id"]),
                     )
                     if cur.rowcount != 1:
@@ -845,7 +861,8 @@ def health():
         "dev": DEV,
         "mode": "epay_alipay",
         "pay_ready": bool(cfg_epay_pid() and cfg_epay_key()),
-        "stock_available": q1("SELECT COUNT(*) n FROM stock WHERE status='available'")["n"],
+        "stock_available": q1("SELECT COUNT(*) n FROM stock WHERE status='available' AND pool='auto'")["n"],
+        "stock_manual_available": q1("SELECT COUNT(*) n FROM stock WHERE status='available' AND pool='manual'")["n"],
         "orders_delivered": q1("SELECT COUNT(*) n FROM orders WHERE status='delivered'")["n"],
     }
 
@@ -927,7 +944,7 @@ def api_skus():
     rows = q(
         """SELECT s.id, s.title, s.subtitle, s.detail, s.notice, s.price, s.promo_price, s.promo_ends_at,
                   s.badge,
-                  (SELECT COUNT(*) FROM stock k WHERE k.sku = s.id AND k.status='available') AS stock
+                  (SELECT COUNT(*) FROM stock k WHERE k.sku = s.id AND k.status='available' AND k.pool='auto') AS stock
            FROM sku s WHERE s.active=1 ORDER BY s.sort, s.id"""
     )
     items = []
@@ -961,7 +978,7 @@ def api_restock_request(sku_id: str, req: Request):
     if not row:
         raise HTTPException(404, "商品不存在")
 
-    avail = q1("SELECT COUNT(*) n FROM stock WHERE sku=? AND status='available'", (sid,))["n"]
+    avail = q1("SELECT COUNT(*) n FROM stock WHERE sku=? AND status='available' AND pool='auto'", (sid,))["n"]
     if avail > 0:
         return {"ok": True, "already_in_stock": True}
 
@@ -1018,7 +1035,7 @@ def api_create_order(body: OrderCreateIn, req: Request):
         if qty > 20:
             raise HTTPException(400, "单次人工现做订单最多 20 件")
     else:
-        avail = q1("SELECT COUNT(*) n FROM stock WHERE sku=? AND status='available'", (sid,))["n"]
+        avail = q1("SELECT COUNT(*) n FROM stock WHERE sku=? AND status='available' AND pool='auto'", (sid,))["n"]
         if avail < 1:
             raise HTTPException(409, "自助现货暂时缺货，可切换「人工包登」现场现做")
         if qty > avail:
@@ -1465,11 +1482,13 @@ class SkuReorderIn(BaseModel):
 class StockOneIn(BaseModel):
     sku: str
     payload: str
+    pool: str = "auto"
 
 
 class StockBatchIn(BaseModel):
     sku: str
     items: list[str]
+    pool: str = "auto"
 
 
 class StockEditIn(BaseModel):
@@ -1482,13 +1501,15 @@ class StockBatchDeleteIn(BaseModel):
 
 class StockTransferIn(BaseModel):
     ids: list[int]
-    target_sku: str
+    target_sku: str = ""
+    target_pool: str | None = None
 
 
 class StockManualDispatchIn(BaseModel):
     sku: str = ""
     qty: int = 0
     ids: list[int] = []
+    pool: str = "auto"
     unit_price: float | None = None
     note: str = ""
 
@@ -1503,6 +1524,7 @@ class PurchaseCostIn(BaseModel):
     note: str = ""
     cost_date: str = ""
     category: str = "other"
+    direction: str = "out"
     qty: int = 1
 
 
@@ -1545,6 +1567,7 @@ class WorkbenchTrackActionIn(BaseModel):
 class WorkbenchStockPushIn(BaseModel):
     ids: list[int]
     sku: str
+    pool: str = "auto"
 
 
 class WorkbenchIdsIn(BaseModel):
@@ -1681,6 +1704,8 @@ def admin_overview(_: None = Depends(admin_guard)):
     stock_row = q1(
         """SELECT
               SUM(CASE WHEN status='available' THEN 1 ELSE 0 END) AS available,
+              SUM(CASE WHEN status='available' AND COALESCE(pool,'auto')='auto' THEN 1 ELSE 0 END) AS available_auto,
+              SUM(CASE WHEN status='available' AND COALESCE(pool,'auto')='manual' THEN 1 ELSE 0 END) AS available_manual,
               SUM(CASE WHEN status='locked' THEN 1 ELSE 0 END) AS locked,
               SUM(CASE WHEN status='sold' THEN 1 ELSE 0 END) AS sold,
               SUM(CASE WHEN status='sold' AND COALESCE(order_no,'') LIKE 'MANUAL%' THEN 1 ELSE 0 END) AS sold_manual,
@@ -1740,26 +1765,31 @@ def admin_overview(_: None = Depends(admin_guard)):
            FROM orders ORDER BY created_at DESC LIMIT 8"""
     )
 
-    cost_total = q1("SELECT COALESCE(SUM(amount), 0) s, COUNT(*) n FROM purchase_costs")
-    cost_today = q1("SELECT COALESCE(SUM(amount), 0) s, COUNT(*) n FROM purchase_costs WHERE cost_date = ?", (today_str,))
-    cost_week = q1("SELECT COALESCE(SUM(amount), 0) s, COUNT(*) n FROM purchase_costs WHERE cost_date >= ?", (week_str,))
-    cost_cat_rows = q("SELECT COALESCE(category, 'other') AS cat, COALESCE(SUM(amount), 0) AS s, COUNT(*) AS n FROM purchase_costs GROUP BY cat")
+    cost_total = q1("SELECT COALESCE(SUM(amount), 0) s, COUNT(*) n FROM purchase_costs WHERE COALESCE(direction,'out')='out'")
+    cost_today = q1("SELECT COALESCE(SUM(amount), 0) s, COUNT(*) n FROM purchase_costs WHERE COALESCE(direction,'out')='out' AND cost_date = ?", (today_str,))
+    cost_week = q1("SELECT COALESCE(SUM(amount), 0) s, COUNT(*) n FROM purchase_costs WHERE COALESCE(direction,'out')='out' AND cost_date >= ?", (week_str,))
+    extra_in_total = q1("SELECT COALESCE(SUM(amount), 0) s, COUNT(*) n FROM purchase_costs WHERE COALESCE(direction,'out')='in'")
+    extra_in_today = q1("SELECT COALESCE(SUM(amount), 0) s, COUNT(*) n FROM purchase_costs WHERE COALESCE(direction,'out')='in' AND cost_date = ?", (today_str,))
+    extra_in_week = q1("SELECT COALESCE(SUM(amount), 0) s, COUNT(*) n FROM purchase_costs WHERE COALESCE(direction,'out')='in' AND cost_date >= ?", (week_str,))
+    cost_cat_rows = q("SELECT COALESCE(category, 'other') AS cat, COALESCE(SUM(amount), 0) AS s, COUNT(*) AS n FROM purchase_costs WHERE COALESCE(direction,'out')='out' GROUP BY cat")
     cost_by_cat = {r["cat"]: {"total": r["s"] / 100, "count": r["n"]} for r in cost_cat_rows}
     recent_cost_rows = q(
-        "SELECT id, amount, note, COALESCE(category, 'other') AS category, COALESCE(qty, 1) AS qty, cost_date, created_at FROM purchase_costs ORDER BY cost_date DESC, id DESC LIMIT 20"
+        "SELECT id, amount, note, COALESCE(category, 'other') AS category, COALESCE(direction, 'out') AS direction, COALESCE(qty, 1) AS qty, cost_date, created_at FROM purchase_costs ORDER BY cost_date DESC, id DESC LIMIT 30"
     )
 
     restock_row = q1("SELECT COUNT(*) n, COUNT(DISTINCT sku_id) s FROM restock_requests")
 
-    total_sales_total_cents = ord_total["s"] + manual_total["est"]
-    total_sales_today_cents = ord_today["s"] + manual_today["est"]
-    total_sales_week_cents = ord_week["s"] + manual_week["est"]
+    total_sales_total_cents = ord_total["s"] + manual_total["est"] + extra_in_total["s"]
+    total_sales_today_cents = ord_today["s"] + manual_today["est"] + extra_in_today["s"]
+    total_sales_week_cents = ord_week["s"] + manual_week["est"] + extra_in_week["s"]
 
     return {
         "today_date": today_str,
         "pay_ready": bool(cfg_epay_pid() and cfg_epay_key()),
         "stock": {
             "available": (stock_row["available"] or 0) if stock_row else 0,
+            "available_auto": (stock_row["available_auto"] or 0) if stock_row else 0,
+            "available_manual": (stock_row["available_manual"] or 0) if stock_row else 0,
             "locked": (stock_row["locked"] or 0) if stock_row else 0,
             "sold": (stock_row["sold"] or 0) if stock_row else 0,
             "sold_manual": (stock_row["sold_manual"] or 0) if stock_row else 0,
@@ -1787,13 +1817,21 @@ def admin_overview(_: None = Depends(admin_guard)):
             "week_batches": manual_week["b"],
             "week_est": manual_week["est"] / 100,
         },
+        "extra_income": {
+            "total": extra_in_total["s"] / 100,
+            "total_count": extra_in_total["n"],
+            "today": extra_in_today["s"] / 100,
+            "today_count": extra_in_today["n"],
+            "week": extra_in_week["s"] / 100,
+            "week_count": extra_in_week["n"],
+        },
         "total_sales": {
             "total": total_sales_total_cents / 100,
-            "total_count": (ord_total["q"] or 0) + manual_total["n"],
+            "total_count": (ord_total["q"] or 0) + manual_total["n"] + extra_in_total["n"],
             "today": total_sales_today_cents / 100,
-            "today_count": (ord_today["q"] or 0) + manual_today["n"],
+            "today_count": (ord_today["q"] or 0) + manual_today["n"] + extra_in_today["n"],
             "week": total_sales_week_cents / 100,
-            "week_count": (ord_week["q"] or 0) + manual_week["n"],
+            "week_count": (ord_week["q"] or 0) + manual_week["n"] + extra_in_week["n"],
         },
         "cost": {
             "total": cost_total["s"] / 100,
@@ -1843,6 +1881,7 @@ def admin_overview(_: None = Depends(admin_guard)):
                 "amount": r["amount"] / 100,
                 "note": r["note"],
                 "category": r["category"] or "other",
+                "direction": r["direction"] or "out",
                 "qty": r["qty"] or 1,
                 "cost_date": r["cost_date"],
                 "created_at": r["created_at"],
@@ -1858,7 +1897,7 @@ def admin_overview(_: None = Depends(admin_guard)):
     }
 
 
-_VALID_COST_CATS = {"account", "verify_key", "pro_key", "other"}
+_VALID_COST_CATS = {"account", "verify_key", "pro_key", "refund", "service", "extra", "other"}
 
 
 def _norm_cost_cat(cat: str | None) -> str:
@@ -1866,26 +1905,31 @@ def _norm_cost_cat(cat: str | None) -> str:
     return c if c in _VALID_COST_CATS else "other"
 
 
+def _norm_cost_dir(direction: str | None) -> str:
+    return "in" if str(direction or "").strip().lower() == "in" else "out"
+
+
 @app.post("/api/admin/costs")
 def admin_cost_add(body: PurchaseCostIn, _: None = Depends(admin_guard)):
     now = int(time.time())
     cents = int(round(float(body.amount) * 100))
     if cents <= 0:
-        raise HTTPException(400, "进货成本必须大于 0")
+        raise HTTPException(400, "金额必须大于 0")
     qty = max(1, min(int(body.qty or 1), 9999))
     cat = _norm_cost_cat(body.category)
+    direction = _norm_cost_dir(body.direction)
     cost_date = (body.cost_date or "").strip() or time.strftime("%Y-%m-%d", time.localtime(now))
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", cost_date):
         raise HTTPException(400, "日期格式须为 YYYY-MM-DD")
     note = (body.note or "").strip()[:120]
     with DB_LOCK, closing(conn()) as c:
         cur = c.execute(
-            "INSERT INTO purchase_costs(amount, note, category, qty, cost_date, created_at) VALUES(?,?,?,?,?,?)",
-            (cents, note, cat, qty, cost_date, now),
+            "INSERT INTO purchase_costs(amount, note, category, direction, qty, cost_date, created_at) VALUES(?,?,?,?,?,?,?)",
+            (cents, note, cat, direction, qty, cost_date, now),
         )
         c.commit()
         new_id = cur.lastrowid
-    return {"ok": True, "id": new_id}
+    return {"ok": True, "id": new_id, "direction": direction}
 
 
 @app.put("/api/admin/costs/{cost_id}")
@@ -1893,20 +1937,21 @@ def admin_cost_update(cost_id: int, body: PurchaseCostIn, _: None = Depends(admi
     now = int(time.time())
     cents = int(round(float(body.amount) * 100))
     if cents <= 0:
-        raise HTTPException(400, "进货成本必须大于 0")
+        raise HTTPException(400, "金额必须大于 0")
     qty = max(1, min(int(body.qty or 1), 9999))
     cat = _norm_cost_cat(body.category)
+    direction = _norm_cost_dir(body.direction)
     cost_date = (body.cost_date or "").strip() or time.strftime("%Y-%m-%d", time.localtime(now))
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", cost_date):
         raise HTTPException(400, "日期格式须为 YYYY-MM-DD")
     note = (body.note or "").strip()[:120]
     n = x(
-        "UPDATE purchase_costs SET amount=?, note=?, category=?, qty=?, cost_date=? WHERE id=?",
-        (cents, note, cat, qty, cost_date, cost_id),
+        "UPDATE purchase_costs SET amount=?, note=?, category=?, direction=?, qty=?, cost_date=? WHERE id=?",
+        (cents, note, cat, direction, qty, cost_date, cost_id),
     )
     if not n:
-        raise HTTPException(404, "该成本记录不存在")
-    return {"ok": True, "id": cost_id}
+        raise HTTPException(404, "该流水记录不存在")
+    return {"ok": True, "id": cost_id, "direction": direction}
 
 
 @app.delete("/api/admin/costs/{cost_id}")
@@ -1934,7 +1979,8 @@ def admin_workbench_overview(_: None = Depends(admin_guard)):
     items = q(
         """SELECT id, payload, source, source_note,
                   verify_status, verify_key_id, pro_status, pro_key_id,
-                  stocked_sku, stocked_sku_title, stocked_stock_id, stocked_at, created_at
+                  stocked_sku, stocked_sku_title, COALESCE(stocked_pool, 'auto') AS stocked_pool,
+                  stocked_stock_id, stocked_at, created_at
            FROM workbench_items ORDER BY id DESC LIMIT 300"""
     )
     items_out = []
@@ -1962,6 +2008,7 @@ def admin_workbench_overview(_: None = Depends(admin_guard)):
                 "pro_key_id": r["pro_key_id"],
                 "stocked_sku": r["stocked_sku"],
                 "stocked_sku_title": r["stocked_sku_title"],
+                "stocked_pool": r["stocked_pool"] or "auto",
                 "stocked_stock_id": r["stocked_stock_id"],
                 "stocked_at": r["stocked_at"],
                 "created_at": r["created_at"],
@@ -2408,6 +2455,7 @@ def admin_wb_items_batch_track(body: WorkbenchBatchTrackIn, _: None = Depends(ad
 @app.post("/api/admin/workbench/stock-push")
 def admin_wb_stock_push(body: WorkbenchStockPushIn, _: None = Depends(admin_guard)):
     sku_id = (body.sku or "").strip()
+    pool = normalize_stock_pool(body.pool)
     ids = list(dict.fromkeys(int(i) for i in (body.ids or []) if int(i) > 0))
     if not sku_id or not ids:
         raise HTTPException(400, "请选择目标商品和要铺货的账号")
@@ -2448,22 +2496,22 @@ def admin_wb_stock_push(body: WorkbenchStockPushIn, _: None = Depends(admin_guar
                 skipped += 1
                 continue
             seen_stock.add(plain)
-            scur = c.execute("INSERT INTO stock(sku, payload) VALUES(?,?)", (sku_id, enc(plain, b"stock")))
+            scur = c.execute("INSERT INTO stock(sku, payload, pool) VALUES(?,?,?)", (sku_id, enc(plain, b"stock"), pool))
             stock_id = scur.lastrowid
             # 若铺货时仍占着未核销卡密，安全释放回池避免卡密死锁
             c.execute("UPDATE workbench_keys SET assigned_item_id=NULL WHERE assigned_item_id=?", (wr["id"],))
             c.execute(
                 """UPDATE workbench_items
-                   SET stocked_sku=?, stocked_sku_title=?, stocked_stock_id=?, stocked_at=?,
+                   SET stocked_sku=?, stocked_sku_title=?, stocked_pool=?, stocked_stock_id=?, stocked_at=?,
                        verify_key_id=NULL, pro_key_id=NULL
                    WHERE id=?""",
-                (sku_id, srow["title"], stock_id, now, wr["id"]),
+                (sku_id, srow["title"], pool, stock_id, now, wr["id"]),
             )
             pushed += 1
-        if pushed > 0:
+        if pushed > 0 and pool == "auto":
             c.execute("DELETE FROM restock_requests WHERE sku_id=?", (sku_id,))
         c.commit()
-    return {"ok": True, "pushed": pushed, "skipped": skipped, "sku_title": srow["title"]}
+    return {"ok": True, "pushed": pushed, "skipped": skipped, "sku_title": srow["title"], "pool": pool}
 
 
 # ---------------------------------------------------------------------------
@@ -2494,7 +2542,19 @@ def admin_orders(q_str: str = "", status: str = "", limit: int = 120, _: None = 
             ORDER BY o.created_at DESC LIMIT ?""",
         tuple(args) + (max(1, min(limit, 500)),),
     )
+    manual_pool_rows = q(
+        "SELECT sku, COUNT(*) n FROM stock WHERE status='available' AND COALESCE(pool,'auto')='manual' GROUP BY sku"
+    )
+    manual_pool_avail = {r["sku"]: int(r["n"] or 0) for r in manual_pool_rows}
+    pending_manual_row = q1(
+        """SELECT COUNT(*) n FROM orders o
+           WHERE o.status='delivered'
+             AND COALESCE(o.delivery_mode,'auto')='manual'
+             AND NOT EXISTS (SELECT 1 FROM stock s WHERE s.order_no = o.order_no AND s.status = 'sold')"""
+    )
     return {
+        "manual_pool_avail": manual_pool_avail,
+        "pending_manual_orders_count": int(pending_manual_row["n"] or 0) if pending_manual_row else 0,
         "items": [
             {
                 "order_no": r["order_no"],
@@ -2541,11 +2601,17 @@ def admin_order_detail(order_no: str, req: Request, _: None = Depends(admin_guar
         except Exception:
             plain = "[解密失败：主密钥不匹配]"
         items.append({"id": sr["id"], "payload": plain, "sold_at": sr["sold_at"]})
+    manual_pool_avail = q1(
+        "SELECT COUNT(*) n FROM stock WHERE sku=? AND status='available' AND COALESCE(pool,'auto')='manual'",
+        (row["sku"],),
+    )["n"]
     return {
         "ok": True,
         "order_no": row["order_no"],
         "sku": row["sku"],
         "sku_title": row["sku_title"] or row["sku"],
+        "delivery_mode": row["delivery_mode"] or "auto",
+        "manual_pool_avail": int(manual_pool_avail or 0),
         "pay_name": row["pay_name"] or cfg_pay_name(),
         "qty": row["qty"] or 1,
         "amount": row["amount"] / 100,
@@ -2650,7 +2716,7 @@ def admin_order_backfill(order_no: str, body: OrderBackfillIn, _: None = Depends
                 unit_cents = int(round(int(orow["amount"]) / max(1, len(clean_items))))
                 for txt in clean_items:
                     c.execute(
-                        "INSERT INTO stock(sku, payload, status, locked_at, sold_at, order_no, sold_price) VALUES(?, ?, 'sold', ?, ?, ?, ?)",
+                        "INSERT INTO stock(sku, payload, status, pool, locked_at, sold_at, order_no, sold_price) VALUES(?, ?, 'sold', 'manual', ?, ?, ?, ?)",
                         (orow["sku"], enc(txt, b"stock"), now, now, ono, unit_cents),
                     )
                 saved_items = len(clean_items)
@@ -2684,6 +2750,118 @@ def admin_order_backfill(order_no: str, body: OrderBackfillIn, _: None = Depends
         except Exception:
             c.execute("ROLLBACK")
             raise
+
+
+def _bind_manual_pool_to_order_tx(c: sqlite3.Connection, orow: sqlite3.Row, now: int) -> dict[str, Any]:
+    """在已开启事务内，从人工仓扣减对应数量的账号绑定给该人工包登单。"""
+    ono = orow["order_no"]
+    qty = max(1, int(orow["qty"] or 1))
+    st_rows = c.execute(
+        "SELECT id, payload FROM stock WHERE sku=? AND COALESCE(pool,'auto')='manual' AND status='available' ORDER BY id ASC LIMIT ?",
+        (orow["sku"], qty),
+    ).fetchall()
+    if len(st_rows) < qty:
+        return {"ok": False, "reason": f"人工仓库存不足（需 {qty} 条，当前仅剩 {len(st_rows)} 条）", "needed": qty, "avail": len(st_rows)}
+    unit_cents = int(round(int(orow["amount"]) / qty))
+    plains: list[str] = []
+    for sr in st_rows:
+        cur = c.execute(
+            "UPDATE stock SET status='sold', locked_at=?, sold_at=?, order_no=?, sold_price=? WHERE id=? AND COALESCE(pool,'auto')='manual' AND status='available'",
+            (now, now, ono, unit_cents, sr["id"]),
+        )
+        if cur.rowcount != 1:
+            return {"ok": False, "reason": "人工仓库存状态并发变化，请重试", "needed": qty, "avail": len(st_rows)}
+        try:
+            plains.append(dec(sr["payload"], b"stock"))
+        except Exception:
+            plains.append("[解密失败]")
+    joined = "\n---\n".join(plains)
+    d_sha = hashlib.sha256(joined.encode("utf-8")).hexdigest()
+    first_mask = mask_delivered_text(plains[0] if plains else "")
+    d_mask = f"{first_mask} 等 {qty} 件" if qty > 1 else first_mask
+    c.execute(
+        """UPDATE orders
+           SET delivered_sha=?, delivered_mask=?, delivered_at=COALESCE(delivered_at, ?)
+           WHERE order_no=?""",
+        (d_sha, d_mask, now, ono),
+    )
+    return {"ok": True, "order_no": ono, "dispatched": len(st_rows)}
+
+
+@app.post("/api/admin/orders/{order_no}/fulfill-from-manual-pool")
+def admin_order_fulfill_from_manual_pool(order_no: str, _: None = Depends(admin_guard)):
+    """从人工仓库直接扣号发给指定已付款的人工包登订单。"""
+    ono = normalize_order_no(order_no)
+    now = int(time.time())
+    with DB_LOCK, closing(conn()) as c:
+        try:
+            c.execute("BEGIN IMMEDIATE")
+            orow = c.execute("SELECT * FROM orders WHERE order_no=?", (ono,)).fetchone()
+            if not orow:
+                c.execute("ROLLBACK")
+                raise HTTPException(404, "订单不存在")
+            if orow["status"] != "delivered":
+                c.execute("ROLLBACK")
+                raise HTTPException(409, "仅已付款订单支持从人工仓库发货")
+            if str(orow["delivery_mode"] or "auto").strip().lower() != "manual":
+                c.execute("ROLLBACK")
+                raise HTTPException(409, "该订单为自助秒发订单，不支持从人工仓库发货")
+            already = c.execute("SELECT COUNT(*) n FROM stock WHERE order_no=? AND status='sold'", (ono,)).fetchone()["n"]
+            if already > 0:
+                c.execute("ROLLBACK")
+                raise HTTPException(409, f"该订单已绑定 {already} 条账号，请勿重复发货")
+            res = _bind_manual_pool_to_order_tx(c, orow, now)
+            if not res["ok"]:
+                c.execute("ROLLBACK")
+                raise HTTPException(409, res["reason"])
+            c.execute("COMMIT")
+            return {"ok": True, "order_no": ono, "dispatched": res["dispatched"]}
+        except HTTPException:
+            raise
+        except Exception as e:
+            try:
+                c.execute("ROLLBACK")
+            except Exception:
+                pass
+            raise HTTPException(500, f"人工仓发货失败: {e}")
+
+
+@app.post("/api/admin/orders/batch-fulfill-manual-pool")
+def admin_orders_batch_fulfill_manual_pool(_: None = Depends(admin_guard)):
+    """按付款时间先后，一键从人工仓库发完所有待回填的人工包登订单。"""
+    now = int(time.time())
+    fulfilled: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    with DB_LOCK, closing(conn()) as c:
+        try:
+            c.execute("BEGIN IMMEDIATE")
+            pending_orders = c.execute(
+                """SELECT o.* FROM orders o
+                   WHERE o.status='delivered'
+                     AND COALESCE(o.delivery_mode,'auto')='manual'
+                     AND NOT EXISTS (SELECT 1 FROM stock s WHERE s.order_no = o.order_no AND s.status = 'sold')
+                   ORDER BY COALESCE(o.paid_at, o.created_at) ASC, o.order_no ASC"""
+            ).fetchall()
+            for orow in pending_orders:
+                res = _bind_manual_pool_to_order_tx(c, orow, now)
+                if res["ok"]:
+                    fulfilled.append({"order_no": orow["order_no"], "sku": orow["sku"], "qty": res["dispatched"]})
+                else:
+                    skipped.append({"order_no": orow["order_no"], "sku": orow["sku"], "reason": res["reason"]})
+            c.execute("COMMIT")
+        except Exception as e:
+            try:
+                c.execute("ROLLBACK")
+            except Exception:
+                pass
+            raise HTTPException(500, f"批量人工仓发货失败: {e}")
+    return {
+        "ok": True,
+        "fulfilled_count": len(fulfilled),
+        "skipped_count": len(skipped),
+        "fulfilled": fulfilled,
+        "skipped": skipped,
+    }
 
 
 @app.get("/api/admin/epay/test")
@@ -2720,6 +2898,8 @@ def admin_skus(_: None = Depends(admin_guard)):
         """SELECT s.id, s.title, s.subtitle, s.detail, s.notice, s.price, s.promo_price, s.promo_ends_at,
                   s.badge, s.active, s.sort,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='available') AS avail,
+                  (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='available' AND COALESCE(k.pool,'auto')='auto') AS avail_auto,
+                  (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='available' AND COALESCE(k.pool,'auto')='manual') AS avail_manual,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='locked') AS locked,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='sold') AS sold,
                   (SELECT COUNT(*) FROM stock k WHERE k.sku=s.id AND k.status='sold' AND COALESCE(k.order_no,'') LIKE 'MANUAL%') AS sold_manual,
@@ -2746,6 +2926,8 @@ def admin_skus(_: None = Depends(admin_guard)):
                 "active": bool(r["active"]),
                 "sort": r["sort"],
                 "available": r["avail"],
+                "available_auto": r["avail_auto"],
+                "available_manual": r["avail_manual"],
                 "locked": r["locked"],
                 "sold": r["sold"],
                 "sold_manual": r["sold_manual"],
@@ -2875,6 +3057,7 @@ def _extract_account_preview(plain: str) -> str:
 @app.post("/api/admin/stock")
 def admin_stock_add_one(body: StockOneIn, _: None = Depends(admin_guard)):
     sku = body.sku.strip()
+    pool = normalize_stock_pool(body.pool)
     if not q1("SELECT 1 FROM sku WHERE id=?", (sku,)):
         raise HTTPException(404, "商品不存在")
     if not body.payload or not body.payload.strip():
@@ -2889,16 +3072,18 @@ def admin_stock_add_one(body: StockOneIn, _: None = Depends(admin_guard)):
                 raise
             except Exception:
                 pass
-        cur = c.execute("INSERT INTO stock(sku,payload) VALUES(?,?)", (sku, enc(body.payload, b"stock")))
-        c.execute("DELETE FROM restock_requests WHERE sku_id=?", (sku,))
+        cur = c.execute("INSERT INTO stock(sku,payload,pool) VALUES(?,?,?)", (sku, enc(body.payload, b"stock"), pool))
+        if pool == "auto":
+            c.execute("DELETE FROM restock_requests WHERE sku_id=?", (sku,))
         c.commit()
         new_id = cur.lastrowid
-    return {"ok": True, "id": new_id, "sku": sku}
+    return {"ok": True, "id": new_id, "sku": sku, "pool": pool}
 
 
 @app.post("/api/admin/stock/batch")
 def admin_stock_add_batch(body: StockBatchIn, _: None = Depends(admin_guard)):
     sku = body.sku.strip()
+    pool = normalize_stock_pool(body.pool)
     if not q1("SELECT 1 FROM sku WHERE id=?", (sku,)):
         raise HTTPException(404, "商品不存在")
     clean_items = [it for it in (body.items or []) if isinstance(it, str) and it.strip()]
@@ -2921,20 +3106,24 @@ def admin_stock_add_batch(body: StockBatchIn, _: None = Depends(admin_guard)):
                 skipped += 1
                 continue
             seen.add(item)
-            cur = c.execute("INSERT INTO stock(sku,payload) VALUES(?,?)", (sku, enc(item, b"stock")))
+            cur = c.execute("INSERT INTO stock(sku,payload,pool) VALUES(?,?,?)", (sku, enc(item, b"stock"), pool))
             inserted_ids.append(cur.lastrowid)
-        if inserted_ids:
+        if inserted_ids and pool == "auto":
             c.execute("DELETE FROM restock_requests WHERE sku_id=?", (sku,))
         c.commit()
-    return {"ok": True, "sku": sku, "inserted": len(inserted_ids), "skipped": skipped, "ids": inserted_ids}
+    return {"ok": True, "sku": sku, "pool": pool, "inserted": len(inserted_ids), "skipped": skipped, "ids": inserted_ids}
 
 
 @app.get("/api/admin/stock")
-def admin_stock(sku: str = "", status: str = "", limit: int = 200, _: None = Depends(admin_guard)):
+def admin_stock(sku: str = "", status: str = "", pool: str = "", limit: int = 200, _: None = Depends(admin_guard)):
     conds, args = [], []
     if sku:
         conds.append("k.sku=?")
         args.append(sku)
+    p_filter = pool.strip().lower()
+    if p_filter in ("auto", "manual"):
+        conds.append("COALESCE(k.pool,'auto')=?")
+        args.append(p_filter)
     if status == "sold_manual":
         conds.append("k.status='sold' AND COALESCE(k.order_no,'') LIKE 'MANUAL%'")
     elif status == "sold_auto":
@@ -2944,7 +3133,7 @@ def admin_stock(sku: str = "", status: str = "", limit: int = 200, _: None = Dep
         args.append(status)
     where = ("WHERE " + " AND ".join(conds)) if conds else ""
     rows = q(
-        f"""SELECT k.id, k.sku, s.title AS sku_title, k.payload, k.status, k.order_no, k.locked_at, k.sold_at
+        f"""SELECT k.id, k.sku, s.title AS sku_title, k.payload, k.status, COALESCE(k.pool,'auto') AS pool, k.order_no, k.locked_at, k.sold_at
             FROM stock k LEFT JOIN sku s ON s.id=k.sku {where}
             ORDER BY k.id DESC LIMIT ?""",
         tuple(args) + (max(1, min(limit, 500)),),
@@ -2952,17 +3141,28 @@ def admin_stock(sku: str = "", status: str = "", limit: int = 200, _: None = Dep
 
     counts = None
     if sku:
+        pool_cond = " AND COALESCE(pool,'auto')=?" if p_filter in ("auto", "manual") else ""
+        pool_args = (sku, p_filter) if p_filter in ("auto", "manual") else (sku,)
         cr = q1(
-            """SELECT
+            f"""SELECT
                   SUM(CASE WHEN status='available' THEN 1 ELSE 0 END) AS available,
                   SUM(CASE WHEN status='locked' THEN 1 ELSE 0 END) AS locked,
                   SUM(CASE WHEN status='sold' AND COALESCE(order_no,'') LIKE 'MANUAL%' THEN 1 ELSE 0 END) AS sold_manual,
                   SUM(CASE WHEN status='sold' AND COALESCE(order_no,'') NOT LIKE 'MANUAL%' THEN 1 ELSE 0 END) AS sold_auto
+               FROM stock WHERE sku=?{pool_cond}""",
+            pool_args,
+        )
+        pr = q1(
+            """SELECT
+                  SUM(CASE WHEN status='available' AND COALESCE(pool,'auto')='auto' THEN 1 ELSE 0 END) AS available_auto,
+                  SUM(CASE WHEN status='available' AND COALESCE(pool,'auto')='manual' THEN 1 ELSE 0 END) AS available_manual
                FROM stock WHERE sku=?""",
             (sku,),
         )
         counts = {
             "available": (cr["available"] or 0) if cr else 0,
+            "available_auto": (pr["available_auto"] or 0) if pr else 0,
+            "available_manual": (pr["available_manual"] or 0) if pr else 0,
             "locked": (cr["locked"] or 0) if cr else 0,
             "sold_manual": (cr["sold_manual"] or 0) if cr else 0,
             "sold_auto": (cr["sold_auto"] or 0) if cr else 0,
@@ -2982,6 +3182,7 @@ def admin_stock(sku: str = "", status: str = "", limit: int = 200, _: None = Dep
                 "sku_title": r["sku_title"] or r["sku"],
                 "preview": preview,
                 "status": r["status"],
+                "pool": r["pool"] or "auto",
                 "dispatch_type": _dispatch_type_of(r["status"], r["order_no"]),
                 "order_no": r["order_no"],
                 "locked_at": r["locked_at"],
@@ -3018,7 +3219,7 @@ def admin_stock_batch_detail(batch_no: str, _: None = Depends(admin_guard)):
 
 @app.get("/api/admin/stock/{item_id}")
 def admin_stock_detail(item_id: int, _: None = Depends(admin_guard)):
-    r = q1("SELECT id, sku, payload, status, order_no, locked_at, sold_at FROM stock WHERE id=?", (item_id,))
+    r = q1("SELECT id, sku, payload, status, COALESCE(pool,'auto') AS pool, order_no, locked_at, sold_at FROM stock WHERE id=?", (item_id,))
     if not r:
         raise HTTPException(404, "库存不存在")
     try:
@@ -3029,6 +3230,7 @@ def admin_stock_detail(item_id: int, _: None = Depends(admin_guard)):
         "id": r["id"],
         "sku": r["sku"],
         "status": r["status"],
+        "pool": r["pool"] or "auto",
         "dispatch_type": _dispatch_type_of(r["status"], r["order_no"]),
         "order_no": r["order_no"],
         "locked_at": r["locked_at"],
@@ -3089,9 +3291,10 @@ def admin_stock_manual_dispatch(body: StockManualDispatchIn, _: None = Depends(a
                 if not c.execute("SELECT 1 FROM sku WHERE id=?", (sku,)).fetchone():
                     c.execute("ROLLBACK")
                     raise HTTPException(404, "商品不存在")
+                pool = normalize_stock_pool(body.pool)
                 rows = c.execute(
-                    "SELECT id, sku, status, payload FROM stock WHERE sku=? AND status='available' ORDER BY id ASC LIMIT ?",
-                    (sku, qty),
+                    "SELECT id, sku, status, payload FROM stock WHERE sku=? AND COALESCE(pool,'auto')=? AND status='available' ORDER BY id ASC LIMIT ?",
+                    (sku, pool, qty),
                 ).fetchall()
                 if len(rows) < qty:
                     c.execute("ROLLBACK")
@@ -3221,56 +3424,76 @@ def admin_stock_delete(item_id: int, _: None = Depends(admin_guard)):
 
 @app.post("/api/admin/stock/transfer")
 def admin_stock_transfer(body: StockTransferIn, _: None = Depends(admin_guard)):
-    """将选中的未出货库存转移至另一个商品（自动防重复、保护已出货/锁定库存）。"""
+    """将选中的未出货库存转移至另一个商品或另一个仓库池（自助仓 <-> 人工仓）。"""
     ids = list(dict.fromkeys(int(i) for i in (body.ids or []) if int(i) > 0))
     target_sku = (body.target_sku or "").strip()
-    if not ids or not target_sku:
-        raise HTTPException(400, "请选择要转移的库存和目标商品")
-    trow = q1("SELECT id, title FROM sku WHERE id=?", (target_sku,))
-    if not trow:
-        raise HTTPException(404, "目标商品不存在")
+    target_pool = normalize_stock_pool(body.target_pool) if body.target_pool is not None else None
+    if not ids or (not target_sku and target_pool is None):
+        raise HTTPException(400, "请选择要转移的库存以及目标商品或目标仓库")
+    trow = None
+    if target_sku:
+        trow = q1("SELECT id, title FROM sku WHERE id=?", (target_sku,))
+        if not trow:
+            raise HTTPException(404, "目标商品不存在")
 
     moved = 0
     skipped = 0
     with DB_LOCK, closing(conn()) as c:
         c.execute("BEGIN IMMEDIATE")
-        existing_rows = c.execute(
-            "SELECT payload FROM stock WHERE sku=? AND status='available'",
-            (target_sku,),
-        ).fetchall()
         seen: set[str] = set()
-        for er in existing_rows:
-            try:
-                seen.add(dec(er["payload"], b"stock"))
-            except Exception:
-                pass
+        if target_sku:
+            existing_rows = c.execute(
+                "SELECT payload FROM stock WHERE sku=? AND status='available'",
+                (target_sku,),
+            ).fetchall()
+            for er in existing_rows:
+                try:
+                    seen.add(dec(er["payload"], b"stock"))
+                except Exception:
+                    pass
         ph = ",".join("?" for _ in ids)
-        rows = c.execute(f"SELECT id, sku, payload, status FROM stock WHERE id IN ({ph})", tuple(ids)).fetchall()
+        rows = c.execute(
+            f"SELECT id, sku, COALESCE(pool,'auto') AS pool, payload, status FROM stock WHERE id IN ({ph})",
+            tuple(ids),
+        ).fetchall()
         for r in rows:
-            if r["status"] != "available" or r["sku"] == target_sku:
+            if r["status"] != "available":
                 skipped += 1
                 continue
-            try:
-                plain = dec(r["payload"], b"stock")
-            except Exception:
-                plain = None
-            if plain is not None and plain in seen:
+            dst_sku = target_sku or r["sku"]
+            dst_pool = target_pool if target_pool is not None else (r["pool"] or "auto")
+            if dst_sku == r["sku"] and dst_pool == (r["pool"] or "auto"):
                 skipped += 1
                 continue
+            plain = None
+            if dst_sku != r["sku"]:
+                try:
+                    plain = dec(r["payload"], b"stock")
+                except Exception:
+                    plain = None
+                if plain is not None and plain in seen:
+                    skipped += 1
+                    continue
             cur = c.execute(
-                "UPDATE stock SET sku=? WHERE id=? AND status='available'",
-                (target_sku, r["id"]),
+                "UPDATE stock SET sku=?, pool=? WHERE id=? AND status='available'",
+                (dst_sku, dst_pool, r["id"]),
             )
             if cur.rowcount == 1:
                 moved += 1
-                if plain is not None:
+                if plain is not None and dst_sku == target_sku:
                     seen.add(plain)
             else:
                 skipped += 1
-        if moved > 0:
+        if moved > 0 and target_sku and (target_pool in (None, "auto")):
             c.execute("DELETE FROM restock_requests WHERE sku_id=?", (target_sku,))
         c.commit()
-    return {"ok": True, "moved": moved, "skipped": skipped, "target_title": trow["title"]}
+    return {
+        "ok": True,
+        "moved": moved,
+        "skipped": skipped,
+        "target_title": trow["title"] if trow else "",
+        "target_pool": target_pool,
+    }
 
 
 @app.post("/api/admin/stock/batch-delete")
@@ -3612,7 +3835,7 @@ def admin_export_stock_xlsx(_: None = Depends(admin_guard)):
     """导出仓库账号明细（.xlsx 双 Sheet：未发货 / 已出货与锁定）。"""
     rows = q(
         """SELECT k.id, k.sku, COALESCE(s.title, k.sku) AS sku_title, COALESCE(s.sort, 9999) AS sku_sort,
-                  k.payload, k.status, k.order_no, k.locked_at, k.sold_at, k.sold_price,
+                  k.payload, k.status, COALESCE(k.pool,'auto') AS pool, k.order_no, k.locked_at, k.sold_at, k.sold_price,
                   o.note AS ord_note, o.claim_count AS ord_claim_count,
                   o.first_view_at AS ord_first_view_at
            FROM stock k
@@ -3633,13 +3856,14 @@ def admin_export_stock_xlsx(_: None = Depends(admin_guard)):
         ono = str(r["order_no"] or "")
 
         if st_val == "available":
+            pool_label = "未发货(人工仓)" if (r["pool"] or "auto") == "manual" else "未发货(自助仓)"
             avail_items.append(
                 (
                     r["sku_sort"],
                     r["sku"],
                     r["id"],
                     [
-                        "未发货",
+                        pool_label,
                         r["sku_title"],
                         r["sku"],
                         int(r["id"]),

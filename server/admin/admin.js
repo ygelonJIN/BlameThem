@@ -44,6 +44,9 @@
     account: "账号",
     verify_key: "反重力",
     pro_key: "Pro",
+    refund: "售后退款",
+    service: "指导/服务",
+    extra: "补差价",
     other: "其他",
   };
 
@@ -53,10 +56,13 @@
     ovPeriod: "total",
     skus: [],
     xyOrders: [],
+    xyManualPoolAvail: {},
+    xyPendingManualCount: 0,
     xyStatusFilter: "",
     xySearch: "",
     activeStockSku: null,
     activeStockMode: "restock",
+    stockPool: "auto",
     stockStatusFilter: "",
     stockSearch: "",
     stockItemsCache: [],
@@ -461,6 +467,7 @@
       week: ord.week + manual.week_est,
       week_count: ord.week_count + manual.week_count,
     };
+    const extraIn = ov.extra_income || { total: 0, total_count: 0, today: 0, today_count: 0, week: 0, week_count: 0 };
     const cost = ov.cost || { total: 0, total_count: 0, today: 0, today_count: 0, week: 0, week_count: 0 };
     const profit = ov.profit || {
       total: totalSales.total - cost.total,
@@ -475,7 +482,9 @@
 
     function fmtSignedMoney(n) {
       const v = Number(n || 0);
-      return (v < 0 ? "-¥" : "¥") + Math.abs(v).toFixed(2);
+      if (v > 0) return "+¥" + v.toFixed(2);
+      if (v < 0) return "-¥" + Math.abs(v).toFixed(2);
+      return "¥0.00";
     }
 
     function renderOverviewKpi() {
@@ -509,13 +518,15 @@
 
       const ordVal = p === "today" ? ord.today : p === "week" ? ord.week : ord.total;
       const manVal = p === "today" ? manual.today_est : p === "week" ? manual.week_est : manual.total_est;
+      const extVal = p === "today" ? extraIn.today : p === "week" ? extraIn.week : extraIn.total;
       const splitParts = [`扫码 ${fmtMoney(ordVal)}`, `人工 ${fmtMoney(manVal)}`];
+      if (extVal > 0) splitParts.push(`其他 ${fmtMoney(extVal)}`);
 
       $("ovStatusStrip").innerHTML = `
         <button type="button" class="ov-stat-card" id="ovGoWarehouse">
           <div>
             <div class="ov-stat-card__k">可售库存</div>
-            <div class="ov-stat-card__v">${ov.stock.available} 件</div>
+            <div class="ov-stat-card__v ov-stat-card__v--text">自助 ${ov.stock.available_auto ?? ov.stock.available} / 人工 ${ov.stock.available_manual ?? 0}</div>
           </div>
           <span class="ov-stat-card__go">去仓库 →</span>
         </button>
@@ -581,76 +592,125 @@
     }
     renderOverviewKpi();
 
+    function openLedgerDrawer(editItem = null) {
+      const isEdit = Boolean(editItem);
+      let dir = editItem && editItem.direction === "in" ? "in" : "out";
+
+      openDrawer(
+        "",
+        isEdit ? "编辑收支" : "记一笔",
+        `
+        <div class="field">
+          <label>类型</label>
+          <div class="ov-period-tabs ov-period-tabs--full" id="ledgerDirTabs" style="margin-bottom:0">
+            <button type="button" class="ov-period-btn ${dir === "out" ? "is-active" : ""}" data-ledger-dir="out">支出</button>
+            <button type="button" class="ov-period-btn ${dir === "in" ? "is-active" : ""}" data-ledger-dir="in">收入</button>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="fLedgerAmount">金额（元）</label>
+            <input id="fLedgerAmount" type="number" step="0.01" min="0.01" value="${isEdit ? esc(editItem.amount) : ""}" placeholder="例如 10" required>
+          </div>
+          <div class="field">
+            <label for="fLedgerDate">日期</label>
+            <input id="fLedgerDate" type="date" value="${esc(isEdit ? editItem.cost_date : todayDate)}" required>
+          </div>
+        </div>
+        <div class="field">
+          <label for="fLedgerNote">备注（选填）</label>
+          <input id="fLedgerNote" type="text" value="${esc(isEdit ? editItem.note || "" : "")}" placeholder="选填，随便写一句">
+        </div>
+        <div class="toolbar" style="margin-top:16px">
+          <button type="button" class="btn-solid" id="btnLedgerSave">${isEdit ? "保存修改" : "确认记账 →"}</button>
+          <button type="button" class="btn-ghost" id="btnLedgerCancel">取消</button>
+        </div>
+        `
+      );
+
+      $("ledgerDirTabs")?.querySelectorAll("[data-ledger-dir]").forEach((b) => {
+        b.addEventListener("click", () => {
+          dir = b.dataset.ledgerDir === "in" ? "in" : "out";
+          $("ledgerDirTabs").querySelectorAll("[data-ledger-dir]").forEach((x) => {
+            x.classList.toggle("is-active", x.dataset.ledgerDir === dir);
+          });
+        });
+      });
+
+      $("btnLedgerCancel")?.addEventListener("click", closeDrawer);
+      $("btnLedgerSave")?.addEventListener("click", async () => {
+        const amt = parseFloat($("fLedgerAmount").value);
+        const costDate = $("fLedgerDate").value;
+        const note = $("fLedgerNote").value.trim();
+        const cat = isEdit ? (editItem.category || "other") : "other";
+        const qty = isEdit ? Math.max(1, parseInt(editItem.qty, 10) || 1) : 1;
+        if (!(amt > 0)) return toast("请输入大于 0 的金额", true);
+        try {
+          if (isEdit) {
+            await api(`/api/admin/costs/${editItem.id}`, {
+              method: "PUT",
+              body: { amount: amt, note, category: cat, direction: dir, qty, cost_date: costDate },
+            });
+            toast("收支记录已更新");
+          } else {
+            await api("/api/admin/costs", {
+              method: "POST",
+              body: { amount: amt, note, category: cat, direction: dir, qty, cost_date: costDate },
+            });
+            toast(`已记一笔${dir === "in" ? "收入 +" : "支出 -"}${fmtMoney(amt)}`);
+          }
+          closeDrawer();
+          await loadOverview();
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
+    }
+
     const costBlock = $("ovCostBlock");
     if (costBlock) {
       const byCat = (cost && cost.by_category) || {};
-      const catSummary = ["account", "verify_key", "pro_key", "other"]
+      const catSummary = ["account", "verify_key", "pro_key", "refund", "other"]
         .filter((k) => byCat[k] && byCat[k].total > 0)
         .map((k) => `${COST_CAT_LABEL[k]} ${fmtMoney(byCat[k].total)}`)
         .join(" / ");
+      const extraInTxt = extraIn.total > 0 ? ` / 其他收入 +${fmtMoney(extraIn.total)}` : "";
 
       costBlock.innerHTML = `
         <div class="ov-manual-head">
-          <h3>进货成本登记</h3>
-          <span class="mono-dim">今日 <strong>${fmtMoney(cost.today)}</strong>（${cost.today_count} 笔） / 累计 <strong>${fmtMoney(cost.total)}</strong>${catSummary ? ` / ${catSummary}` : ""}</span>
+          <div>
+            <h3>收支流水</h3>
+            <span class="mono-dim">支出累计 <strong>-${fmtMoney(cost.total)}</strong>${catSummary ? `（${catSummary}）` : ""}${extraInTxt}</span>
+          </div>
+          <button type="button" class="btn-solid btn-sm" id="btnOvAddLedger">+ 记一笔</button>
         </div>
-        <form class="cost-form cost-form--struct" id="costForm" autocomplete="off">
-          <div class="field">
-            <label for="fCostDate">日期</label>
-            <input id="fCostDate" type="date" value="${esc(todayDate)}" required>
-          </div>
-          <div class="field">
-            <label for="fCostNote">分类与品名</label>
-            <div class="cost-form__catnote">
-              <select id="fCostCat" aria-label="成本分类">
-                <option value="account">账号</option>
-                <option value="verify_key">反重力</option>
-                <option value="pro_key">Pro</option>
-                <option value="other">其他</option>
-              </select>
-              <input id="fCostNote" type="text" placeholder="例如 随机老号 / Pro卡密">
-            </div>
-          </div>
-          <div class="field">
-            <label for="fCostQty">数量</label>
-            <input id="fCostQty" type="number" step="1" min="1" value="1" required>
-          </div>
-          <div class="field">
-            <label>单价</label>
-            <div class="cost-form__unit num mono-dim" id="costUnitPreview">—</div>
-          </div>
-          <div class="field">
-            <label for="fCostAmount">实付总金额（元）</label>
-            <input id="fCostAmount" type="number" step="0.01" min="0.01" placeholder="例如 22.50" required>
-          </div>
-          <button type="submit" class="btn-solid cost-form__btn">记一笔 →</button>
-        </form>
         ${
           recentCosts.length
             ? `
           <div class="cost-row cost-row--struct cost-row--head">
             <div>日期</div>
-            <div>分类与品名</div>
+            <div>分类与备注</div>
             <div>数量</div>
             <div>单价</div>
-            <div>实付总金额</div>
+            <div>金额</div>
             <div style="text-align:right">操作</div>
           </div>
           ${recentCosts
             .map((c) => {
+              const isIn = c.direction === "in";
               const qty = Math.max(1, parseInt(c.qty, 10) || 1);
-              const catLabel = COST_CAT_LABEL[c.category] || "其他";
-              const unitTxt = `${fmtMoney(c.amount / qty)}/个`;
+              const catLabel = COST_CAT_LABEL[c.category] || (isIn ? "其他收入" : "其他");
+              const unitTxt = qty > 1 ? `${fmtMoney(c.amount / qty)}/个` : "—";
               return `
             <div class="cost-row cost-row--struct" data-cost-row="${c.id}">
               <div class="num mono-dim cost-row__date">${esc(c.cost_date)}</div>
               <div class="cost-row__note">
-                <span class="tag">${esc(catLabel)}</span>
-                <span>${esc(c.note || "进货成本")}</span>
+                <span class="tag ${isIn ? "is-in-tag" : ""}">${esc(catLabel)}</span>
+                <span>${esc(c.note || (isIn ? "其他收入" : "支出"))}</span>
               </div>
-              <div class="num mono-dim">× ${qty}</div>
+              <div class="num mono-dim">${qty > 1 ? `× ${qty}` : "—"}</div>
               <div class="num mono-dim cost-row__unit-cell">${unitTxt}</div>
-              <div class="num cost-row__amt">-${fmtMoney(c.amount)}</div>
+              <div class="num cost-row__amt ${isIn ? "is-in" : "is-out"}">${isIn ? "+" : "-"}${fmtMoney(c.amount)}</div>
               <div class="cost-row__act">
                 <button type="button" class="btn-ghost btn-sm" data-edit-cost="${c.id}">编辑</button>
                 <button type="button" class="btn-danger btn-sm" data-del-cost="${c.id}">删除</button>
@@ -660,102 +720,17 @@
             })
             .join("")}
         `
-            : '<div class="empty">暂无进货成本记录，在上方填入金额即可登记。</div>'
+            : '<div class="empty">暂无收支记录。买号/卡密可在工作台录入时顺手记，指导费/退款等零星账点右上角「+ 记一笔」。</div>'
         }
       `;
 
-      enhanceSelect($("fCostCat"), true);
-
-      function updateCostUnitHint() {
-        const qv = Math.max(1, parseInt($("fCostQty").value, 10) || 1);
-        const av = parseFloat($("fCostAmount").value);
-        const hint = $("costUnitPreview");
-        if (av > 0) {
-          hint.textContent = `${fmtMoney(av / qv)}/个`;
-        } else {
-          hint.textContent = "—";
-        }
-      }
-      $("fCostQty").addEventListener("input", updateCostUnitHint);
-      $("fCostAmount").addEventListener("input", updateCostUnitHint);
-
-      $("costForm").addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const amt = parseFloat($("fCostAmount").value);
-        const qty = Math.max(1, parseInt($("fCostQty").value, 10) || 1);
-        if (!(amt > 0)) return toast("请输入大于 0 的成本金额", true);
-        try {
-          await api("/api/admin/costs", {
-            method: "POST",
-            body: {
-              amount: amt,
-              note: $("fCostNote").value.trim(),
-              category: $("fCostCat").value,
-              qty,
-              cost_date: $("fCostDate").value,
-            },
-          });
-          toast(`已登记成本 ${fmtMoney(amt)}`);
-          await loadOverview();
-        } catch (err) {
-          toast(err.message, true);
-        }
-      });
+      $("btnOvAddLedger")?.addEventListener("click", () => openLedgerDrawer(null));
 
       costBlock.querySelectorAll("[data-edit-cost]").forEach((btn) => {
         btn.addEventListener("click", () => {
           const cid = parseInt(btn.dataset.editCost, 10);
           const item = recentCosts.find((x) => x.id === cid);
-          const row = costBlock.querySelector(`[data-cost-row="${cid}"]`);
-          if (!item || !row) return;
-          row.classList.add("is-editing");
-          row.innerHTML = `
-            <input type="date" class="cost-edit__date" value="${esc(item.cost_date)}" aria-label="成本日期">
-            <div class="cost-edit__catnote">
-              <select class="cost-edit__cat" aria-label="成本分类">
-                <option value="account" ${item.category === "account" ? "selected" : ""}>账号</option>
-                <option value="verify_key" ${item.category === "verify_key" ? "selected" : ""}>反重力</option>
-                <option value="pro_key" ${item.category === "pro_key" ? "selected" : ""}>Pro</option>
-                <option value="other" ${!item.category || item.category === "other" ? "selected" : ""}>其他</option>
-              </select>
-              <input type="text" class="cost-edit__note" value="${esc(item.note || "")}" placeholder="品名 / 备注" aria-label="品名或备注">
-            </div>
-            <input type="number" class="cost-edit__qty" step="1" min="1" value="${esc(item.qty || 1)}" aria-label="数量">
-            <div class="num mono-dim cost-edit__unit">—</div>
-            <input type="number" class="cost-edit__amt" step="0.01" min="0.01" value="${esc(item.amount)}" aria-label="实付总金额">
-            <div class="cost-row__act">
-              <button type="button" class="btn-solid btn-sm" data-save-cost="${cid}">保存</button>
-              <button type="button" class="btn-ghost btn-sm" data-cancel-cost="${cid}">取消</button>
-            </div>
-          `;
-          enhanceSelect(row.querySelector(".cost-edit__cat"), true);
-          const syncEditUnit = () => {
-            const qv = Math.max(1, parseInt(row.querySelector(".cost-edit__qty").value, 10) || 1);
-            const av = parseFloat(row.querySelector(".cost-edit__amt").value);
-            row.querySelector(".cost-edit__unit").textContent = av > 0 ? `${fmtMoney(av / qv)}/个` : "—";
-          };
-          syncEditUnit();
-          row.querySelector(".cost-edit__qty").addEventListener("input", syncEditUnit);
-          row.querySelector(".cost-edit__amt").addEventListener("input", syncEditUnit);
-          row.querySelector(`[data-cancel-cost="${cid}"]`)?.addEventListener("click", () => loadOverview());
-          row.querySelector(`[data-save-cost="${cid}"]`)?.addEventListener("click", async () => {
-            const amt = parseFloat(row.querySelector(".cost-edit__amt").value);
-            const qty = Math.max(1, parseInt(row.querySelector(".cost-edit__qty").value, 10) || 1);
-            const note = row.querySelector(".cost-edit__note").value.trim();
-            const cat = row.querySelector(".cost-edit__cat").value;
-            const costDate = row.querySelector(".cost-edit__date").value;
-            if (!(amt > 0)) return toast("请输入大于 0 的成本金额", true);
-            try {
-              await api(`/api/admin/costs/${cid}`, {
-                method: "PUT",
-                body: { amount: amt, note, category: cat, qty, cost_date: costDate },
-              });
-              toast("成本记录已更新");
-              await loadOverview();
-            } catch (err) {
-              toast(err.message, true);
-            }
-          });
+          if (item) openLedgerDrawer(item);
         });
       });
 
@@ -763,16 +738,16 @@
         btn.addEventListener("click", async () => {
           const cid = parseInt(btn.dataset.delCost, 10);
           const ok = await confirmModal({
-            eyebrow: "DELETE COST",
-            title: "删除这笔进货成本记录？",
-            desc: "删除后将重新计算今日与累计净收益。",
+            eyebrow: "DELETE RECORD",
+            title: "删除这笔收支记录？",
+            desc: "删除后将重新计算今日与累计净利润。",
             okText: "确认删除",
             danger: true,
           });
           if (!ok) return;
           try {
             await api(`/api/admin/costs/${cid}`, { method: "DELETE" });
-            toast("已删除成本记录");
+            toast("已删除收支记录");
             await loadOverview();
           } catch (err) {
             toast(err.message, true);
@@ -1517,6 +1492,19 @@
     if (state.xySearch) qs.set("q_str", state.xySearch);
     const ordData = await api("/api/admin/orders?" + qs.toString());
     state.xyOrders = ordData.items || [];
+    state.xyManualPoolAvail = ordData.manual_pool_avail || {};
+    state.xyPendingManualCount = Number(ordData.pending_manual_orders_count || 0);
+
+    const btnBatchMp = $("btnBatchManualPool");
+    if (btnBatchMp) {
+      if (state.xyPendingManualCount > 0) {
+        const totalManualAvail = Object.values(state.xyManualPoolAvail).reduce((a, b) => a + Number(b || 0), 0);
+        btnBatchMp.textContent = `一键从人工仓发待发单 (${state.xyPendingManualCount} 单 · 仓余 ${totalManualAvail})`;
+        btnBatchMp.classList.remove("is-hidden");
+      } else {
+        btnBatchMp.classList.add("is-hidden");
+      }
+    }
 
     if (!state.xyStatusFilter && !state.xySearch) {
       updateWaitingBadge(state.xyOrders.filter((o) => o.status === "pending").length);
@@ -1576,7 +1564,7 @@
             ${
               o.status === "delivered"
                 ? `
-                  <button type="button" class="btn-solid btn-sm" data-ord-detail="${esc(o.order_no)}">${o.delivery_mode === "manual" && !(o.delivered_items_count > 0) ? "回填/记账" : "查看账号"}</button>
+                  <button type="button" class="btn-solid btn-sm" data-ord-detail="${esc(o.order_no)}">${o.delivery_mode === "manual" && !(o.delivered_items_count > 0) ? "人工发货" : "查看账号"}</button>
                   <button type="button" class="btn-ghost btn-sm" data-ord-evidence="${esc(o.order_no)}">申诉</button>
                 `
                 : ""
@@ -1636,7 +1624,10 @@
     try {
       const d = await api(`/api/admin/orders/${encodeURIComponent(orderNo)}/detail`);
       const ordMeta = state.xyOrders.find((x) => x.order_no === d.order_no) || {};
-      const isManual = (ordMeta.delivery_mode || "") === "manual" || /人工包登/.test(d.sku_title || "");
+      const isManual = (d.delivery_mode || ordMeta.delivery_mode || "") === "manual" || /人工包登/.test(d.sku_title || "");
+      const hasBoundItems = (d.items || []).length > 0;
+      const manualPoolAvail = Number(d.manual_pool_avail ?? state.xyManualPoolAvail[d.sku] ?? 0);
+      const canPoolDispatch = isManual && d.status === "delivered" && !hasBoundItems;
       const combined = (d.items || []).map((x) => x.payload).join("\n");
       openDrawer(
         d.order_no,
@@ -1650,24 +1641,29 @@
           ${d.note ? `备注：${esc(d.note)}` : ""}
         </div>
         ${
+          canPoolDispatch
+            ? `
+            <div class="manual-pool-box">
+              <div class="manual-pool-box__info">
+                <div><strong>从人工仓库直接发货</strong></div>
+                <div class="manual-pool-box__sub">当前商品人工仓余量：<strong>${manualPoolAvail}</strong> 条（本单需 ${d.qty || 1} 条 · 不重复记账）</div>
+              </div>
+              <button type="button" class="btn-solid btn-sm" id="btnOrderManualPoolDispatch" ${manualPoolAvail < (d.qty || 1) ? "disabled" : ""}>
+                ${manualPoolAvail < (d.qty || 1) ? "人工仓余量不足" : `从人工仓发 ${d.qty || 1} 条 →`}
+              </button>
+            </div>
+            `
+            : ""
+        }
+        ${
           isManual
             ? `
             <div class="field">
-              <label>人工现做账号回填（每行 1 条，当前已绑 ${(d.items || []).length} 条）</label>
+              <label>手动粘贴账号回填（每行 1 条，当前已绑 ${(d.items || []).length} 条）</label>
               <textarea id="xyDetailPayload" rows="6" spellcheck="false" placeholder="粘贴现做好的完整账号凭据（每行一条），保存后自动加密绑定该订单，买家凭 BT 单号提货与申诉举证同步更新">${esc(combined)}</textarea>
             </div>
-            <div style="display:grid;grid-template-columns:1fr 1.6fr;gap:10px;margin-bottom:14px">
-              <div class="field" style="margin:0">
-                <label>本单成本（元，选填）</label>
-                <input id="xyBackfillCost" type="number" step="0.01" min="0" placeholder="如 15（不填不记账）">
-              </div>
-              <div class="field" style="margin:0">
-                <label>成本备注（选填）</label>
-                <input id="xyBackfillCostNote" type="text" placeholder="默认：人工现做成本 · ${esc(d.order_no)}">
-              </div>
-            </div>
             <div class="toolbar" style="margin-bottom:14px">
-              <button type="button" class="btn-solid" id="btnSaveXyBackfill">保存回填账号 / 记账</button>
+              <button type="button" class="btn-solid" id="btnSaveXyBackfill">保存回填账号</button>
               <button type="button" class="btn-ghost" id="btnCopyXyPayload">复制全部原文</button>
               <button type="button" class="btn-ghost" id="btnCopyXyNo">复制订单号</button>
             </div>
@@ -1695,29 +1691,31 @@
       });
       $("btnCopyXyPayload").addEventListener("click", () => copyText(($("xyDetailPayload")?.value || combined).trim()));
       $("btnCopyXyNo").addEventListener("click", () => copyText(d.order_no));
+      $("btnOrderManualPoolDispatch")?.addEventListener("click", async () => {
+        try {
+          const res = await api(`/api/admin/orders/${encodeURIComponent(d.order_no)}/fulfill-from-manual-pool`, {
+            method: "POST",
+          });
+          toast(`已从人工仓库发出 ${res.dispatched} 条账号，买家可凭订单号提货`);
+          await Promise.all([loadRelease(), loadWarehouse()]);
+          await openOrderDetailDrawer(d.order_no);
+        } catch (err) {
+          toast(err.message, true);
+        }
+      });
       $("btnSaveXyBackfill")?.addEventListener("click", async () => {
         const rawText = ($("xyDetailPayload")?.value || "").trim();
         const items = rawText ? rawText.split(/\r?\n/).map((s) => s.trim()).filter(Boolean) : [];
-        const costRaw = ($("xyBackfillCost")?.value || "").trim();
-        const costVal = costRaw ? Number(costRaw) : null;
-        const costNote = ($("xyBackfillCostNote")?.value || "").trim();
-        if (!items.length && !(costVal && costVal > 0)) {
-          toast("请至少填写账号凭据或本单成本", true);
+        if (!items.length) {
+          toast("请粘贴要回填的账号凭据", true);
           return;
         }
         try {
           const res = await api(`/api/admin/orders/${encodeURIComponent(d.order_no)}/backfill`, {
             method: "POST",
-            body: {
-              items,
-              cost_yuan: costVal && costVal > 0 ? costVal : null,
-              cost_note: costNote,
-            },
+            body: { items },
           });
-          const msgParts = [];
-          if (res.saved_items) msgParts.push(`已回填 ${res.saved_items} 条账号`);
-          if (res.cost_id) msgParts.push("已登记成本");
-          toast(msgParts.join(" · ") || "已保存");
+          toast(res.saved_items ? `已回填 ${res.saved_items} 条账号` : "已保存");
           await loadRelease();
           await openOrderDetailDrawer(d.order_no);
         } catch (err) {
@@ -1834,7 +1832,8 @@
           </div>
           <div class="sku-price">${renderAdminSkuPrice(s)}</div>
           <div class="sku-stock">
-            <div class="sku-stock__nums"><strong>${s.available}</strong><em>/${s.sold || 0}</em></div>
+            <div class="sku-stock__nums"><strong>${s.available_auto ?? s.available}</strong><em>/${s.sold || 0}</em></div>
+            <div class="sku-stock__pools">自助 <strong>${s.available_auto ?? s.available}</strong> · 人工 <strong>${s.available_manual ?? 0}</strong></div>
             ${s.restock_count > 0 ? `<span class="restock-pill">催补货 ${s.restock_count}</span>` : ""}
           </div>
           <div class="sku-toggle">
@@ -2204,6 +2203,31 @@
   $("btnExportOrdersWh")?.addEventListener("click", (e) => {
     downloadExcel("/api/admin/export/orders.xlsx", "订单与账目明细.xlsx", e.currentTarget);
   });
+  $("btnBatchManualPool")?.addEventListener("click", async () => {
+    const ok = await confirmModal({
+      eyebrow: "BATCH MANUAL POOL",
+      title: `一键从人工仓库发待发人工单？`,
+      desc: `将按付款时间先后，把人工仓库里的可用账号一对一绑定给所有「人工待回填」订单；余量不足的订单会自动跳过，不会重复记账。`,
+      okText: "确认一键发货",
+      danger: false,
+    });
+    if (!ok) return;
+    try {
+      const res = await api("/api/admin/orders/batch-fulfill-manual-pool", { method: "POST" });
+      if (res.fulfilled_count > 0) {
+        const skipTxt = res.skipped_count > 0 ? `，另有 ${res.skipped_count} 单因人工仓余量不足跳过` : "";
+        toast(`已从人工仓发出 ${res.fulfilled_count} 单${skipTxt}`);
+      } else if (res.skipped_count > 0) {
+        toast(`暂无可发订单：${res.skipped_count} 单人工仓余量不足`, true);
+      } else {
+        toast("当前没有待回填的人工订单");
+      }
+      await Promise.all([loadRelease(), loadWarehouse()]);
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
   $("btnExportOrdersRel")?.addEventListener("click", (e) => {
     downloadExcel("/api/admin/export/orders.xlsx", "订单与账目明细.xlsx", e.currentTarget);
   });
@@ -2294,7 +2318,48 @@
     });
   }
 
+  function renderStockPoolTabsHtml(sku, counts) {
+    const autoN = counts && counts.available_auto != null ? counts.available_auto : (sku.available_auto ?? sku.available ?? 0);
+    const manN = counts && counts.available_manual != null ? counts.available_manual : (sku.available_manual ?? 0);
+    const cur = state.stockPool === "manual" ? "manual" : "auto";
+    return `
+      <button type="button" class="ov-period-btn ${cur === "auto" ? "is-active" : ""}" data-stock-pool="auto">自助仓库 (${autoN})</button>
+      <button type="button" class="ov-period-btn ${cur === "manual" ? "is-active" : ""}" data-stock-pool="manual">人工仓库 (${manN})</button>
+    `;
+  }
+
+  function bindStockPoolTabs() {
+    const bar = $("stockPoolTabs");
+    if (!bar) return;
+    bar.querySelectorAll("[data-stock-pool]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const next = btn.dataset.stockPool === "manual" ? "manual" : "auto";
+        if (state.stockPool === next) return;
+        state.stockPool = next;
+        state.expandedStockId = null;
+        state.selectedStockIds.clear();
+        bar.querySelectorAll("[data-stock-pool]").forEach((b) => {
+          b.classList.toggle("is-active", b.dataset.stockPool === next);
+        });
+        updateSwitchPoolBtnText();
+        refreshDrawerStockList();
+      });
+    });
+  }
+
+  function updateSwitchPoolBtnText() {
+    const lbl = $("drawerSwitchPoolLabel");
+    if (lbl) {
+      lbl.textContent = state.stockPool === "manual" ? "转入自助仓" : "转入人工仓";
+    }
+  }
+
   function syncStockStatsBar(counts) {
+    const poolBar = $("stockPoolTabs");
+    if (poolBar && state.activeStockSku && counts) {
+      poolBar.innerHTML = renderStockPoolTabsHtml(state.activeStockSku, counts);
+      bindStockPoolTabs();
+    }
     const bar = $("stockFilterTabs");
     if (bar && counts) {
       bar.innerHTML = renderStockFilterTabsHtml(counts, state.stockStatusFilter);
@@ -2345,6 +2410,8 @@
       `补货 / ${sku.title}`,
       `
       ${renderSkuModeNav(sku, "restock")}
+
+      <div class="ov-period-tabs ov-period-tabs--full" id="stockPoolTabs">${renderStockPoolTabsHtml(sku, null)}</div>
 
       <div class="stock-compose">
         <div class="compose-mode-bar">
@@ -2399,6 +2466,7 @@
           <input type="search" id="drawerStockSearch" class="stock-search-input" placeholder="搜邮箱 / 订单号 / #编号">
         </div>
         <div class="toolbar" style="gap:6px">
+          <button type="button" class="btn-ghost btn-sm is-hidden" id="btnDrawerBatchSwitchPool"><span id="drawerSwitchPoolLabel">${state.stockPool === "manual" ? "转入自助仓" : "转入人工仓"}</span> (<span id="drawerSwitchPoolNum">0</span>)</button>
           <button type="button" class="btn-ghost btn-sm is-hidden" id="btnDrawerBatchTransfer">转移商品 (<span id="drawerTransferNum">0</span>)</button>
           <button type="button" class="btn-danger btn-sm is-hidden" id="btnDrawerBatchDel">删除已选 (<span id="drawerBatchNum">0</span>)</button>
         </div>
@@ -2410,6 +2478,7 @@
     );
 
     bindSkuModeNav(sku, "restock");
+    bindStockPoolTabs();
     bindStockFilterTabs();
 
     const searchInput = $("drawerStockSearch");
@@ -2441,10 +2510,10 @@
       const payload = ta.value;
       if (!payload || !payload.trim()) return toast("请输入要入库的内容", true);
       try {
-        const res = await api("/api/admin/stock", { method: "POST", body: { sku: sku.id, payload } });
+        const res = await api("/api/admin/stock", { method: "POST", body: { sku: sku.id, payload, pool: state.stockPool } });
         ta.value = "";
         ta.focus();
-        toast(`已入库 #${res.id}`);
+        toast(`已入${state.stockPool === "manual" ? "人工仓" : "自助仓"} #${res.id}`);
         await Promise.all([refreshDrawerStockList(), loadWarehouse()]);
         const latest = state.skus.find((x) => x.id === sku.id);
         if (latest) state.activeStockSku = latest;
@@ -2577,13 +2646,33 @@
       try {
         const res = await api("/api/admin/stock/batch", {
           method: "POST",
-          body: { sku: sku.id, items: toSend },
+          body: { sku: sku.id, items: toSend, pool: state.stockPool },
         });
         const skipNote = res.skipped > 0 ? `，跳过重复 ${res.skipped} 条` : "";
-        toast(`批量入库完成：成功 ${res.inserted} 条${skipNote}`);
+        toast(`批量入${state.stockPool === "manual" ? "人工仓" : "自助仓"}完成：成功 ${res.inserted} 条${skipNote}`);
         batchTa.value = "";
         batchDraftItems = [];
         renderBatchPreview();
+        await Promise.all([refreshDrawerStockList(), loadWarehouse()]);
+        const latest = state.skus.find((x) => x.id === sku.id);
+        if (latest) state.activeStockSku = latest;
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+
+    $("btnDrawerBatchSwitchPool")?.addEventListener("click", async () => {
+      const ids = Array.from(state.selectedStockIds);
+      if (!ids.length) return;
+      const targetPool = state.stockPool === "manual" ? "auto" : "manual";
+      const targetName = targetPool === "manual" ? "人工仓库" : "自助仓库";
+      try {
+        const res = await api("/api/admin/stock/transfer", {
+          method: "POST",
+          body: { ids, target_pool: targetPool },
+        });
+        const skipTxt = res.skipped > 0 ? `，跳过 ${res.skipped} 条` : "";
+        toast(`已将 ${res.moved} 条账号转入${targetName}${skipTxt}`);
         await Promise.all([refreshDrawerStockList(), loadWarehouse()]);
         const latest = state.skus.find((x) => x.id === sku.id);
         if (latest) state.activeStockSku = latest;
@@ -2685,6 +2774,8 @@
       `
       ${renderSkuModeNav(sku, "dispatch")}
 
+      <div class="ov-period-tabs ov-period-tabs--full" id="stockPoolTabs">${renderStockPoolTabsHtml(sku, null)}</div>
+
       <div class="manual-dispatch-bar is-focus" id="manualDispatchBar">
         <div class="manual-dispatch-bar__top">
           <div class="manual-dispatch-bar__left">
@@ -2726,6 +2817,7 @@
     );
 
     bindSkuModeNav(sku, "dispatch");
+    bindStockPoolTabs();
     bindStockFilterTabs();
 
     const searchInput = $("drawerStockSearch");
@@ -2764,7 +2856,7 @@
         danger: false,
       });
       if (!ok) return;
-      const body = { sku: sku.id, qty };
+      const body = { sku: sku.id, qty, pool: state.stockPool };
       if (unitPrice != null) body.unit_price = unitPrice;
       await runManualDispatch(sku, body);
     });
@@ -2890,12 +2982,18 @@
   function updateDrawerBatchBtn() {
     const n = state.selectedStockIds.size;
     const btnDel = $("btnDrawerBatchDel");
+    const btnSwitchPool = $("btnDrawerBatchSwitchPool");
     const btnTransfer = $("btnDrawerBatchTransfer");
     const btnDisp = $("btnDrawerBatchDispatch");
     const btnRestore = $("btnDrawerBatchRestore");
     if (btnDel) {
       $("drawerBatchNum").textContent = n;
       btnDel.classList.toggle("is-hidden", n === 0);
+    }
+    if (btnSwitchPool) {
+      $("drawerSwitchPoolNum").textContent = n;
+      updateSwitchPoolBtnText();
+      btnSwitchPool.classList.toggle("is-hidden", n === 0);
     }
     if (btnTransfer) {
       $("drawerTransferNum").textContent = n;
@@ -2918,12 +3016,14 @@
     if (!sku || !$("drawerStockList")) return;
     const filter = state.stockStatusFilter;
 
-    const qs = new URLSearchParams({ sku: sku.id, limit: "200" });
+    const qs = new URLSearchParams({ sku: sku.id, pool: state.stockPool, limit: "200" });
     if (filter) qs.set("status", filter);
 
     const data = await api("/api/admin/stock?" + qs.toString());
     if (data.counts) {
       sku.available = data.counts.available;
+      if (data.counts.available_auto != null) sku.available_auto = data.counts.available_auto;
+      if (data.counts.available_manual != null) sku.available_manual = data.counts.available_manual;
       sku.sold_manual = data.counts.sold_manual;
       sku.sold_auto = data.counts.sold_auto;
       sku.locked = data.counts.locked;
@@ -4252,7 +4352,7 @@
             <div class="wb-card__top">
               <span class="wb-card__email">${esc(it.preview || `#${it.id}`)}</span>
               <span class="tag">${esc(it.source)}${it.source_note ? ` / ${esc(it.source_note)}` : ""}</span>
-              ${it.stocked_at ? `<span class="tag is-paper">已入库 ${esc(it.stocked_sku_title || it.stocked_sku)} #${it.stocked_stock_id || ""}</span>` : ""}
+              ${it.stocked_at ? `<span class="tag is-paper">${it.stocked_pool === "manual" ? "已入人工仓" : "已入自助仓"} ${esc(it.stocked_sku_title || it.stocked_sku)} #${it.stocked_stock_id || ""}</span>` : ""}
             </div>
             <div class="wb-tracks">
               ${renderWbTrackHtml(it, "verify", "反重力")}
@@ -4592,15 +4692,23 @@
     }
     if (!state.skus.length) return toast("仓库还没有商品，请先去「仓库」上架商品", true);
     const targets = state.wbItems.filter((x) => ids.includes(x.id));
+    let pushPool = "auto";
     openDrawer(
       "",
       `铺货 ${targets.length} 个账号到仓库`,
       `
       <p class="mono-dim" style="margin:0 0 14px;word-break:break-all">${esc(targets.map((x) => x.preview || `#${x.id}`).join(" / "))}</p>
       <div class="field">
+        <label>目标仓库</label>
+        <div class="ov-period-tabs ov-period-tabs--full" id="wbPushPoolTabs" style="margin-bottom:0">
+          <button type="button" class="ov-period-btn is-active" data-wb-push-pool="auto">自助仓库</button>
+          <button type="button" class="ov-period-btn" data-wb-push-pool="manual">人工仓库</button>
+        </div>
+      </div>
+      <div class="field">
         <label for="wbPushSkuSel">选择目标仓库商品</label>
         <select id="wbPushSkuSel">
-          ${state.skus.map((s) => `<option value="${esc(s.id)}">${esc(s.title)}（当前未出货 ${s.available}）</option>`).join("")}
+          ${state.skus.map((s) => `<option value="${esc(s.id)}">${esc(s.title)}（自助 ${s.available_auto ?? s.available} / 人工 ${s.available_manual ?? 0}）</option>`).join("")}
         </select>
       </div>
       <div class="toolbar" style="margin-top:16px">
@@ -4610,13 +4718,22 @@
       `
     );
     enhanceSelect($("wbPushSkuSel"), false);
+    $("wbPushPoolTabs")?.querySelectorAll("[data-wb-push-pool]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        pushPool = btn.dataset.wbPushPool === "manual" ? "manual" : "auto";
+        $("wbPushPoolTabs").querySelectorAll("[data-wb-push-pool]").forEach((b) => {
+          b.classList.toggle("is-active", b.dataset.wbPushPool === pushPool);
+        });
+      });
+    });
     $("btnWbCancelPush").addEventListener("click", closeDrawer);
     $("btnWbConfirmPush").addEventListener("click", async () => {
       const sku = $("wbPushSkuSel").value;
       try {
-        const res = await api("/api/admin/workbench/stock-push", { method: "POST", body: { ids, sku } });
+        const res = await api("/api/admin/workbench/stock-push", { method: "POST", body: { ids, sku, pool: pushPool } });
         const skipTxt = res.skipped > 0 ? `，跳过重复 ${res.skipped} 个` : "";
-        toast(`已铺货 ${res.pushed} 个到「${res.sku_title}」${skipTxt}`);
+        const poolTxt = res.pool === "manual" ? "人工仓库" : "自助仓库";
+        toast(`已铺货 ${res.pushed} 个到「${res.sku_title} · ${poolTxt}」${skipTxt}`);
         closeDrawer();
         await Promise.all([loadWorkbench(), loadWarehouse()]);
       } catch (err) {
