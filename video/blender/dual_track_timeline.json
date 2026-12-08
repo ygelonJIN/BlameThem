@@ -1,0 +1,20 @@
+{
+  "fps": 30,
+  "durationInSeconds": 14.024,
+  "durationInFrames": 421,
+  "acts": {
+    "a1Start": 1,
+    "a2Start": 80,
+    "a2Eject": 97,
+    "a3Start": 181,
+    "a3Lamp": 194,
+    "a4Start": 311,
+    "a5Start": 386
+  },
+  "voiceStarts": [
+    0.14,
+    2.784,
+    6.15,
+    10.483
+  ]
+}
