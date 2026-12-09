@@ -3114,6 +3114,9 @@ body.is-gate-open .progress {
   font-size: 0.84rem;
   color: var(--dim);
 }
+.g-harden-banner--spaced {
+  margin-top: 1.15rem;
+}
 .g-harden-banner strong { color: var(--paper); }
 
 .g-age-bar {
@@ -3193,8 +3196,21 @@ body.is-gate-open .progress {
   background: var(--ink);
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 0.6rem;
+}
+.g-foot__url {
+  font-family: "Inter", sans-serif;
+  font-weight: 900;
+  font-size: clamp(16px, 2vw, 20px);
+  letter-spacing: -0.03em;
+  color: var(--paper);
+  white-space: nowrap;
+  user-select: all;
+}
+.g-foot__url em {
+  font-style: normal;
+  color: var(--red);
 }
 .g-foot__actions {
   display: flex;
@@ -3270,7 +3286,8 @@ body.is-gate-open .progress {
   .g-tabs--4col .g-tab span { font-size: 0.68rem; }
   .g-tabs--5col .g-tab { font-size: 0.72rem; padding: 0.72rem 0.15rem; gap: 0; }
   .g-tabs--5col .g-tab span { display: none; }
-  .g-foot { flex-wrap: wrap; }
+  .g-foot { flex-wrap: wrap; gap: 0.5rem; }
+  .g-foot__url { font-size: 16px; }
   .g-foot__hint { display: none; }
   .g-foot__actions { width: 100%; justify-content: space-between; }
 }

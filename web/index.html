@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;900&family=JetBrains+Mono:wght@400;500;700;800&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./tokens.css?v=20261205f">
-  <link rel="stylesheet" href="./style.css?v=20261208z22">
+  <link rel="stylesheet" href="./style.css?v=20261209c">
 </head>
 <body class="is-locked">
 
@@ -384,12 +384,11 @@
         <button class="g-tab" type="button" data-guide-tab="2" role="tab" aria-selected="false"><span>03</span>交易铁律</button>
       </div>
 
-      <div class="g-tabs g-tabs--5col" role="tablist" aria-label="账号使用章节" data-guide-tabs="account" hidden>
+      <div class="g-tabs g-tabs--4col" role="tablist" aria-label="账号使用章节" data-guide-tabs="account" hidden>
         <button class="g-tab is-active" type="button" data-guide-tab="0" role="tab" aria-selected="true"><span>01</span>登录步骤</button>
-        <button class="g-tab" type="button" data-guide-tab="1" role="tab" aria-selected="false"><span>02</span>年龄认证</button>
-        <button class="g-tab" type="button" data-guide-tab="2" role="tab" aria-selected="false"><span>03</span>必守红线</button>
-        <button class="g-tab" type="button" data-guide-tab="3" role="tab" aria-selected="false"><span>04</span>7天后加固</button>
-        <button class="g-tab" type="button" data-guide-tab="4" role="tab" aria-selected="false"><span>05</span>地区与风控</button>
+        <button class="g-tab" type="button" data-guide-tab="1" role="tab" aria-selected="false"><span>02</span>反重力扫码</button>
+        <button class="g-tab" type="button" data-guide-tab="2" role="tab" aria-selected="false"><span>03</span>安全与加固</button>
+        <button class="g-tab" type="button" data-guide-tab="3" role="tab" aria-selected="false"><span>04</span>地区与年龄</button>
       </div>
 
       <div class="g-stage-wrap">
@@ -520,7 +519,7 @@
               <div class="g-step-card__top">
                 <div class="g-step-card__num">02</div>
                 <h4 class="g-step-card__h">重要警告：梯子不稳定易触发扫码风控</h4>
-                <p class="g-step-card__p"><strong>脏机房 IP、污染 ASN、美日新港高黑产区或频繁切 IP 直接网页登 Google，极易触发手机扫码风控</strong>。若触发请看「05 地区与风控」冷门节点降级救回；自助单仍无售后，不会折腾请选 +20 元人工包登。</p>
+                <p class="g-step-card__p"><strong>脏机房 IP、污染 ASN、美日新港高黑产区或频繁切 IP 直接网页登 Google，极易触发手机扫码风控</strong>。若触发请看「02 反重力扫码」的 3 种解法；自助单仍无售后，不会折腾请选 +20 元人工包登。</p>
               </div>
               <div class="g-step-card__foot">
                 <button class="g-ext-link g-ext-link--btn" type="button" data-guide-action="open-owner-qr">人工包登抖音 allforhumans →</button>
@@ -551,62 +550,51 @@
           </div>
         </div>
 
-        <!-- 账号使用 · 02 年龄认证 -->
+        <!-- 账号使用 · 02 反重力扫码 -->
         <div class="g-pane" data-guide-pane-mode="account" data-guide-pane="1" hidden>
-          <div class="g-age-bar">
-            <div class="g-age-bar__body">
-              <strong>显示 <code>Free</code> 且无法使用 <code>4Argon</code> 时：</strong>
-              <span>用发货账号打开认证页 → 选<strong>自拍验证</strong> → <strong>微信扫码</strong> → 等约 2 分钟刷新额度。</span>
-            </div>
-            <a class="g-ext-link g-age-bar__cta" href="https://support.google.com/accounts?p=verify_age" target="_blank" rel="noopener noreferrer">打开年龄认证页 ↗</a>
-          </div>
-          <div class="g-harden-grid g-harden-grid--compact">
-            <div class="g-h-item">
-              <span class="g-h-item__n">01</span>
-              <div class="g-h-item__c">
-                <strong>小孩子肯定不行</strong>
-                <p>自拍走真实年龄面相估算，未成年人扫不过，别浪费验证机会。</p>
+          <div class="g-step-cards">
+            <article class="g-step-card">
+              <div class="g-step-card__top">
+                <div class="g-step-card__num">01</div>
+                <h4 class="g-step-card__h">手机 Google App 扫码（优先试）</h4>
+                <p class="g-step-card__p">安卓装 <strong>Google Play + Google App</strong>，iOS 装 <strong>Google App + YouTube App</strong>。电脑点反重力验证跳出浏览器二维码 → 打开手机 <strong>Google App</strong> 点搜索框右侧<strong>扫描（智能镜头）</strong>对准二维码，点屏幕上出现的 <code>accounts.google.com/...</code> 网址 → 安卓点<strong>【继续验证 / Yes, continue】</strong>，iOS 会自动调起 <strong>YouTube</strong> 点验证。<strong>无需发短信</strong>，稍等提示「请返回设备继续操作」即通过。</p>
               </div>
-            </div>
-            <div class="g-h-item">
-              <span class="g-h-item__n">02</span>
-              <div class="g-h-item__c">
-                <strong>全程免费</strong>
-                <p>Google 年龄验证不收一分钱，任何「付费代过」都是坑。</p>
+              <div class="g-step-card__foot">
+                <span class="g-step-card__meta">免发短信 · 安卓 / iOS 通用</span>
               </div>
-            </div>
-            <div class="g-h-item">
-              <span class="g-h-item__n">03</span>
-              <div class="g-h-item__c">
-                <strong>数据安全</strong>
-                <p>PrivateID 只回传「是否够龄」结论，自拍用完即删不存账号。</p>
+            </article>
+            <article class="g-step-card">
+              <div class="g-step-card__top">
+                <div class="g-step-card__num">02</div>
+                <h4 class="g-step-card__h">插件降级 +86 短信验证</h4>
+                <p class="g-step-card__p">扫码受限时，用电脑 <strong>Chrome / Edge 88+</strong> 下载解压 <code>google-qr-sms-helper</code>，地址栏进 <code>chrome://extensions/</code> 开<strong>开发者模式</strong> → <strong>加载已解压的扩展程序</strong>。登录待验证账号后打开 Cloud Console（首次点接受）→ 点右上角 <strong>激活 Cloud Shell <code>[&gt;_]</code></strong> → 弹窗点 <strong>Verify</strong> → 选<strong>接收短信验证码</strong>（默认出二维码则等图案完全显示后点右下角插件<strong>一键降级</strong>）→ 输国内 <code>+86</code> 手机号收码验证（提示无法验证说明号码被拉黑，换号即可；务必从 Cloud Shell 入口进，否则会跳回二维码）。</p>
               </div>
-            </div>
-            <div class="g-h-item">
-              <span class="g-h-item__n">04</span>
-              <div class="g-h-item__c">
-                <strong>别频繁重试</strong>
-                <p>自拍失败就换方式（如证件），连续硬刚自拍意义不大。</p>
+              <div class="g-step-card__foot">
+                <a class="g-ext-link" href="https://github.com/havenicec/google-qr-sms-helper" target="_blank" rel="noopener noreferrer">插件 GitHub ↗</a>
+                <a class="g-ext-link" href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">Cloud Console ↗</a>
               </div>
-            </div>
-            <div class="g-h-item g-h-item--full">
-              <span class="g-h-item__n">05</span>
-              <div class="g-h-item__c">
-                <strong>验证跟着账号走 · 未弹入口可手动触发</strong>
-                <p>新号需重新确认状态；若受年龄限制却未弹认证入口，可将生日年份短暂改到 18 岁以下再改回 18 以上触发刷脸验证。</p>
+            </article>
+            <article class="g-step-card">
+              <div class="g-step-card__top">
+                <div class="g-step-card__num">03</div>
+                <h4 class="g-step-card__h">冷门节点降级自救</h4>
+                <p class="g-step-card__p">代理软件（如 Clash）开 <strong>TUN 模式</strong> → 切换<strong>小众冷门地区节点</strong>（如冰岛、格陵兰、列支敦士登等低黑产区）→ 保持同一会话点<strong>「试试其他方式」</strong>，一次未出就换冷门节点多次尝试，降级出绑手机页后绑<strong>未绑过 Google 的真实 <code>+86</code> 实体手机</strong>（虚拟号不行）再重登。</p>
               </div>
-            </div>
+              <div class="g-step-card__foot">
+                <span class="g-step-card__meta">冷门节点降级 · 勿用接码虚拟号</span>
+              </div>
+            </article>
           </div>
         </div>
 
-        <!-- 账号使用 · 03 必守红线 -->
+        <!-- 账号使用 · 03 安全与加固 -->
         <div class="g-pane" data-guide-pane-mode="account" data-guide-pane="2" hidden>
           <div class="g-risk-list">
             <div class="g-risk-item">
               <span class="g-risk-item__num">01</span>
               <div class="g-risk-item__body">
                 <strong>立刻更换或开启 2FA 权限</strong>
-                <p>登录后第一时间换成自己的 2FA 身份验证器（格式 3 无 2FA 则立刻开启），先增后删。本站绝无售后，不换/不开 2FA 导致被找回，后果自负。</p>
+                <p>登录后第一时间在 <a class="g-ext-link" href="https://myaccount.google.com/signinoptions/twosv" target="_blank" rel="noopener noreferrer">两步验证 ↗</a> 换成自己的 2FA 身份验证器（格式 3 无 2FA 则立刻开启），先增后删并备份密钥。不换/不开 2FA 导致被找回，后果自负。</p>
               </div>
             </div>
             <div class="g-risk-item">
@@ -620,23 +608,19 @@
               <span class="g-risk-item__num">03</span>
               <div class="g-risk-item__body">
                 <strong>清除邮件转发与授权后门</strong>
-                <p>立刻打开 <a class="g-ext-link" href="https://mail.google.com/mail/u/0/#settings/fwdandpop" target="_blank" rel="noopener noreferrer">Gmail 转发设置 ↗</a> 删陌生转发地址，并顺手清理「过滤器和已屏蔽的地址」里的自动转发规则，以及 <a class="g-ext-link" href="https://myaccount.google.com/security" target="_blank" rel="noopener noreferrer">安全设置 ↗</a> 中的未知应用专用密码。</p>
+                <p>立刻打开 <a class="g-ext-link" href="https://mail.google.com/mail/u/0/#settings/fwdandpop" target="_blank" rel="noopener noreferrer">Gmail 转发设置 ↗</a> 删陌生转发地址，顺手清理「过滤器和已屏蔽的地址」里的自动转发规则，以及 <a class="g-ext-link" href="https://myaccount.google.com/security" target="_blank" rel="noopener noreferrer">安全设置 ↗</a> 中的未知应用专用密码。</p>
               </div>
             </div>
             <div class="g-risk-item">
               <span class="g-risk-item__num">04</span>
               <div class="g-risk-item__body">
-                <strong>梯子不稳定易触发扫码风控，后果自负</strong>
-                <p>保持固定设备、固定浏览器、固定纯净节点，严禁脏节点或短时间跨国乱跳 IP；若不慎触发 Google 手机扫码核验，可按「05 地区与风控」冷门节点降级法自救，<strong>自助商品无售后、不补号</strong>。</p>
+                <strong>固定纯净节点，切勿乱跳 IP</strong>
+                <p>保持固定设备、固定浏览器、固定纯净节点；若不慎触发 Google 扫码核验，请按「02 反重力扫码」的 3 种方式自救，<strong>自助商品无售后、不补号</strong>。</p>
               </div>
             </div>
           </div>
-        </div>
-
-        <!-- 账号使用 · 04 7天后加固 -->
-        <div class="g-pane" data-guide-pane-mode="account" data-guide-pane="3" hidden>
-          <div class="g-harden-banner">
-            干净、稳定的固定 IP 环境下正常使用满 <strong>7 天</strong>后，按以下顺序收尾：
+          <div class="g-harden-banner g-harden-banner--spaced">
+            干净、稳定的固定 IP 环境下正常使用满 <strong>7 天</strong>后，按以下顺序收尾加固：
           </div>
           <div class="g-harden-grid">
             <div class="g-h-item">
@@ -656,42 +640,61 @@
             <div class="g-h-item">
               <span class="g-h-item__n">03</span>
               <div class="g-h-item__c">
-                <strong>核验 2FA 验证器</strong>
-                <p>在 <a class="g-ext-link" href="https://myaccount.google.com/signinoptions/twosv" target="_blank" rel="noopener noreferrer">两步验证 ↗</a> 确认只保留自己的验证器并妥善备份密钥。</p>
-              </div>
-            </div>
-            <div class="g-h-item">
-              <span class="g-h-item__n">04</span>
-              <div class="g-h-item__c">
                 <strong>踢出陌生设备 &amp; 改语言</strong>
                 <p>在 <a class="g-ext-link" href="https://myaccount.google.com/device-activity" target="_blank" rel="noopener noreferrer">设备管理 ↗</a> 登出残留设备；需切中文去 <a class="g-ext-link" href="https://myaccount.google.com/language" target="_blank" rel="noopener noreferrer">语言设置 ↗</a>。</p>
               </div>
             </div>
             <div class="g-h-item">
-              <span class="g-h-item__n">05</span>
+              <span class="g-h-item__n">04</span>
               <div class="g-h-item__c">
                 <strong>手机端顺手登录</strong>
                 <p>主力号建议顺手登手机 Google App，电脑端遇风控弹手机验证时，常可借手机 App + 2FA 直接放行。</p>
               </div>
             </div>
-            <div class="g-h-item">
-              <span class="g-h-item__n">06</span>
+            <div class="g-h-item g-h-item--full">
+              <span class="g-h-item__n">05</span>
               <div class="g-h-item__c">
                 <strong>最后一步：修改密码</strong>
-                <p>切记将修改密码留在最后一步操作，严禁前置。</p>
+                <p>确认只保留自己的 2FA 验证器后，将修改密码留在最后一步操作，严禁前置。</p>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- 账号使用 · 05 地区与风控 -->
-        <div class="g-pane" data-guide-pane-mode="account" data-guide-pane="4" hidden>
-          <div class="g-step-cards g-step-cards--2col">
+        <!-- 账号使用 · 04 地区与年龄 -->
+        <div class="g-pane" data-guide-pane-mode="account" data-guide-pane="3" hidden>
+          <div class="g-age-bar">
+            <div class="g-age-bar__body">
+              <strong>显示 <code>Free</code> 且无法使用 <code>4Argon</code> 时：</strong>
+              <span>用发货账号打开认证页 → 选<strong>自拍验证</strong> → <strong>微信扫码</strong> → 等约 2 分钟刷新额度。</span>
+            </div>
+            <a class="g-ext-link g-age-bar__cta" href="https://support.google.com/accounts?p=verify_age" target="_blank" rel="noopener noreferrer">打开年龄认证页 ↗</a>
+          </div>
+          <div class="g-harden-grid g-harden-grid--compact">
+            <div class="g-h-item">
+              <span class="g-h-item__n">01</span>
+              <div class="g-h-item__c">
+                <strong>全程免费 · 成年人脸估算</strong>
+                <p>Google 年龄验证不收一分钱，自拍用完即删不存账号；未成年人扫不过，别浪费机会。</p>
+              </div>
+            </div>
+            <div class="g-h-item">
+              <span class="g-h-item__n">02</span>
+              <div class="g-h-item__c">
+                <strong>别硬刚重试 · 未弹入口可手动触发</strong>
+                <p>自拍失败就换证件方式；受年龄限制但未弹入口时，可将生日年份短暂改到 18 岁以下再改回 18 以上触发刷脸。</p>
+              </div>
+            </div>
+          </div>
+          <div class="g-harden-banner g-harden-banner--spaced">
+            地区不可用 / 无法验证本人 / 停用排查：
+          </div>
+          <div class="g-step-cards">
             <article class="g-step-card">
               <div class="g-step-card__top">
                 <div class="g-step-card__num">01</div>
                 <h4 class="g-step-card__h">Gemini / 地区不可用排查</h4>
-                <p class="g-step-card__p">地区判定不只看梯子，还受节点纯净度、隐私关联地区和支付资料影响。先换纯净美/日节点；Gemini 无法对话可先打开 Gem 页随便建一个 Gem 激活，仍受限则走年龄认证。</p>
+                <p class="g-step-card__p">地区判定受节点纯净度、隐私关联地区和支付资料影响。先换纯净美/日节点；Gemini 无法对话可先打开 Gem 页随便建一个 Gem 激活，仍受限则走上方年龄认证。</p>
               </div>
               <div class="g-step-card__foot">
                 <a class="g-ext-link" href="https://gemini.google.com/gems/create?hl=en-US&amp;pli=1" target="_blank" rel="noopener noreferrer">Gem 激活页 ↗</a>
@@ -711,16 +714,6 @@
             <article class="g-step-card">
               <div class="g-step-card__top">
                 <div class="g-step-card__num">03</div>
-                <h4 class="g-step-card__h">RT 失效 / 触发扫码验证自救法</h4>
-                <p class="g-step-card__p">代理软件（如 Clash）开 <strong>TUN 模式</strong> → 切换<strong>小众冷门地区节点</strong>（如冰岛、格陵兰、列支敦士登等低黑产区）→ 保持同一会话点<strong>「试试其他方式」</strong>，一次未出就换冷门节点多次尝试，降级出绑手机页后绑<strong>未绑过 Google 的真实 <code>+86</code> 实体手机</strong>（虚拟号不行）再重登。</p>
-              </div>
-              <div class="g-step-card__foot">
-                <span class="g-step-card__meta">冷门节点降级 · 勿用接码虚拟号</span>
-              </div>
-            </article>
-            <article class="g-step-card">
-              <div class="g-step-card__top">
-                <div class="g-step-card__num">04</div>
                 <h4 class="g-step-card__h">无法验证本人 / 停用申诉</h4>
                 <p class="g-step-card__p">能登但提示「无法验证本人」时停止反复改密，同一设备 + 稳定节点轻度稳养 <strong>7～14 天</strong>自然释放；若账号停用则打开官方恢复页简明说明正常个人使用提交复核。</p>
               </div>
@@ -737,6 +730,7 @@
       </div>
 
       <footer class="g-foot">
+        <span class="g-foot__url">BlameThem<em>.shop</em></span>
         <div class="g-foot__actions">
           <button class="g-btn" type="button" id="guidePrevBtn" disabled>← 上一步</button>
           <button class="g-btn g-btn--primary" type="button" id="guideNextBtn">下一步：收货与提货 →</button>
@@ -755,6 +749,6 @@
   <script src="./vendor/Flip.min.js"></script>
   <script src="./shaders.js?v=20261205f"></script>
   <script src="./qrcode.min.js?v=1.4.4"></script>
-  <script src="./app.js?v=20261208z6"></script>
+  <script src="./app.js?v=20261209a"></script>
 </body>
 </html>
